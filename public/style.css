@@ -3572,3 +3572,38 @@ html .set-side-in > .set-cat:first-child { padding-top: 6px; }
 #settings .pane[data-pane="voz"] .sg.fold { margin-bottom: 14px; }
 /* 13. controles da call na mesma linha de base do painel da barra lateral */
 html .voice-view .controls { padding: 12px 14px 20px; }
+
+/* =====================================================================
+   STEAM (2026-11-29): capas dos jogos, botao "Abrir na Steam", cartoes de novidade e promocao
+   ===================================================================== */
+/* cartao de atividade na lista de membros: a capa do jogo no fundo, apagadinha */
+.members li.mact.has-art { position: relative; overflow: hidden; }
+.members li.mact.has-art::before { content: ""; position: absolute; inset: 0; background: var(--game-art) right center / auto 100% no-repeat; opacity: .35; mask-image: linear-gradient(90deg, transparent 30%, #000 85%); pointer-events: none; }
+.members li.mact.has-art > * { position: relative; }
+/* jogando agora: capa grande em cima */
+.lc-now.has-art { flex-wrap: wrap; padding: 0 0 10px; overflow: hidden; }
+.lc-now-art { width: 100%; aspect-ratio: 460 / 215; object-fit: cover; display: block; margin-bottom: 4px; }
+.lc-now.has-art > :not(.lc-now-art) { margin-left: 10px; }
+.lc-steam { margin: 2px 10px 0 auto; gap: 6px; }
+.lc-steam i { font-size: 15px; }
+/* top 5: capinha antes do nome */
+.lc-games li.has-art { cursor: pointer; align-items: center; }
+.lc-game-art { width: 64px; height: 24px; flex: none; object-fit: cover; border-radius: 4px; }
+.lc-games.compact .lc-game-art { width: 46px; height: 17px; }
+.lc-games li.has-art:hover span { color: var(--accent); }
+/* mensagem do bot com noticia ou promocao */
+.steam-card { grid-column: 2; display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 14px; align-items: center; max-width: 520px; margin-top: 6px; padding: 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--text) 3%, transparent); color: inherit; text-decoration: none; }
+.steam-card.sale { border-left-color: var(--green); }
+.steam-card:hover { border-color: var(--line2); }
+.steam-card img { width: 184px; aspect-ratio: 460 / 215; object-fit: cover; border-radius: 6px; display: block; }
+.sc-tx { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sc-tx small { font-size: 12px; color: var(--faint); }
+.sc-tx b { font-size: 14.5px; font-weight: 600; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sc-price { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.sc-off { padding: 2px 6px; border-radius: 4px; background: var(--green); color: var(--bg0); font-weight: 700; font-size: 13px; }
+.sc-price s { color: var(--faint); font-size: 13px; }
+.sc-price b { font-size: 15px; color: var(--text); }
+@media (max-width: 700px) { .steam-card { grid-template-columns: 1fr; } .steam-card img { width: 100%; } }
+
+/* mensagem do bot com cartao da Steam: o cartao ja diz tudo */
+.msg.has-steam .body { display: none; }

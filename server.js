@@ -303,6 +303,80 @@ db.nicks ||= {};     // uid -> apelido no servidor (definido por moderador ou pe
 db.sounds ||= null;  // soundboard (null = ainda nao criou os sons padrao)
 db.emojis ||= [];
 db.events ||= [];
+db.steam ||= {}; // Steam: cache nome->app, canal dos avisos, noticias e promocoes ja postadas
+db.steam.cache ||= {}; db.steam.newsSeen ||= {}; db.steam.salesSeen ||= {};
+// ---------- Steam (loja e noticias publicas; nada de chave nem login) ----------
+const steamUrl = (u) => fetch(u, { headers: { "User-Agent": "Lobby", "Accept-Language": "pt-BR" }, signal: AbortSignal.timeout(10000) });
+async function steamLookup(name) {
+  const key = String(name || "").toLowerCase().trim();
+  if (key.length < 2) return null;
+  const hit = db.steam.cache[key];
+  if (hit && Date.now() - hit.at < 30 * 864e5) return hit.appid ? hit : null;
+  const r = await steamUrl(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(key)}&l=portuguese&cc=BR`);
+  const j = r.ok ? await r.json() : null;
+  const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const items = j?.items || [];
+  const best = items.find((x) => norm(x.name) === norm(key)) || items.find((x) => norm(x.name).startsWith(norm(key))) || null;
+  db.steam.cache[key] = best ? { appid: best.id, name: best.name, at: Date.now() } : { appid: null, at: Date.now() };
+  saveDb();
+  return best ? db.steam.cache[key] : null;
+}
+function steamPost(text, steam) {
+  const ch = db.channels.find((c) => c.id === db.steam.channel && c.type === "text");
+  if (!ch) return;
+  const msg = { id: crypto.randomUUID(), channelId: ch.id, authorKey: LOBBYBOT.uid, author: LOBBYBOT.name, avatar: LOBBYBOT.avatar, color: LOBBYBOT.color, bot: true, at: Date.now(), text, steam };
+  (db.messages[ch.id] ||= []).push(msg);
+  saveDb();
+  emitChan("message", ch.id, msg);
+}
+// jogos que a galera joga agora + o top 5 de cada perfil
+async function steamGames({ onlyTop = false } = {}) {
+  const names = new Set();
+  if (!onlyTop) for (const u of online.values()) if (u.activity?.type !== "listening" && u.activity?.name) names.add(String(u.activity.name));
+  for (const p of Object.values(db.profiles || {})) {
+    const pf = p?.perfil || {};
+    for (const g of (Array.isArray(pf.jogos) ? pf.jogos : [pf.jogo]).filter(Boolean)) names.add(String(g));
+  }
+  const out = new Map();
+  for (const n of [...names].slice(0, 30)) { const g = await steamLookup(n).catch(() => null); if (g?.appid) out.set(g.appid, g.name); }
+  return out;
+}
+async function steamWatch() {
+  if (!db.steam.channel) return;
+  let posted = 0;
+  // noticias oficiais (atualizacoes e anuncios) dos ultimos 2 dias
+  for (const [appid, name] of await steamGames()) {
+    if (posted >= 3) break;
+    const r = await steamUrl(`https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=${appid}&count=3&maxlength=280&feeds=steam_community_announcements`).catch(() => null);
+    const j = r?.ok ? await r.json().catch(() => null) : null;
+    for (const n of j?.appnews?.newsitems || []) {
+      if (db.steam.newsSeen[n.gid] || n.date * 1000 < Date.now() - 2 * 864e5) { db.steam.newsSeen[n.gid] ||= Date.now(); continue; }
+      db.steam.newsSeen[n.gid] = Date.now();
+      if (!/^https:\/\/(store\.steampowered\.com|steamcommunity\.com|steamstore-a\.akamaihd\.net)\//.test(n.url || "")) continue;
+      steamPost(`📰 Novidade em ${name}: ${n.title}`, { kind: "news", appid, title: n.title, url: n.url, game: name });
+      if (++posted >= 3) break;
+    }
+  }
+  // promocoes dos jogos do top 5 de alguem
+  const top = [...(await steamGames({ onlyTop: true })).entries()].slice(0, 25);
+  if (top.length) {
+    const r = await steamUrl(`https://store.steampowered.com/api/appdetails?appids=${top.map(([a]) => a).join(",")}&cc=br&filters=price_overview`).catch(() => null);
+    const j = r?.ok ? await r.json().catch(() => null) : null;
+    for (const [appid, name] of top) {
+      const po = j?.[appid]?.data?.price_overview;
+      if (!po || !(po.discount_percent > 0)) continue;
+      const key = `${appid}:${po.discount_percent}:${po.final}`;
+      if (db.steam.salesSeen[key]) continue;
+      db.steam.salesSeen[key] = Date.now();
+      steamPost(`🔥 ${name} está com ${po.discount_percent}% de desconto na Steam: ${po.final_formatted} (era ${po.initial_formatted})`, { kind: "sale", appid, title: name, url: `https://store.steampowered.com/app/${appid}/`, price: po.final_formatted, was: po.initial_formatted, off: po.discount_percent, game: name });
+    }
+  }
+  // limpa o que ja passou ha mais de 30 dias
+  for (const o of [db.steam.newsSeen, db.steam.salesSeen]) for (const [k, t] of Object.entries(o)) if (Date.now() - t > 30 * 864e5) delete o[k];
+  saveDb();
+}
+setTimeout(() => steamWatch().catch(() => {}), 60e3);
+setInterval(() => steamWatch().catch(() => {}), 2 * 3600e3);
 const screenThumbs = new Map(); // uid -> { url, at }: foto pequena de quem esta transmitindo // eventos marcados: { id, title, desc, at, by, going: [uid] }
 db.stickers ||= []; // figurinhas: imagens grandes (sem fundo) que vao sozinhas na mensagem
 db.dmRead ||= {};   // conversa privada -> { uid: ate quando ja leu } (o "visto")
@@ -786,6 +860,7 @@ io.on("connection", (socket) => {
     voice: voiceFor(uid),
     stickers: db.stickers,
     events: db.events,
+    steamChannel: db.steam.channel || null,
     thumbs: Object.fromEntries([...screenThumbs.entries()].map(([k, x]) => [k, x.url])),
   });
   socket.broadcast.emit("users", [...online.values()]);
@@ -1461,6 +1536,15 @@ io.on("connection", (socket) => {
   });
 
   socket.on("voice-leave", leaveVoice);
+  // Steam: capa e numero do jogo pelo nome (loja publica, sem chave)
+  socket.on("steam-game", async (name, ack) => { if (typeof ack === "function") ack(await steamLookup(clean(name, 80)).catch(() => null)); });
+  socket.on("steam-channel", (id) => {
+    if (!can("manageServer")) return;
+    db.steam.channel = id && db.channels.some((c) => c.id === id && c.type === "text") ? id : null;
+    saveDb();
+    io.emit("steam-config", { channel: db.steam.channel });
+    if (db.steam.channel) setTimeout(() => steamWatch().catch(() => {}), 3000);
+  });
   socket.on("screen-thumb", (url) => {
     if (typeof url !== "string" || !url.startsWith("data:image/jpeg;base64,") || url.length > 250000) return;
     screenThumbs.set(uid, { url, at: Date.now() });

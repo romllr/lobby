@@ -663,6 +663,7 @@ ipcMain.handle("profile:get", () => {
 });
 
 const PROFILE_KEYS = ["nome", "cor", "avatar", "tema", "audio", "usarDiscord", "estilo", "capa", "meusTemas", "perfil", "versaoVista", "notifCanais", "silenciarAte", "ocultarSilenciados", "favoritos"];
+ipcMain.handle("steam:run", (_e, appid) => { const n = Number(appid); if (Number.isInteger(n) && n > 0) shell.openExternal(`steam://run/${n}`); });
 ipcMain.handle("idle:seconds", () => { try { return powerMonitor.getSystemIdleTime(); } catch { return 0; } });
 ipcMain.handle("profile:set", (_e, patch = {}) => {
   const p = loadPrefs();

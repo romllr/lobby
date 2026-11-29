@@ -9,6 +9,7 @@ const api = {
   setProfile: (patch) => ipcRenderer.invoke("profile:set", patch),
   idleSeconds: () => ipcRenderer.invoke("idle:seconds"),
   updateFromGithub: () => ipcRenderer.invoke("update:github"),
+  steamRun: (appid) => ipcRenderer.invoke("steam:run", appid),
   getLogin: () => ipcRenderer.invoke("login:get"),
   saveLogin: (data) => ipcRenderer.invoke("login:save", data),
   discordLogin: (appId) => ipcRenderer.invoke("discord:login", appId),

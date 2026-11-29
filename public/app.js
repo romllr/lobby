@@ -245,6 +245,7 @@ function connect() {
     S.stickers = d.stickers || [];
     S.events = d.events || [];
     S.thumbs = d.thumbs || {};
+    S.steamChannel = d.steamChannel || null;
     if (S.myActivity) setTimeout(() => S.socket.emit("activity", S.myActivity), 0);
     S.voice = d.voice;
     S.bridge = d.bridge || null;
@@ -319,6 +320,7 @@ function connect() {
     if (card?._mural?.uid === uid) card._mural.render(items || []);
   });
   socket.on("stickers", (list) => { S.stickers = list || []; stickerPop?._fill?.(); });
+  socket.on("steam-config", ({ channel } = {}) => { S.steamChannel = channel || null; });
   socket.on("screen-thumb", ({ uid, url } = {}) => { if (uid) { if (url) S.thumbs[uid] = url; else delete S.thumbs[uid]; } });
   socket.on("events", (list) => { S.events = list || []; renderChannels(); document.querySelector("#evDlg")?._draw?.(); });
   socket.on("dm-read-all", ({ channelId, read }) => { S.dmRead[channelId] = { ...(S.dmRead[channelId] || {}), ...(read || {}) }; if (channelId === S.current) renderSeen(); });
@@ -2481,6 +2483,7 @@ function renderMembers() {
       tx.append(nm, activityLine(u.activity));
       li.append(avatarEl(u, "xs"), tx, activityIcon(u.activity));
       li.title = "Ver o perfil";
+      if (u.activity?.type !== "listening") li.dataset.game = u.activity?.name || "";
       li.onclick = (e) => openUserCard(e, u.uid, u);
       ul.append(li);
     }
@@ -2756,7 +2759,7 @@ const favGames = (pf) => (Array.isArray(pf?.jogos) && pf.jogos.filter(Boolean).l
 function lcSection(title, cls = "") { const s = el("section", "lc-sec " + cls); s.append(el("h4", "lc-h", title)); return s; }
 function lcGames(list, compact) {
   const ol = el("ol", "lc-games" + (compact ? " compact" : ""));
-  list.forEach((g, i) => { const li = el("li"); li.append(el("b", null, String(i + 1)), el("span", null, g)); ol.append(li); });
+  list.forEach((g, i) => { const li = el("li"); li.dataset.game = g; li.append(el("b", null, String(i + 1)), el("span", null, g)); ol.append(li); });
   return ol;
 }
 function lcActivity(act) {
@@ -2765,6 +2768,7 @@ function lcActivity(act) {
   const mins = act.since ? Math.max(1, Math.round((Date.now() - act.since) / 60000)) : 0;
   t.append(el("small", null, act.type === "listening" ? "ouvindo agora" : "jogando agora" + (mins ? ` · ${mins < 60 ? `há ${mins} min` : `há ${Math.floor(mins / 60)} h`}` : "")), el("b", null, act.name));
   row.append(activityIcon(act), t);
+  if (act.type !== "listening") row.dataset.game = act.name;
   return row;
 }
 // linha de informacoes: online · desde nov 2026 · 128 msgs (as duas ultimas chegam do servidor)
@@ -7395,3 +7399,97 @@ const renderMessagesLeva5 = renderMessages;
 renderMessages = function (...a) { const r = renderMessagesLeva5.apply(this, a); groupImages(); return r; };
 const appendMessageLeva5 = appendMessage;
 appendMessage = function (...a) { const r = appendMessageLeva5.apply(this, a); groupImages(); return r; };
+
+
+// =====================================================================
+// STEAM (2026-11-29): capas dos jogos, "Abrir na Steam", avisos de novidades e promocoes no chat
+// =====================================================================
+const SteamCache = new Map();
+function steamInfo(name) {
+  const k = String(name || "").toLowerCase().trim();
+  if (!k || !S.socket) return Promise.resolve(null);
+  if (!SteamCache.has(k)) SteamCache.set(k, new Promise((res) => S.socket.emit("steam-game", name, (g) => res(g?.appid ? g : null))));
+  return SteamCache.get(k);
+}
+const steamHeader = (appid) => `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/header.jpg`;
+const steamCapsule = (appid) => `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/capsule_184x69.jpg`;
+function openSteam(appid) {
+  if (window.lobbyDesktop?.steamRun) window.lobbyDesktop.steamRun(appid);
+  else window.open(`https://store.steampowered.com/app/${appid}/`, "_blank", "noopener");
+}
+function steamDecorate(root = document) {
+  // cartoes de atividade da lista de membros: capa de fundo
+  for (const li of root.querySelectorAll(".mact[data-game]:not([data-steam])")) {
+    li.dataset.steam = "1";
+    steamInfo(li.dataset.game).then((g) => { if (!g) return; li.style.setProperty("--game-art", `url("${steamHeader(g.appid)}")`); li.classList.add("has-art"); });
+  }
+  // "jogando agora" no cartao e no perfil: capa grande + botao
+  for (const row of root.querySelectorAll(".lc-now[data-game]:not([data-steam])")) {
+    row.dataset.steam = "1";
+    steamInfo(row.dataset.game).then((g) => {
+      if (!g) return;
+      const art = el("img", "lc-now-art");
+      art.src = steamHeader(g.appid); art.alt = ""; art.loading = "lazy";
+      art.onerror = () => art.remove();
+      row.prepend(art);
+      row.classList.add("has-art");
+      const b = el("button", "btn ghost sm lc-steam");
+      b.type = "button";
+      b.innerHTML = '<i class="ph-fill ph-steam-logo"></i> Abrir na Steam';
+      b.title = "Abre o jogo na sua Steam (ou a página da loja)";
+      b.onclick = (e) => { e.stopPropagation(); openSteam(g.appid); };
+      row.append(b);
+    });
+  }
+  // top 5 jogos: capinha pequena antes do nome
+  for (const li of root.querySelectorAll(".lc-games li[data-game]:not([data-steam])")) {
+    li.dataset.steam = "1";
+    steamInfo(li.dataset.game).then((g) => {
+      if (!g) return;
+      const img = el("img", "lc-game-art");
+      img.src = steamCapsule(g.appid); img.alt = ""; img.loading = "lazy";
+      img.onerror = () => img.remove();
+      li.querySelector("b")?.after(img);
+      li.title = "Abrir " + g.name + " na Steam";
+      li.classList.add("has-art");
+      li.onclick = (e) => { e.stopPropagation(); openSteam(g.appid); };
+    });
+  }
+}
+// mensagens do bot com noticia ou promocao: cartao com a capa
+function steamMsgCards() {
+  const list = S.messages[S.current] || [];
+  for (const row of document.querySelectorAll("#messages > .msg:not([data-steam])")) {
+    row.dataset.steam = "1";
+    const m = list.find((x) => x.id === row.dataset.mid);
+    if (!m?.steam?.appid) continue;
+    const st = m.steam;
+    const card = el("a", "steam-card " + (st.kind === "sale" ? "sale" : "news"));
+    card.href = st.url; card.target = "_blank"; card.rel = "noopener noreferrer";
+    const img = el("img"); img.src = steamHeader(st.appid); img.alt = ""; img.loading = "lazy"; img.onerror = () => img.remove();
+    const tx = el("div", "sc-tx");
+    tx.append(el("small", null, st.kind === "sale" ? "Promoção na Steam" : `Novidade · ${st.game || "Steam"}`), el("b", null, st.title));
+    if (st.kind === "sale") { const pr = el("div", "sc-price"); pr.append(el("span", "sc-off", `-${st.off}%`), el("s", null, st.was || ""), el("b", null, st.price || "")); tx.append(pr); }
+    card.append(img, tx);
+    row.append(card);
+    row.classList.add("has-steam");
+  }
+}
+new MutationObserver(() => { steamDecorate(); }).observe(document.body, { childList: true, subtree: true });
+const renderMessagesSteam = renderMessages;
+renderMessages = function (...a) { const r = renderMessagesSteam.apply(this, a); steamMsgCards(); return r; };
+const appendMessageSteam = appendMessage;
+appendMessage = function (...a) { const r = appendMessageSteam.apply(this, a); steamMsgCards(); return r; };
+// configuracoes do servidor: canal dos avisos da Steam
+function fillSteamChannel() {
+  const sel = $("#srvSteamChannel");
+  if (!sel) return;
+  sel.textContent = "";
+  sel.append(Object.assign(el("option", null, "Desligado"), { value: "" }));
+  for (const c of S.channels.filter((x) => x.type === "text" && !x.dm && !x.discord)) sel.append(Object.assign(el("option", null, "#" + c.name), { value: c.id }));
+  sel.value = S.steamChannel || "";
+  sel.disabled = !can("manageServer");
+}
+$("#srvSteamChannel").onchange = (e) => { S.socket.emit("steam-channel", e.target.value || null); toast(e.target.value ? "Avisos da Steam ligados" : "Avisos da Steam desligados"); };
+const openServerSettingsSteam = openServerSettings;
+openServerSettings = function (...a) { const r = openServerSettingsSteam.apply(this, a); fillSteamChannel(); return r; };
