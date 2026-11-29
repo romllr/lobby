@@ -591,6 +591,8 @@ app.get("/auth/config", (req, res) => {
     nome: config.nomeDoServidor || "Lobby",
     codigo: config.codigo,
     icone: db.serverIcon || null,
+    capa: db.serverBanner || null,
+    online: new Set([...online.values()].filter((u) => u.status !== "invisible").map((u) => u.uid)).size,
     discord: discordOn(),
     senha: !!config.senha,
     redirectUri: redirectUri(req),

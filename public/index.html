@@ -26,9 +26,14 @@
   <!-- LOGIN -->
   <section id="login" class="login" hidden>
     <form id="loginForm" class="login-card" autocomplete="on">
-      <div class="brand-mark logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></div>
-      <h1 id="loginTitle">Lobby</h1>
-      <p class="muted">Entre para conversar com a galera.</p>
+      <div class="lg-cover" id="loginCover"></div>
+      <div class="lg-head">
+        <div class="brand-mark logo" id="loginIcon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></div>
+        <div class="lg-id">
+          <h1 id="loginTitle">Lobby</h1>
+          <p class="muted" id="loginSub">Entre para conversar com a galera.</p>
+        </div>
+      </div>
 
       <a id="discordBtn" class="btn discord" href="/auth/discord" hidden>
           <i class="ph-fill ph-discord-logo"></i>
@@ -373,7 +378,7 @@
           <div class="field">Nome do servidor
             <div class="row-btns">
               <input id="srvNameInput" maxlength="40" class="text-in" style="flex:1" />
-              <button type="button" class="btn primary" id="srvNameSave">Salvar nome</button>
+              <button type="button" class="btn primary" id="srvNameSave" hidden>Salvar nome</button>
             </div>
           </div>
           <div class="field">Capa do servidor <span class="hint">Aparece atrás do nome, no topo da barra lateral.</span>

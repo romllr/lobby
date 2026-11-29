@@ -158,6 +158,15 @@ function showLogin(error = "") {
   if (inDiscord) $("#discordInfo").textContent = "Conta do Discord conectada. Falta só a senha do servidor.";
   $("#loginError").textContent = error;
   if (authCfg.nome) $("#loginTitle").textContent = authCfg.nome;
+  const cover = $("#loginCover");
+  cover.style.backgroundImage = authCfg.capa ? `url("${authCfg.capa}")` : "";
+  cover.classList.toggle("img", !!authCfg.capa);
+  const ic = $("#loginIcon");
+  if (authCfg.icone) { ic.style.backgroundImage = `url("${authCfg.icone}")`; ic.classList.add("img"); }
+  const n = Number(authCfg.online) || 0;
+  $("#loginSub").innerHTML = "";
+  if (n) { const d = el("span", "lg-dot"); $("#loginSub").append(d, `${n} ${n === 1 ? "pessoa online" : "pessoas online"} agora`); }
+  else $("#loginSub").textContent = "Entre para conversar com a galera.";
 }
 
 $("#discordBtn").addEventListener("click", async (e) => {
@@ -462,6 +471,7 @@ function renderChannels() {
   const fv = new Set(Profile.data.favoritos || []);
   if (S.channels.some((c) => fv.has(c.id))) groups.push({ name: "Favoritos", list: [], fav: true });
   for (const c of S.channels) {
+    if (c.dm) continue; // conversas privadas ficam em "Conversas", no topo
     const g = fv.has(c.id) ? "Favoritos" : defaultGroup(c);
     let grp = groups.find((x) => x.name === g);
     if (!grp) groups.push((grp = { name: g, list: [] }));
@@ -813,6 +823,8 @@ $("#srvBannerFile").addEventListener("change", async (ev) => {
 $("#srvBannerRemove").onclick = async () => {
   if (await LobbyUI.confirm("Tirar a capa do servidor?", { ok: "Tirar", danger: true })) S.socket.emit("server-banner", null);
 };
+$("#srvNameInput").addEventListener("change", () => $("#srvNameSave").click());
+$("#srvNameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#srvNameInput").blur(); } });
 $("#srvNameSave").onclick = () => {
   const n = $("#srvNameInput").value.trim();
   if (!n) return;
@@ -2121,9 +2133,16 @@ function renderTyping() {
   const now = Date.now();
   for (const [n, t] of S.typing) if (now - t > 3000) S.typing.delete(n);
   const names = [...S.typing.keys()];
-  $("#typing").textContent = !names.length ? "" :
-    names.length === 1 ? `${names[0]} está digitando...` :
-    names.length < 4 ? `${names.join(", ")} estão digitando...` : "Várias pessoas estão digitando...";
+  const box = $("#typing");
+  box.textContent = "";
+  box.classList.toggle("on", names.length > 0);
+  if (!names.length) return;
+  const dots = el("span", "ty-dots");
+  dots.append(el("i"), el("i"), el("i"));
+  box.append(dots);
+  if (names.length >= 4) return box.append("Várias pessoas estão digitando…");
+  names.forEach((n, i) => { if (i) box.append(i === names.length - 1 ? " e " : ", "); box.append(el("b", null, n)); });
+  box.append(names.length === 1 ? " está digitando…" : " estão digitando…");
 }
 
 // composer
@@ -7233,3 +7252,146 @@ window.addEventListener("keydown", (e) => {
     openShortcuts();
   }
 }, true);
+
+
+// =====================================================================
+// LEVA 5 (2026-11-29): paineis fecham ao trocar de canal, Conversas privadas, voz em secoes, fotos em grade
+// =====================================================================
+// ---- paineis (fixadas/busca/caixa) fecham ao trocar de canal ou abrir uma janela
+const openChannelBase = openChannel;
+openChannel = function (...args) { closePopPanel(); document.querySelector(".dm-pop")?.remove(); return openChannelBase.apply(this, args); };
+const showModalBase = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function (...a) { closePopPanel(); document.querySelector(".dm-pop")?.remove(); return showModalBase.apply(this, a); };
+
+// ---- Conversas privadas: um lugar so, no topo da lista
+function dmLast(c) { const l = S.messages[c.id] || []; return l[l.length - 1] || null; }
+function openDmPanel(anchor) {
+  const old = document.querySelector(".dm-pop");
+  if (old) return old.remove();
+  const p = el("div", "dm-pop");
+  const head = el("div", "pp-head");
+  head.append(el("b", null, "Conversas"));
+  const x = el("button", "icon-btn pp-x");
+  x.type = "button"; x.title = "Fechar (Esc)"; x.innerHTML = '<i class="ph-bold ph-x"></i>';
+  x.onclick = () => p.remove();
+  head.append(x);
+  const q = Object.assign(el("input", "text-in dm-q"), { placeholder: "Procurar ou começar uma conversa" });
+  const list = el("div", "dm-list");
+  p.append(head, q, list);
+  const draw = () => {
+    const t = q.value.trim().toLowerCase();
+    list.textContent = "";
+    const dms = S.channels.filter((c) => c.dm && (!t || c.name.toLowerCase().includes(t))).sort((a, b) => (dmLast(b)?.at || 0) - (dmLast(a)?.at || 0));
+    if (dms.length) list.append(el("div", "dm-sec", "Suas conversas"));
+    for (const c of dms) {
+      const b = el("button", "dm-item" + (S.unread.has(c.id) ? " unread" : "") + (c.id === S.current ? " on" : ""));
+      b.type = "button";
+      const prof = S.profiles?.[c.uid] || { name: c.name };
+      const u = S.users.find((x) => x.uid === c.uid);
+      const av = avatarEl(prof);
+      av.classList.add("dot", "st-" + (u ? statusOf(u) : "offline"));
+      const tx = el("span", "dm-tx");
+      const last = dmLast(c);
+      tx.append(el("b", null, c.name), el("small", null, last ? `${last.authorKey === S.me?.uid ? "Você: " : ""}${String(last.text || "anexo").replace(/\s+/g, " ").slice(0, 60)}` : "Comece a conversa"));
+      b.append(av, tx);
+      if (S.unread.has(c.id)) b.append(el("i", "dm-dot"));
+      b.onclick = () => { p.remove(); openChannel(c.id); };
+      list.append(b);
+    }
+    const withDm = new Set(S.channels.filter((c) => c.dm).map((c) => c.uid));
+    const people = (S.users || []).filter((u) => u.uid && u.uid !== S.me?.uid && !u.bot && !withDm.has(u.uid) && statusOf(u) !== "invisible" && (!t || (S.profiles?.[u.uid]?.name || u.name || "").toLowerCase().includes(t)));
+    if (people.length) list.append(el("div", "dm-sec", "Online agora"));
+    for (const u of people) {
+      const b = el("button", "dm-item");
+      b.type = "button";
+      const prof = S.profiles?.[u.uid] || u;
+      const av = avatarEl(prof);
+      av.classList.add("dot", "st-" + statusOf(u));
+      const tx = el("span", "dm-tx");
+      tx.append(el("b", null, prof.name || u.name), el("small", null, "Mandar mensagem"));
+      b.append(av, tx);
+      b.onclick = () => { p.remove(); openDm(u.uid); };
+      list.append(b);
+    }
+    if (!dms.length && !people.length) list.append(el("p", "find-empty", t ? "Ninguém com esse nome." : "Ninguém online para conversar agora."));
+  };
+  q.oninput = draw;
+  draw();
+  document.body.append(p);
+  const r = anchor.getBoundingClientRect();
+  p.style.left = r.right + 10 + "px";
+  p.style.top = Math.max(8, Math.min(r.top, innerHeight - p.offsetHeight - 8)) + "px";
+  q.focus();
+  setTimeout(() => document.addEventListener("pointerdown", function off(e) { if (!p.isConnected) return document.removeEventListener("pointerdown", off); if (!p.contains(e.target) && !anchor.contains(e.target)) { p.remove(); document.removeEventListener("pointerdown", off); } }), 0);
+  p.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); p.remove(); } });
+}
+const renderChannelsLeva4 = renderChannels;
+renderChannels = function () {
+  renderChannelsLeva4();
+  const nav = $("#channels");
+  const unread = S.channels.filter((c) => c.dm && S.unread.has(c.id)).length;
+  const row = el("button", "ev-row dm-row" + (String(S.current).startsWith("dm:") ? " on" : ""));
+  row.type = "button";
+  row.innerHTML = '<i class="ph-bold ph-chat-circle-dots"></i>';
+  row.append(el("span", null, "Conversas"));
+  if (unread) row.append(el("small", "ev-n red", String(unread)));
+  row.onclick = () => openDmPanel(row);
+  nav.prepend(row);
+};
+
+// ---- Voz e video: secoes que abrem e fecham (a primeira comeca aberta)
+(() => {
+  const pane = document.querySelector('#settings .pane[data-pane="voz"]');
+  if (!pane) return;
+  let open;
+  try { open = JSON.parse(localStorage.getItem("lobbyVozAbertas") || "null"); } catch {}
+  const secs = [...pane.querySelectorAll(":scope > .sg")].filter((g) => g.querySelector(":scope > .sg-h"));
+  secs.forEach((g, i) => {
+    const h = g.querySelector(":scope > .sg-h");
+    const key = h.textContent.trim();
+    g.classList.add("fold");
+    const isOpen = open ? open.includes(key) : i === 0;
+    g.classList.toggle("closed", !isOpen);
+    h.setAttribute("role", "button");
+    h.tabIndex = 0;
+    h.setAttribute("aria-expanded", String(isOpen));
+    const toggle = () => {
+      g.classList.toggle("closed");
+      h.setAttribute("aria-expanded", String(!g.classList.contains("closed")));
+      try { localStorage.setItem("lobbyVozAbertas", JSON.stringify(secs.filter((x) => !x.classList.contains("closed")).map((x) => x.querySelector(":scope > .sg-h").textContent.trim()))); } catch {}
+    };
+    h.onclick = toggle;
+    h.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+  });
+})();
+
+// ---- varias fotos seguidas da mesma pessoa: ficam lado a lado numa grade (como no Discord)
+function imgOnly(row) {
+  if (!row?.classList?.contains("msg") || row.classList.contains("merged")) return false;
+  const body = row.querySelector(".body");
+  if (body && body.textContent.trim()) return false;
+  if (row.querySelector("video, .file-card, .link-card, .poll, .reply-ref")) return false;
+  return row.querySelectorAll("img.att:not(.sticker)").length >= 1;
+}
+function groupImages() {
+  const rows = [...document.querySelectorAll("#messages > .msg")];
+  let anchor = null, count = 0;
+  for (const row of rows) {
+    if (row.classList.contains("merged")) { count++; continue; } // ja esta na grade de cima
+    const prev = row.previousElementSibling;
+    if (anchor && !row.classList.contains("head") && prev && (prev === anchor || prev.classList.contains("merged")) && imgOnly(row) && count < 6) {
+      let grid = anchor.querySelector(".att-grid");
+      if (!grid) { const first = anchor.querySelector("img.att:not(.sticker)"); grid = el("div", "att-grid"); first.before(grid); grid.append(first); }
+      for (const img of row.querySelectorAll("img.att:not(.sticker)")) grid.append(img);
+      row.classList.add("merged");
+      count++;
+      grid.dataset.n = String(grid.children.length);
+      continue;
+    }
+    if (imgOnly(row)) { anchor = row; count = 1; } else { anchor = null; count = 0; }
+  }
+}
+const renderMessagesLeva5 = renderMessages;
+renderMessages = function (...a) { const r = renderMessagesLeva5.apply(this, a); groupImages(); return r; };
+const appendMessageLeva5 = appendMessage;
+appendMessage = function (...a) { const r = appendMessageLeva5.apply(this, a); groupImages(); return r; };
