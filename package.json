@@ -11,7 +11,8 @@
     "online": "node server.js --tunnel",
     "app": "electron .",
     "icon": "node build/make-icon.mjs",
-    "exe": "node build/make-icon.mjs && node build/stamp.mjs && electron-builder --win portable"
+    "exe": "node build/make-icon.mjs && node build/stamp.mjs && electron-builder --win portable",
+    "release": "npm run exe && node build/release.mjs"
   },
   "dependencies": {
     "@phosphor-icons/web": "^2.1.1",

@@ -552,10 +552,16 @@ async function checkUpdate(baseUrl, ask = true) {
     buttons: ["Atualizar agora", "Depois"], defaultId: 0, cancelId: 1,
   });
   if (response !== 0) return;
+  await downloadAndSwap(new URL(info.download, baseUrl).href);
+}
+// baixa o .exe novo, confere (tamanho e, quando tem, o SHA-256) e troca este arquivo pelo novo
+async function downloadAndSwap(url, sha256 = null) {
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (!exe || updating) return;
   updating = true;
   try {
     win?.setProgressBar(2);
-    const r = await fetch(new URL(info.download, baseUrl).href);
+    const r = await fetch(url);
     if (!r.ok) throw new Error("download " + r.status);
     const total = Number(r.headers.get("content-length")) || 0;
     const tmp = path.join(app.getPath("temp"), "Lobby-atualizacao.exe");
@@ -568,6 +574,11 @@ async function checkUpdate(baseUrl, ask = true) {
     }
     await new Promise((res, rej) => out.end((e) => (e ? rej(e) : res())));
     if (total && got !== total) throw new Error("download incompleto");
+    if (sha256) {
+      const crypto = await import("node:crypto");
+      const h = crypto.createHash("sha256").update(fs.readFileSync(tmp)).digest("hex");
+      if (h !== sha256) { try { fs.unlinkSync(tmp); } catch {} throw new Error("o arquivo baixado não confere (SHA-256 diferente)"); }
+    }
     // um .cmd espera este app fechar, troca o arquivo e abre a versao nova
     const cmd = path.join(app.getPath("temp"), "lobby-atualizar.cmd");
     fs.writeFileSync(cmd, [
@@ -589,6 +600,46 @@ async function checkUpdate(baseUrl, ask = true) {
     dialog.showMessageBox(win, { type: "warning", title: "Atualização do Lobby", message: "Não consegui baixar a atualização.", detail: String(e.message || e) });
   }
 }
+
+// ---------- atualizacao automatica pelo GitHub (Releases de romllr/lobby) ----------
+// cada versao publicada tem a tag "build-<numero do build>", o Lobby.exe e o Lobby.exe.sha256
+const GH_REPO = "romllr/lobby";
+async function checkGithubUpdate(ask = true) {
+  if (!process.env.PORTABLE_EXECUTABLE_FILE || updating) return { status: "erro" };
+  let rel;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json", "User-Agent": "Lobby" }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return { status: "erro" };
+    rel = await r.json();
+  } catch { return { status: "erro" }; }
+  const build = Number(/^build-(\d{10,})$/.exec(rel?.tag_name || "")?.[1] || 0);
+  if (!(build > APP_BUILD)) return { status: "atual" };
+  const exeA = (rel.assets || []).find((a) => a.name === "Lobby.exe");
+  const shaA = (rel.assets || []).find((a) => a.name === "Lobby.exe.sha256");
+  const okHost = (u) => { try { return ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"].includes(new URL(u).hostname); } catch { return false; } };
+  if (!exeA || !shaA || !okHost(exeA.browser_download_url) || !okHost(shaA.browser_download_url)) return { status: "erro" };
+  let sha = "";
+  try { sha = (await (await fetch(shaA.browser_download_url, { signal: AbortSignal.timeout(10000) })).text()).trim().split(/\s+/)[0].toLowerCase(); } catch { return { status: "erro" }; }
+  if (!/^[0-9a-f]{64}$/.test(sha)) return { status: "erro" };
+  if (ask) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: "info", title: "Atualização do Lobby", icon: ICON,
+      message: `Tem uma versão nova do Lobby${rel.name ? ": " + rel.name : ""}`,
+      detail: "Atualizar agora? O Lobby fecha, baixa a versão nova e abre de novo sozinho.",
+      buttons: ["Atualizar agora", "Depois"], defaultId: 0, cancelId: 1,
+    });
+    if (response !== 0) return { status: "depois" };
+  }
+  downloadAndSwap(exeA.browser_download_url, sha);
+  return { status: "baixando" };
+}
+ipcMain.handle("update:github", () => checkGithubUpdate(false));
+// confere ao abrir (depois de uns segundos) e a cada 3 horas
+app.whenReady().then(() => {
+  if (process.env.RESENHA_SMOKE) return;
+  setTimeout(() => checkGithubUpdate(true).catch(() => {}), 15000);
+  setInterval(() => checkGithubUpdate(true).catch(() => {}), 3 * 3600e3);
+});
 
 ipcMain.handle("servers:remove", (_e, key) => {
   const p = loadPrefs();

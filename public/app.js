@@ -1004,7 +1004,8 @@ updBtn.onclick = async () => {
   if (updState !== "update" || !window.lobbyDesktop?.updateNow) return;
   updBtn.disabled = true;
   updBtn.querySelector("span").textContent = "Baixando...";
-  const r = await window.lobbyDesktop.updateNow().catch(() => ({ status: "erro" }));
+  let r = await window.lobbyDesktop.updateNow().catch(() => ({ status: "erro" }));
+  if (r?.status !== "baixando" && window.lobbyDesktop.updateFromGithub) r = await window.lobbyDesktop.updateFromGithub().catch(() => r);
   if (r?.status === "baixando") { updBtn.querySelector("span").textContent = "Baixando · o Lobby reabre sozinho"; return; }
   updBtn.disabled = false;
   if (r?.status === "atual") { updState = null; renderUpdBtn(); toast("Seu Lobby já está na versão mais nova."); return; }
