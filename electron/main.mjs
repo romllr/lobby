@@ -1,0 +1,1404 @@
+import { app, BrowserWindow, ipcMain, session, desktopCapturer, dialog, shell, clipboard, Menu, globalShortcut, screen as displays, nativeImage, Tray, powerMonitor } from "electron";
+import path from "node:path";
+import fs from "node:fs";
+import crypto from "node:crypto";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { KNOWN_GAMES, runningExes, windowedPrograms, exePath, steamGame, steamRunningId } from "./games.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+if (process.env.RESENHA_SMOKE) app.setPath("userData", path.join(process.env.RESENHA_SMOKE, "userdata"));
+const USER = app.getPath("userData");
+const PREFS = path.join(USER, "prefs.json");
+const CONFIG = path.join(USER, "config.json");
+const ICON = path.join(HERE, "icon.png");
+const CODE_RE = /^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/;
+const APP_BUILD = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, "build.json"), "utf8")).build || 0; } catch { return 0; } })();
+
+let win = null;
+let srv = null;
+let current = null; // servidor aberto agora: { codigo, host }
+
+// so uma copia aberta. Se abrirem um .exe MAIS NOVO com o antigo aberto, o antigo fecha e o novo assume
+// (antes o novo so trazia o antigo para frente, e a pessoa continuava na versao velha sem perceber)
+let gotLock = app.requestSingleInstanceLock({ build: APP_BUILD });
+for (let i = 0; i < 12 && !gotLock; i++) {
+  await new Promise((r) => setTimeout(r, 500));
+  gotLock = app.requestSingleInstanceLock({ build: APP_BUILD });
+}
+if (!gotLock) app.quit();
+app.on("second-instance", (_e, _argv, _cwd, data) => {
+  if (Number(data?.build) > APP_BUILD) { try { srv?.close(); } catch {} app.exit(0); return; }
+  // a janela ja foi fechada mas o app ficou aberto por tras: sai, para a copia que a pessoa acabou de abrir assumir
+  // (antes dava o erro "Object has been destroyed" e o Lobby nao abria mais)
+  if (!win || win.isDestroyed()) { try { srv?.close(); } catch {} app.exit(0); return; }
+  showWin();
+});
+
+// ---------- bandeja do Windows: fechar a janela deixa o Lobby rodando perto do relogio ----------
+// (quem hospeda nao derruba a galera sem querer). "Sair do Lobby" no menu da bandeja fecha de verdade.
+let tray = null, quitting = false, trayHintShown = false;
+function showWin() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+function quitFromTray() {
+  if (!win || win.isDestroyed()) return app.quit();
+  // hospedando: mostra a janela e pergunta (a mesma pergunta de sempre); senao fecha direto
+  if (srv) showWin();
+  quitting = true;
+  win.close();
+  quitting = false;
+}
+function setupTray() {
+  if (tray || process.env.RESENHA_SMOKE) return;
+  try {
+    tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+    tray.setToolTip("Lobby");
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: "Abrir o Lobby", click: showWin },
+      { type: "separator" },
+      { label: "Sair do Lobby", click: quitFromTray },
+    ]));
+    tray.on("click", showWin);
+  } catch { tray = null; }
+}
+
+const readJson = (f, def) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return def; } };
+const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+
+function newCode() {
+  const abc = "abcdefghijkmnpqrstuvwxyz23456789";
+  const pick = () => Array.from({ length: 4 }, () => abc[crypto.randomInt(abc.length)]).join("");
+  return `${pick()}-${pick()}-${pick()}`;
+}
+
+function loadConfig() {
+  let c = readJson(CONFIG, null);
+  if (!c) {
+    c = {
+      nomeDoServidor: "Lobby",
+      senha: "", // sem senha: o amigo entra so com o convite
+      porta: 3000,
+      discordClientId: "",
+      discordClientSecret: "",
+      amigosDiscordPermitidos: [],
+    };
+  }
+  // versoes antigas criavam uma senha automatica ("lobby-1234") que ninguem sabia: tira uma vez
+  if (!c.semSenhaAuto) {
+    if (/^lobby-\d{4}$/.test(c.senha || "")) c.senha = "";
+    c.semSenhaAuto = true;
+    writeJson(CONFIG, c);
+  }
+  if (!CODE_RE.test(c.codigo || "")) {
+    c.codigo = newCode();
+    writeJson(CONFIG, c);
+  }
+  return c;
+}
+
+// prefs: { profile: { nome, cor, avatar, tema, segredo }, servers: [{ codigo, nome, senha, url }] }
+function loadPrefs() {
+  const p = readJson(PREFS, {});
+  p.profile ||= {};
+  p.servers ||= [];
+  if (!p.profile.segredo) {
+    p.profile.segredo = crypto.randomBytes(32).toString("hex");
+    writeJson(PREFS, p);
+  }
+  return p;
+}
+const savePrefs = (p) => writeJson(PREFS, p);
+
+// usa o cloudflared que ja vem dentro do app; se nao tiver, baixa para a pasta do usuario
+function cloudflaredPath() {
+  const exe = process.platform === "win32" ? "cloudflared.exe" : "cloudflared";
+  const bundled = path.join(HERE, "..", "node_modules", "cloudflared", "bin", exe).replace("app.asar", "app.asar.unpacked");
+  return fs.existsSync(bundled) ? bundled : path.join(USER, "bin", exe);
+}
+
+// a janela pode ja ter sido fechada (ex.: o tunel avisa que encerrou depois do app fechar)
+function send(ch, data) {
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+  win.webContents.send(ch, data);
+}
+function showLauncher() {
+  current = null;
+  win.loadFile(path.join(HERE, "launcher.html"));
+}
+
+const TITLEBAR_H = 34;
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 900,
+    minHeight: 600,
+    backgroundColor: "#11111b",
+    title: "Lobby",
+    icon: ICON,
+    autoHideMenuBar: true,
+    show: !process.env.RESENHA_SMOKE,
+    // sem a moldura do Windows: a pagina desenha a barra de cima; os botoes de minimizar/maximizar/fechar
+    // continuam sendo os do Windows, pintados com as cores do tema
+    titleBarStyle: "hidden",
+    titleBarOverlay: { color: "#11111b", symbolColor: "#cdd6f4", height: TITLEBAR_H },
+    // backgroundThrottling: false = microfone/aperte-para-falar continuam certinhos com o jogo na frente
+    webPreferences: { preload: path.join(HERE, "preload.cjs"), contextIsolation: true, sandbox: true, backgroundThrottling: false, autoplayPolicy: "no-user-gesture-required" },
+  });
+  // a pagina avisa as cores do tema para pintar os botoes da janela
+  ipcMain.on("ui:titlebar", (e, { color, symbolColor } = {}) => {
+    if (e.sender !== win?.webContents || win.isDestroyed()) return;
+    const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || "") ? v : null);
+    if (hex(color) && hex(symbolColor)) win.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_H });
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (e, url) => {
+    try {
+      const cur = new URL(win.webContents.getURL()), next = new URL(url);
+      if (cur.origin === next.origin && cur.protocol !== "file:") return;
+      if (cur.protocol === "file:" && next.protocol === "file:") return;
+    } catch {}
+    e.preventDefault();
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+  });
+  win.on("page-title-updated", (e) => e.preventDefault());
+  win.on("close", (e) => {
+    if (process.env.RESENHA_SMOKE || closeApproved) return;
+    // o X da janela: esconde na bandeja (o Lobby continua ligado)
+    if (!quitting && tray) {
+      e.preventDefault();
+      win.hide();
+      if (!trayHintShown) {
+        trayHintShown = true;
+        try { tray.displayBalloon({ iconType: "info", title: "O Lobby continua aberto", content: srv ? "Seu servidor segue ligado. Para fechar de vez: botão direito no ícone do Lobby aqui embaixo > Sair do Lobby." : "Ele fica aqui perto do relógio. Para fechar de vez: botão direito no ícone > Sair do Lobby." }); } catch {}
+      }
+      return;
+    }
+    if (!srv) return;
+    e.preventDefault();
+    askCloseInPage();
+  });
+  // fechou a janela principal = fechou o app. As janelinhas escondidas (aviso no canto, moldura da transmissao)
+  // seguravam o app aberto por tras, sem janela nenhuma
+  win.on("closed", () => {
+    try { tray?.destroy(); } catch {}
+    tray = null;
+    app.quit();
+    setTimeout(() => app.exit(0), 3000).unref();
+  });
+  showLauncher();
+}
+
+// ---------- fechar enquanto hospeda: pergunta com a janela do proprio app ----------
+let closeApproved = false;
+let closeAsking = false;
+function askCloseInPage() {
+  if (closeAsking) return;
+  closeAsking = true;
+  let shown = false;
+  const onShown = (e) => { if (e.sender === win.webContents) shown = true; };
+  const onAnswer = (e, yes) => {
+    if (e.sender !== win.webContents) return;
+    cleanup();
+    if (yes) finishClose();
+  };
+  const cleanup = () => {
+    closeAsking = false;
+    ipcMain.removeListener("ui:close-shown", onShown);
+    ipcMain.removeListener("ui:close-answer", onAnswer);
+  };
+  ipcMain.on("ui:close-shown", onShown);
+  ipcMain.on("ui:close-answer", onAnswer);
+  win.webContents.send("ui:confirm-close");
+  // pagina antiga (servidor de amigo com versao velha) nao sabe mostrar: usa a janela do Windows
+  setTimeout(() => {
+    if (shown || !closeAsking) return;
+    cleanup();
+    const r = dialog.showMessageBoxSync(win, {
+      type: "question", buttons: ["Fechar e desligar o servidor", "Cancelar"], defaultId: 1, cancelId: 1, title: "Lobby",
+      message: "Você está hospedando o servidor.", detail: "Se fechar o app, todo mundo cai da conversa.",
+    });
+    if (r === 0) finishClose();
+  }, 900);
+}
+function finishClose() {
+  closeApproved = true;
+  srv?.close();
+  srv = null;
+  win.close();
+}
+
+// ---------- permissoes: microfone, camera, tela ----------
+function setupPermissions() {
+  const allowed = new Set(["media", "notifications", "fullscreen", "clipboard-sanitized-write", "display-capture"]);
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
+  session.defaultSession.setDisplayMediaRequestHandler(async (req, cb) => {
+    try {
+      const sources = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 480, height: 270 }, fetchWindowIcons: true });
+      const id = await pickSource(sources);
+      const chosen = sources.find((s) => s.id === id);
+      lastShare = chosen ? { screen: chosen.id.startsWith("screen"), displayId: chosen.display_id } : null;
+      if (chosen) await retargetSysAudio(chosen).catch(() => {});
+      // som do computador junto ("loopback" do Windows) quando a pagina pede audio
+      cb(chosen ? { video: chosen, ...(req.audioRequested ? { audio: "loopback" } : {}) } : {});
+    } catch {
+      cb({});
+    }
+  });
+}
+
+function pickSource(sources) {
+  return new Promise((resolve) => {
+    const picker = new BrowserWindow({
+      parent: win,
+      modal: true,
+      width: 800,
+      height: 600,
+      resizable: false,
+      backgroundColor: "#181825",
+      title: "Compartilhar tela",
+      icon: ICON,
+      autoHideMenuBar: true,
+      webPreferences: { preload: path.join(HERE, "preload.cjs"), contextIsolation: true, sandbox: true },
+    });
+    let done = false;
+    const finish = (id) => {
+      if (done) return;
+      done = true;
+      ipcMain.removeListener("picker:choose", onChoose);
+      resolve(id);
+      if (!picker.isDestroyed()) picker.close();
+    };
+    const onChoose = (e, id) => { if (e.sender === picker.webContents) finish(id); };
+    ipcMain.on("picker:choose", onChoose);
+    picker.on("closed", () => finish(null));
+    picker.loadFile(path.join(HERE, "picker.html"));
+    picker.webContents.once("did-finish-load", () => {
+      picker.webContents.send(
+        "picker:sources",
+        sources.map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith("screen"), thumb: s.thumbnail.toDataURL(), icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.resize({ width: 32 }).toDataURL() : null })),
+      );
+    });
+  });
+}
+
+// ---------- achar o servidor pelo codigo ----------
+const normalizeCode = (s) => {
+  const raw = String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return raw.length === 12 ? `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}` : null;
+};
+
+async function probe(url, codigo) {
+  try {
+    const r = await fetch(url.replace(/\/$/, "") + "/auth/config", { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (codigo && j.codigo !== codigo) return null;
+    return { url: new URL(url).origin, nome: j.nome, codigo: j.codigo || null, iconeRel: j.icone || null };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveCode(codigo, lastUrl, { quick = false } = {}) {
+  if (lastUrl) {
+    const fast = await probe(lastUrl, codigo);
+    if (fast) return fast;
+  }
+  const topic = "lobby-" + codigo.replace(/-/g, "");
+  let latest = null;
+  try {
+    const r = await fetch(`https://ntfy.sh/${topic}/json?poll=1&since=all`, { signal: AbortSignal.timeout(10000) });
+    for (const line of (await r.text()).split("\n")) {
+      try {
+        const ev = JSON.parse(line);
+        if (ev.event === "message") latest = ev.message;
+      } catch {}
+    }
+  } catch {
+    return { erro: "Sem internet, ou o serviço de avisos está fora do ar." };
+  }
+  if (!latest || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(latest)) {
+    return { erro: "Servidor desligado. Peça para o dono abrir o Lobby e ligar o servidor." };
+  }
+  // o link novo pode levar alguns segundos para funcionar depois de ligado
+  for (let i = 0; i < (quick ? 1 : 3); i++) {
+    const ok = await probe(latest, codigo);
+    if (ok) return ok;
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+  return { erro: "Servidor desligado ou ainda ligando. Tente de novo em alguns segundos." };
+}
+
+function rememberServer(entry) {
+  const p = loadPrefs();
+  const key = entry.codigo || entry.url;
+  const i = p.servers.findIndex((s) => (s.codigo || s.url) === key);
+  const now = { ...entry, usadoEm: Date.now() };
+  if (i >= 0) p.servers[i] = { ...p.servers[i], ...now };
+  else p.servers.push(now);
+  savePrefs(p);
+}
+
+// foto do meu servidor (data/db.json -> uploads) como data: URL, para a tela inicial mesmo com o servidor desligado
+function myServerIcon() {
+  try {
+    const db = JSON.parse(fs.readFileSync(path.join(USER, "data", "db.json"), "utf8"));
+    if (!db.serverIcon) return null;
+    const file = path.join(USER, "data", "uploads", path.basename(db.serverIcon));
+    const ext = path.extname(file).slice(1).replace("jpg", "jpeg");
+    return `data:image/${ext};base64,${fs.readFileSync(file).toString("base64")}`;
+  } catch { return null; }
+}
+async function fetchIcon(base, rel) {
+  if (!rel) return null;
+  try {
+    const r = await fetch(new URL(rel, base).href, { signal: AbortSignal.timeout(8000) });
+    const type = r.headers.get("content-type") || "";
+    if (!r.ok || !/^image\/(png|jpeg|gif|webp)/.test(type)) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 3 * 1024 * 1024) return null;
+    return `data:${type.split(";")[0]};base64,${buf.toString("base64")}`;
+  } catch { return null; }
+}
+
+function hostInfo() {
+  const c = loadConfig();
+  return {
+    icone: myServerIcon(),
+    nome: c.nomeDoServidor, senha: c.senha, codigo: c.codigo, hosting: !!srv, link: srv?.link || null,
+    usadoEm: c.usadoEm || 0, kitty: { youtube: !!c.youtubeKey, spotify: !!(c.spotifyClientId && c.spotifyClientSecret) },
+    discord: c.discordBot?.token ? { guildName: c.discordBot.guildName || "", on: !!srv?.bridge?.on } : null,
+  };
+}
+
+// online/offline de um servidor de amigo (para a lista de recentes)
+ipcMain.handle("servers:status", async (_e, key) => {
+  const s = loadPrefs().servers.find((x) => (x.codigo || x.url) === key);
+  if (!s) return { online: false };
+  if (s.codigo) {
+    const r = await resolveCode(s.codigo, s.url, { quick: true });
+    if (!r.erro) {
+      const icone = r.iconeRel ? await fetchIcon(r.url, r.iconeRel) : null;
+      const p = loadPrefs();
+      const it = p.servers.find((x) => x.codigo === s.codigo);
+      if (it) { it.url = r.url || it.url; it.nome = r.nome || it.nome; it.icone = icone; savePrefs(p); }
+    }
+    return { online: !r.erro, nome: r.nome };
+  }
+  return { online: !!(await probe(s.url)) };
+});
+
+// abrir o proprio servidor no navegador
+ipcMain.handle("host:browser", () => { if (srv) shell.openExternal(`http://localhost:${srv.port}`); });
+
+// atalho .html para quem prefere o navegador: acha o servidor pelo codigo, mesmo com o link mudando
+ipcMain.handle("host:shortcut", async (_e, codigo) => {
+  const isMine = !codigo || codigo === loadConfig().codigo;
+  const c = loadConfig();
+  const s = isMine ? { codigo: c.codigo, nome: c.nomeDoServidor } : loadPrefs().servers.find((x) => x.codigo === codigo);
+  if (!s?.codigo) return { ok: false };
+  const { atalhoHtml } = await import(pathToFileURL(path.join(HERE, "..", "server.js")).href);
+  const safe = String(s.nome || "Lobby").replace(/[\\/:*?"<>|]/g, "").slice(0, 40) || "Lobby";
+  const file = path.join(app.getPath("desktop"), `Lobby - ${safe}.html`);
+  fs.writeFileSync(file, atalhoHtml(s.codigo, s.nome));
+  shell.showItemInFolder(file);
+  return { ok: true, file };
+});
+
+// ---------- comandos da tela inicial ----------
+ipcMain.handle("app:get", () => {
+  const p = loadPrefs();
+  return {
+    host: hostInfo(),
+    servers: p.servers.map(({ senha, ...s }) => s),
+    profile: { nome: p.profile.nome || "", tema: p.profile.tema || null, avatar: p.profile.avatar || null, cor: p.profile.cor || null },
+  };
+});
+
+ipcMain.handle("host:save", (_e, { nomeDoServidor, senha }) => {
+  const c = loadConfig();
+  c.nomeDoServidor = String(nomeDoServidor || "Lobby").slice(0, 40);
+  c.senha = String(senha ?? "").slice(0, 64);
+  writeJson(CONFIG, c);
+  return hostInfo();
+});
+
+// ponte configurada numa versao antiga: busca o ID do app para o botao de login com Discord
+async function ensureAppId() {
+  const c = loadConfig();
+  if (!c.discordBot?.token || c.discordBot.appId) return;
+  try {
+    const { checkToken } = await import(pathToFileURL(path.join(HERE, "..", "bridge.js")).href);
+    c.discordBot.appId = (await checkToken(c.discordBot.token)).appId;
+    writeJson(CONFIG, c);
+  } catch {}
+}
+
+ipcMain.handle("host:start", async () => {
+  if (srv) return { ok: true, ...hostInfo() };
+  loadConfig();
+  await ensureAppId();
+  await reclaimFromStandIn().catch((e) => send("host:log", "Não deu para pegar os dados do substituto: " + e.message));
+  try {
+    const { startServer } = await import(pathToFileURL(path.join(HERE, "..", "server.js")).href);
+    let resolveLink;
+    const linkReady = new Promise((r) => (resolveLink = r));
+    srv = await startServer({
+      configPath: CONFIG,
+      dataDir: path.join(USER, "data"),
+      cloudflaredBin: cloudflaredPath(),
+      tunnel: !process.env.RESENHA_SMOKE,
+      log: (m) => send("host:log", m),
+      onLink: (url) => resolveLink(url),
+      appBuild: APP_BUILD,
+      exeFile: process.env.PORTABLE_EXECUTABLE_FILE || null,
+    });
+    if (!process.env.RESENHA_SMOKE) await Promise.race([linkReady, new Promise((r) => setTimeout(r, 30000))]);
+    return { ok: true, ...hostInfo() };
+  } catch (err) {
+    srv?.close();
+    srv = null;
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle("host:open", () => {
+  if (!srv) return;
+  const cfg = loadConfig();
+  cfg.usadoEm = Date.now();
+  writeJson(CONFIG, cfg);
+  current = { codigo: loadConfig().codigo, host: true };
+  win.loadURL(`http://localhost:${srv.port}`);
+});
+
+ipcMain.handle("host:stop", () => {
+  srv?.close();
+  srv = null;
+});
+
+// entrar por codigo (xxxx-xxxx-xxxx) ou por link
+ipcMain.handle("servers:add", async (_e, input) => {
+  const codigo = normalizeCode(input);
+  if (codigo && !/[.:/]/.test(input)) return openServer({ codigo });
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(input) ? input : "https://" + input); } catch { return { ok: false, erro: "Isso não parece um código nem um link." }; }
+  const info = await probe(u.origin);
+  if (!info) return { ok: false, erro: "Não achei um servidor do Lobby nesse link." };
+  return openServer(info.codigo ? { codigo: info.codigo, url: info.url } : { url: info.url, nome: info.nome });
+});
+
+ipcMain.handle("servers:open", (_e, key) => {
+  const s = loadPrefs().servers.find((x) => (x.codigo || x.url) === key);
+  return s ? openServer(s) : { ok: false, erro: "Servidor não encontrado." };
+});
+
+async function openServer(s) {
+  if (s.codigo && s.codigo === loadConfig().codigo) {
+    if (!srv) return { ok: false, erro: "Esse é o seu servidor. Use 'Ligar e entrar'." };
+    current = { codigo: s.codigo, host: true };
+    win.loadURL(`http://localhost:${srv.port}`);
+    return { ok: true };
+  }
+  let found;
+  if (s.codigo) {
+    found = await resolveCode(s.codigo, s.url);
+    if (found.erro) return { ok: false, erro: found.erro };
+  } else {
+    found = await probe(s.url);
+    if (!found) return { ok: false, erro: "Servidor desligado ou o link mudou. Peça o código do servidor ao dono." };
+  }
+  const icone = found.iconeRel ? await fetchIcon(found.url, found.iconeRel) : null;
+  rememberServer({ codigo: found.codigo || s.codigo || null, url: found.url, nome: found.nome || s.nome || "Servidor", icone });
+  current = { codigo: found.codigo || found.url, host: false, url: found.url };
+  win.loadURL(found.url);
+  checkUpdate(found.url);
+  return { ok: true };
+}
+
+// ---------- atualizacao: o dono do servidor tem um Lobby mais novo -> oferece para o amigo ----------
+let updating = false;
+ipcMain.handle("app:build", () => APP_BUILD);
+// botao "Atualizar agora" da mensagem do bot: confere e ja baixa (sem perguntar de novo)
+ipcMain.handle("update:now", async () => {
+  if (!current || current.host) return { status: "host" };
+  if (!process.env.PORTABLE_EXECUTABLE_FILE) return { status: "erro" };
+  if (updating) return { status: "baixando" };
+  let info;
+  try { info = await (await fetch(String(current.url).replace(/\/$/, "") + "/app/versao", { signal: AbortSignal.timeout(8000) })).json(); } catch { return { status: "erro" }; }
+  if (!(Number(info?.build) > APP_BUILD)) return { status: "atual" };
+  if (!info.download) return { status: "semExe" };
+  checkUpdate(current.url, false);
+  return { status: "baixando" };
+});
+async function checkUpdate(baseUrl, ask = true) {
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE; // so o .exe portatil se substitui sozinho
+  if (!exe || updating) return;
+  let info;
+  try { info = await (await fetch(baseUrl.replace(/\/$/, "") + "/app/versao", { signal: AbortSignal.timeout(8000) })).json(); } catch { return; }
+  if (!info?.download || !(Number(info.build) > APP_BUILD)) return;
+  const { response } = !ask ? { response: 0 } : await dialog.showMessageBox(win, {
+    type: "info", title: "Atualização do Lobby", icon: ICON,
+    message: "Tem uma versão nova do Lobby!",
+    detail: "O dono do servidor atualizou o app. Atualizar agora? O Lobby fecha, baixa a versão nova e abre de novo sozinho.",
+    buttons: ["Atualizar agora", "Depois"], defaultId: 0, cancelId: 1,
+  });
+  if (response !== 0) return;
+  updating = true;
+  try {
+    win?.setProgressBar(2);
+    const r = await fetch(new URL(info.download, baseUrl).href);
+    if (!r.ok) throw new Error("download " + r.status);
+    const total = Number(r.headers.get("content-length")) || 0;
+    const tmp = path.join(app.getPath("temp"), "Lobby-atualizacao.exe");
+    const out = fs.createWriteStream(tmp);
+    let got = 0;
+    for await (const chunk of r.body) {
+      got += chunk.length;
+      if (total) win?.setProgressBar(got / total);
+      if (!out.write(chunk)) await new Promise((res) => out.once("drain", res));
+    }
+    await new Promise((res, rej) => out.end((e) => (e ? rej(e) : res())));
+    if (total && got !== total) throw new Error("download incompleto");
+    // um .cmd espera este app fechar, troca o arquivo e abre a versao nova
+    const cmd = path.join(app.getPath("temp"), "lobby-atualizar.cmd");
+    fs.writeFileSync(cmd, [
+      "@echo off",
+      ":espera",
+      `tasklist /fi "PID eq ${process.pid}" | find "${process.pid}" >nul && (timeout /t 1 /nobreak >nul & goto espera)`,
+      "timeout /t 2 /nobreak >nul",
+      `copy /y "${tmp}" "${exe}" >nul`,
+      `start "" "${exe}"`,
+      `del "${tmp}"`,
+      '(goto) 2>nul & del "%~f0"',
+    ].join(String.fromCharCode(13, 10)));
+    const { spawn } = await import("node:child_process");
+    spawn("cmd.exe", ["/c", cmd], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    app.exit(0);
+  } catch (e) {
+    updating = false;
+    win?.setProgressBar(-1);
+    dialog.showMessageBox(win, { type: "warning", title: "Atualização do Lobby", message: "Não consegui baixar a atualização.", detail: String(e.message || e) });
+  }
+}
+
+ipcMain.handle("servers:remove", (_e, key) => {
+  const p = loadPrefs();
+  p.servers = p.servers.filter((x) => (x.codigo || x.url) !== key);
+  savePrefs(p);
+});
+
+// ---------- perfil e login (usados pelas paginas do chat) ----------
+ipcMain.handle("profile:get", () => {
+  const { profile } = loadPrefs();
+  const scope = current?.codigo || "local";
+  // chave diferente para cada servidor: um servidor nao consegue se passar por voce em outro
+  const chave = crypto.createHmac("sha256", profile.segredo).update(scope).digest("hex");
+  return {
+    nome: profile.nome || "", cor: profile.cor || null, avatar: profile.avatar || null, tema: profile.tema || null,
+    audio: profile.audio || null, usarDiscord: !!profile.usarDiscord, estilo: profile.estilo || null, capa: profile.capa || null, chave,
+    meusTemas: Array.isArray(profile.meusTemas) ? profile.meusTemas : [],
+    perfil: profile.perfil || null,
+    versaoVista: profile.versaoVista || null,
+  };
+});
+
+const PROFILE_KEYS = ["nome", "cor", "avatar", "tema", "audio", "usarDiscord", "estilo", "capa", "meusTemas", "perfil", "versaoVista", "notifCanais", "silenciarAte", "ocultarSilenciados", "favoritos"];
+ipcMain.handle("idle:seconds", () => { try { return powerMonitor.getSystemIdleTime(); } catch { return 0; } });
+ipcMain.handle("profile:set", (_e, patch = {}) => {
+  const p = loadPrefs();
+  for (const k of PROFILE_KEYS) if (k in patch) p.profile[k] = patch[k];
+  if (typeof p.profile.avatar === "string" && p.profile.avatar.length > 8 * 1024 * 1024) delete p.profile.avatar;
+  savePrefs(p);
+});
+
+ipcMain.handle("login:get", () => {
+  if (!current) return {};
+  if (current.host) return { senha: loadConfig().senha };
+  const s = loadPrefs().servers.find((x) => (x.codigo || x.url) === current.codigo);
+  return { senha: s?.senha || "" };
+});
+
+ipcMain.handle("login:save", (_e, { senha, nome } = {}) => {
+  if (!current || current.host) return;
+  const p = loadPrefs();
+  const s = p.servers.find((x) => (x.codigo || x.url) === current.codigo);
+  if (!s) return;
+  s.senha = String(senha ?? "");
+  if (nome) s.nome = String(nome).slice(0, 40);
+  savePrefs(p);
+});
+
+// ---------- ponte com o Discord ----------
+function discordInfo() {
+  const d = loadConfig().discordBot;
+  return d?.token ? { configured: true, guildId: d.guildId || "", guildName: d.guildName || "", bot: d.bot || "" } : { configured: false };
+}
+const importBridge = () => import(pathToFileURL(path.join(HERE, "..", "bridge.js")).href);
+
+ipcMain.handle("discord:check", async (_e, token) => {
+  const t = String(token || "").trim() || loadConfig().discordBot?.token;
+  if (!t) return { ok: false, erro: "Cole o token do bot." };
+  try {
+    const { checkToken } = await importBridge();
+    return { ok: true, ...(await checkToken(t)) };
+  } catch (e) {
+    return { ok: false, erro: e.message };
+  }
+});
+
+ipcMain.handle("discord:save", async (_e, { token, guildId, guildName, bot, appId }) => {
+  const c = loadConfig();
+  const t = String(token || "").trim() || c.discordBot?.token;
+  if (!t || !guildId) return { ok: false, erro: "Falta o token ou o servidor." };
+  c.discordBot = { token: t, guildId, guildName, bot, appId: appId || c.discordBot?.appId || null };
+  writeJson(CONFIG, c);
+  const status = srv ? await srv.reloadBridge(c.discordBot) : null;
+  if (status?.erro) return { ok: false, erro: status.erro };
+  return { ok: true, ligado: !!status?.on };
+});
+
+ipcMain.handle("discord:clear", async () => {
+  const c = loadConfig();
+  delete c.discordBot;
+  writeJson(CONFIG, c);
+  if (srv) await srv.reloadBridge(null);
+});
+
+// ---------- KittyBot: Spotify -> YouTube ----------
+async function testKittyKeys({ youtubeKey, spotifyId, spotifySecret }) {
+  const out = { youtube: null, spotify: null };
+  if (youtubeKey) {
+    // videos.list custa 1 ponto da cota (a busca custa 100): so confere se a chave vale
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${encodeURIComponent(youtubeKey)}`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    out.youtube = !!r?.ok;
+  }
+  if (spotifyId && spotifySecret) {
+    const r = await fetch("https://accounts.spotify.com/api/token", {
+      method: "POST",
+      headers: { Authorization: "Basic " + Buffer.from(spotifyId + ":" + spotifySecret).toString("base64"), "Content-Type": "application/x-www-form-urlencoded" },
+      body: "grant_type=client_credentials", signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    out.spotify = !!r?.ok;
+  }
+  return out;
+}
+ipcMain.handle("kitty:get", () => {
+  const c = loadConfig();
+  return { youtube: !!c.youtubeKey, spotify: !!(c.spotifyClientId && c.spotifyClientSecret), spotifyId: c.spotifyClientId || "" };
+});
+ipcMain.handle("kitty:save", async (_e, data = {}) => {
+  const c = loadConfig();
+  const next = {
+    youtubeKey: String(data.youtubeKey || "").trim() || c.youtubeKey || "",
+    spotifyId: String(data.spotifyId || "").trim() || c.spotifyClientId || "",
+    spotifySecret: String(data.spotifySecret || "").trim() || c.spotifyClientSecret || "",
+  };
+  const test = await testKittyKeys(next);
+  if (next.youtubeKey && test.youtube === false) return { ok: false, erro: "A chave do YouTube não funcionou. Confere se copiou inteira e se ativou a \"YouTube Data API v3\" no projeto." };
+  if (next.spotifyId && test.spotify === false) return { ok: false, erro: "O Client ID / Secret do Spotify não funcionaram. Confere no painel do Spotify for Developers." };
+  c.youtubeKey = next.youtubeKey;
+  c.spotifyClientId = next.spotifyId;
+  c.spotifyClientSecret = next.spotifySecret;
+  writeJson(CONFIG, c);
+  // servidor ligado: passa a usar as chaves na hora
+  if (srv?.config) Object.assign(srv.config, { youtubeKey: c.youtubeKey, spotifyClientId: c.spotifyClientId, spotifyClientSecret: c.spotifyClientSecret });
+  return { ok: true, youtube: !!c.youtubeKey, spotify: !!(c.spotifyClientId && c.spotifyClientSecret) };
+});
+ipcMain.handle("kitty:clear", () => {
+  const c = loadConfig();
+  delete c.youtubeKey; delete c.spotifyClientId; delete c.spotifyClientSecret;
+  writeJson(CONFIG, c);
+  if (srv?.config) Object.assign(srv.config, { youtubeKey: "", spotifyClientId: "", spotifyClientSecret: "" });
+});
+
+ipcMain.handle("discord:status", () => ({ ...discordInfo(), live: srv?.bridge || null }));
+
+ipcMain.handle("open-url", (_e, url) => {
+  if (/^https:\/\/(discord\.com|ntfy\.sh|console\.cloud\.google\.com|developer\.spotify\.com)\//.test(String(url))) shell.openExternal(url);
+});
+
+// ---------- entrar com a conta do Discord (sem senha de app, sem editar arquivo) ----------
+// Usa o "implicit grant" do Discord: so pede para ver nome e foto (scope identify).
+const DISCORD_REDIRECT = "http://localhost:53682/discord";
+ipcMain.handle("discord:login", (_e, appId) => {
+  if (!/^\d{5,25}$/.test(String(appId || ""))) return { ok: false, erro: "Este servidor não tem o login com Discord ligado." };
+  const p = loadPrefs();
+  const saved = p.discordAuth?.[appId];
+  if (saved && saved.ate > Date.now() + 60_000) return { ok: true, token: saved.token };
+  return new Promise((resolve) => {
+    const auth = new BrowserWindow({
+      parent: win, modal: true, width: 520, height: 760, title: "Entrar com Discord", icon: ICON,
+      autoHideMenuBar: true, backgroundColor: "#313338",
+      webPreferences: { contextIsolation: true, sandbox: true, partition: "persist:discord-login" },
+    });
+    let done = false;
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      resolve(r);
+      if (!auth.isDestroyed()) auth.close();
+    };
+    const check = (e, url) => {
+      if (!String(url).startsWith(DISCORD_REDIRECT)) return;
+      e?.preventDefault?.();
+      const h = new URLSearchParams(String(url).split("#")[1] || "");
+      const token = h.get("access_token");
+      if (!token) return finish({ ok: false, erro: h.get("error_description") || "Login cancelado." });
+      const q = loadPrefs();
+      q.discordAuth ||= {};
+      q.discordAuth[appId] = { token, ate: Date.now() + Number(h.get("expires_in") || 604800) * 1000 };
+      savePrefs(q);
+      finish({ ok: true, token });
+    };
+    auth.webContents.on("will-redirect", check);
+    auth.webContents.on("will-navigate", check);
+    auth.webContents.on("did-fail-load", (_ev, _c, _d, url) => check(null, url));
+    auth.on("closed", () => finish({ ok: false, erro: "Login cancelado." }));
+    const q = new URLSearchParams({ client_id: appId, response_type: "token", redirect_uri: DISCORD_REDIRECT, scope: "identify", prompt: "none" });
+    auth.loadURL("https://discord.com/oauth2/authorize?" + q);
+  });
+});
+ipcMain.handle("discord:logout", (_e, appId) => {
+  const p = loadPrefs();
+  if (p.discordAuth) delete p.discordAuth[appId];
+  savePrefs(p);
+});
+
+// ---------- "Jogando ..." ----------
+// prefs.profile.jogos = { on: true, custom: [{ exe, name }] }
+let activity = null; // { name, icon, since, exe }
+const iconCache = new Map();
+const gamesCfg = () => ({ on: true, custom: [], ...(loadPrefs().profile.jogos || {}) });
+async function gameIcon(exe) {
+  if (iconCache.has(exe)) return iconCache.get(exe);
+  let icon = null;
+  try {
+    const p = await exePath(exe);
+    if (p) icon = (await app.getFileIcon(p, { size: "normal" })).toDataURL();
+  } catch {}
+  iconCache.set(exe, icon);
+  return icon;
+}
+function sendActivity() { send("activity", activity ? { name: activity.name, icon: activity.icon, since: activity.since } : null); }
+// nome e icone do jogo da Steam (icone = a imagem pequena que a Steam guarda no cache da biblioteca)
+const steamCache = new Map();
+async function steamActivity() {
+  const id = await steamRunningId().catch(() => 0);
+  if (!id) return null;
+  if (steamCache.has(id)) return steamCache.get(id);
+  const g = await steamGame(id).catch(() => null);
+  if (!g) return null;
+  let name = g.name, icon = null;
+  const root = g.steamPath ? path.normalize(g.steamPath) : null;
+  if (root && !name) {
+    try { name = /"name"\s+"([^"]+)"/.exec(fs.readFileSync(path.join(root, "steamapps", `appmanifest_${g.id}.acf`), "utf8"))?.[1] || null; } catch {}
+  }
+  if (root) {
+    try {
+      const dir = path.join(root, "appcache", "librarycache", String(g.id));
+      const pick = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.(jpg|png)$/i.test(f)).map((f) => path.join(dir, f))
+        : [path.join(root, "appcache", "librarycache", `${g.id}_icon.jpg`)].filter((f) => fs.existsSync(f));
+      // o icone e a menor imagem da pasta (as outras sao capa, logo e fundo)
+      pick.sort((a, b) => fs.statSync(a).size - fs.statSync(b).size);
+      if (pick[0]) { const img = nativeImage.createFromPath(pick[0]); if (!img.isEmpty()) icon = img.resize({ width: 32, height: 32, quality: "best" }).toDataURL(); }
+    } catch {}
+  }
+  const a = { exe: "steam:" + g.id, name: name || "Jogo da Steam", icon };
+  steamCache.set(g.id, a);
+  return a;
+}
+async function scanGames() {
+  const cfg = gamesCfg();
+  let found = null;
+  // primeiro a Steam (sabe exatamente qual jogo esta aberto), depois os programas conhecidos
+  if (cfg.on) found = await steamActivity();
+  if (cfg.on && !found) {
+    const running = await runningExes();
+    const custom = Object.fromEntries((cfg.custom || []).map((c) => [c.exe, c.name]));
+    for (const [exe, name] of [...Object.entries(custom), ...Object.entries(KNOWN_GAMES)]) {
+      if (running.has(exe)) { found = { exe, name }; break; }
+    }
+  }
+  if ((found?.exe || null) === (activity?.exe || null)) return;
+  activity = found ? { ...found, since: Date.now(), icon: found.exe.startsWith("steam:") ? found.icon : await gameIcon(found.exe) } : null;
+  sendActivity();
+}
+setInterval(() => { if (win && !win.isDestroyed()) scanGames().catch(() => {}); }, 15000);
+app.whenReady().then(() => setTimeout(() => scanGames().catch(() => {}), 3000));
+ipcMain.on("activity:ready", () => sendActivity());
+ipcMain.handle("games:get", () => ({ ...gamesCfg(), now: activity ? { name: activity.name, icon: activity.icon } : null }));
+ipcMain.handle("games:set", (_e, patch = {}) => {
+  const p = loadPrefs();
+  const cur = { on: true, custom: [], ...(p.profile.jogos || {}) };
+  if ("on" in patch) cur.on = !!patch.on;
+  if (Array.isArray(patch.custom)) cur.custom = patch.custom.filter((c) => c?.exe && c?.name).map((c) => ({ exe: String(c.exe).toLowerCase().slice(0, 80), name: String(c.name).slice(0, 60) })).slice(0, 50);
+  p.profile.jogos = cur;
+  savePrefs(p);
+  activity = null; // forca reler
+  scanGames().catch(() => {});
+  return cur;
+});
+ipcMain.handle("games:running", async () => {
+  const list = await windowedPrograms();
+  const seen = new Set();
+  const out = [];
+  for (const p of list) {
+    if (seen.has(p.exe) || /^(lobby|electron|explorer|chrome|msedge|firefox|code|discord|spotify|steam|epicgameslauncher|riotclientservices|applicationframehost|textinputhost|systemsettings)$/i.test(p.exe)) continue;
+    seen.add(p.exe);
+    let icon = null;
+    try { icon = (await app.getFileIcon(p.path, { size: "normal" })).toDataURL(); } catch {}
+    out.push({ exe: p.exe, title: p.title, icon, known: KNOWN_GAMES[p.exe] || null });
+  }
+  return out.slice(0, 40);
+});
+
+ipcMain.on("voltar", () => { globalShortcut.unregisterAll(); showLauncher(); });
+
+// ---------- atalhos globais: "Ctrl+Shift+KeyM" (codigo da pagina) -> "CommandOrControl+Shift+M" (Electron) ----------
+const ACCEL_KEYS = { Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]",
+  Minus: "-", Equal: "=", Backquote: "`", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Space: "Space",
+  Enter: "Enter", Tab: "Tab", Backspace: "Backspace", Delete: "Delete", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Insert: "Insert" };
+function toAccel(combo) {
+  return String(combo || "").split("+").map((p) => p === "Ctrl" ? "CommandOrControl" : p === "Alt" || p === "Shift" ? p
+    : ACCEL_KEYS[p] || p.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Numpad(\d)$/, "num$1")).join("+");
+}
+ipcMain.on("keys:global", (e, list) => {
+  globalShortcut.unregisterAll();
+  for (const { id, combo } of Array.isArray(list) ? list.slice(0, 10) : []) {
+    try { globalShortcut.register(toAccel(combo), () => { if (!e.sender.isDestroyed()) e.sender.send("keys:fire", String(id)); }); } catch {}
+  }
+});
+app.on("will-quit", () => globalShortcut.unregisterAll());
+ipcMain.handle("open-config", () => shell.openPath(USER));
+ipcMain.handle("copy", (_e, text) => clipboard.writeText(String(text)));
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  setupPermissions();
+  createWindow();
+  setupTray();
+  if (process.env.RESENHA_SMOKE) smokeTest(process.env.RESENHA_SMOKE);
+});
+app.on("before-quit", () => { srv?.close(); standIn?.srv.close(); });
+app.on("window-all-closed", () => app.quit());
+
+// teste automatico escondido: RESENHA_SMOKE=<pasta> electron .
+async function smokeTest(dir) {
+  // janela escondida pinta atrasado: captura, espera e captura de novo
+  const shot = async (name) => { await win.webContents.capturePage(); await new Promise((r) => setTimeout(r, 450)); fs.writeFileSync(path.join(dir, name), (await win.webContents.capturePage()).toPNG()); };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const run = (code) => win.webContents.executeJavaScript("(async () => { try { return await (async () => { " + code + " })() } catch (e) { return 'ERRO ' + e.message } })()");
+  const js = async (code) => { const r = await run(code); if (typeof r === "string" && r.startsWith("ERRO")) console.log("SMOKE passo falhou:", code.slice(0, 70), "->", r); return r; };
+  const check = (label, ok, extra = "") => console.log(`SMOKE ${ok ? "OK  " : "FALHOU"} ${label}${extra ? " (" + extra + ")" : ""}`);
+  win.webContents.on("console-message", (_e, level, msg) => { if (level >= 3) console.log("SMOKE erro na pagina:", msg); });
+  // janela escondida nao roda animacao CSS (fica parada no 1o quadro): desliga so no teste
+  win.webContents.on("dom-ready", () => win.webContents.insertCSS("*, *::before, *::after { animation: none !important; transition: none !important; }"));
+  win.webContents.once("did-finish-load", async () => {
+    try {
+      await wait(1500);
+      // janela escondida nao roda requestAnimationFrame: desenha um quadro do orbe na mao
+      await js(`Orb.frame(5200)`);
+      await wait(700);
+      await js(`Orb.frame(5200)`);
+      await wait(700);
+      await shot("1-launcher.png");
+      const rows = await js(`return document.querySelectorAll(".side .srv").length`);
+      check("tela inicial lista o meu servidor", rows >= 1, rows + " na lista");
+      await js(`window.dispatchEvent(new Event("lobby:confirm-close"))`);
+      await wait(500);
+      check("aviso de fechar no estilo do app", await js(`return !!document.querySelector(".lui-box")`));
+      await shot("1b-aviso-fechar.png");
+      await js(`document.querySelector(".lui-box .lui-btn").click()`);
+      await js(`document.querySelector("#dcOpen").click()`);
+      await wait(600);
+      await shot("1c-ponte-discord.png");
+      await js(`document.querySelector("#dcDlg").close()`);
+      await js(`document.querySelector("#gamesBtn").click()`);
+      await wait(1500);
+      check("janela de Jogos abre na tela inicial", await js(`return document.querySelector("#gamesDlg").open && document.querySelectorAll("#gmRunning .gm-row").length >= 0`));
+      await shot("1e-jogos.png");
+      await js(`document.querySelector("#gamesDlg").close()`);
+      await js(`document.querySelector("#kittyOpen").click()`);
+      await wait(700);
+      check("janela da KittyBot com Spotify abre na tela inicial", await js(`return document.querySelector("#kittyDlg").open`));
+      await shot("1d-kitty-spotify.png");
+      await js(`document.querySelector("#kittyDlg").close()`);
+      const p = loadPrefs();
+      p.profile.nome = "Teste";
+      p.profile.tema = { flavor: "mocha", accent: "mauve" };
+      savePrefs(p);
+      await js(`await window.lobbyDesktop.startHost()`);
+      await js(`await window.lobbyDesktop.openHost()`);
+      await wait(3000);
+      await js(`S.socket.emit("message", { channelId: "geral", text: "primeira mensagem" })`);
+      await wait(500);
+      const atalho = await (await fetch(`http://localhost:${srv.port}/atalho.html`)).text();
+      check("atalho do navegador tem o codigo do servidor", atalho.includes(loadConfig().codigo));
+      fs.writeFileSync(path.join(dir, "atalho-teste.html"), atalho);
+      await js(`S.socket.emit("message", { channelId: "geral", text: "conversa salva? https://exemplo.com" })`);
+      await wait(800);
+      const onScreen = await js(`return document.querySelectorAll("#messages .msg").length`);
+      check("mensagens aparecem na tela", onScreen === 2, onScreen + " na tela");
+      check("sou a dona do servidor", await js(`return S.me.owner === true && !document.querySelector("#serverSettingsBtn").hidden`));
+
+      // cargos: cria "Admin" vermelho, "Amigos" verde, da o Admin para mim e confere a cor do nick
+      await js(`S.socket.emit("role-create", { name: "Admin", color: "#f38ba8" })`);
+      await wait(300);
+      await js(`S.socket.emit("role-create", { name: "Amigos", color: "#a6e3a1" })`);
+      await wait(400);
+      await js(`const [a, b] = S.roles.roles; S.socket.emit("role-update", { id: a.id, hoist: true, admin: true }); S.socket.emit("member-role", { uid: S.me.uid, roleId: a.id, on: true }); S.socket.emit("member-role", { uid: S.me.uid, roleId: b.id, on: true })`);
+      await wait(800);
+      const nickColor = await js(`return getComputedStyle(document.querySelector("#messages .msg.head b.who")).color`);
+      check("nick com a cor do cargo mais alto", nickColor === "rgb(243, 139, 168)", nickColor);
+      const groupTitle = await js(`return document.querySelector("#memberList .mgroup")?.textContent`);
+      check("lista de membros separada por cargo", /Admin/.test(groupTitle || ""), groupTitle);
+      await js(`const r = document.querySelector("#messages .msg.head b.who").getBoundingClientRect(); document.querySelector("#messages .msg.head b.who").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.x + 10, clientY: r.y + 10 }))`);
+      await wait(700);
+      check("cartao da pessoa abre ao clicar no nome", await js(`return !!document.querySelector(".ucard")`));
+      await shot("2-cartao-cargos.png");
+      await js(`document.querySelector(".ucard")?.remove(); openServerSettings()`);
+      await wait(400);
+      await shot("3a-servidor-geral.png");
+      await js(`showServerPane("cargos")`);
+      await wait(900);
+      await shot("3-cargos.png");
+      await js(`document.querySelector("#serverSettings").close()`);
+
+      // foto do servidor (imagem gerada na hora) e nick com degrade + onda + emotes
+      await js(`const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); const gr = g.createLinearGradient(0, 0, 64, 64); gr.addColorStop(0, "#f5c2e7"); gr.addColorStop(1, "#89b4fa"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); g.fillStyle = "#11111b"; g.font = "bold 34px sans-serif"; g.fillText("M", 18, 44); await new Promise((ok) => S.socket.emit("server-icon", c.toDataURL("image/png"), ok))`);
+      await wait(600);
+      // canais com categoria, renomear, capa e nome do servidor, capa do perfil
+      await js(`S.socket.emit("create-channel", { name: "・welcome", type: "text", group: "👋 — Information" }); S.socket.emit("create-channel", { name: "🔊 papo", type: "voice", group: "👋 — Information" })`);
+      await wait(500);
+      await js(`const c = S.channels.find((x) => x.name === "memes"); S.socket.emit("channel-update", { id: c.id, name: "・memes 🐸", group: "🔥 — Zoeira", topic: "só meme bom" })`);
+      await wait(500);
+      const cats = await js(`return [...document.querySelectorAll("#channels .cat span")].map((x) => x.textContent).join(" | ")`);
+      check("categorias e canal renomeado", /Information/.test(cats) && /Zoeira/.test(cats) && (await js(`return !!S.channels.find((x) => x.name === "・memes 🐸")`)), cats);
+      const mkImg = (w, hh, a, b, txt) => `(() => { const c = document.createElement("canvas"); c.width = ${w}; c.height = ${hh}; const g = c.getContext("2d"); const gr = g.createLinearGradient(0, 0, ${w}, ${hh}); gr.addColorStop(0, "${a}"); gr.addColorStop(1, "${b}"); g.fillStyle = gr; g.fillRect(0, 0, ${w}, ${hh}); g.fillStyle = "rgba(0,0,0,.25)"; for (let i = 0; i < 40; i++) { g.beginPath(); g.arc(Math.random() * ${w}, Math.random() * ${hh}, Math.random() * 60, 0, 7); g.fill(); } g.fillStyle = "#fff"; g.font = "bold 48px sans-serif"; g.fillText("${txt}", 30, ${hh} - 40); return c.toDataURL("image/png"); })()`;
+      await js(`await new Promise((ok) => S.socket.emit("server-banner", ${mkImg(960, 540, "#f5c2e7", "#1e1e2e", "")}, ok)); await new Promise((ok) => S.socket.emit("server-name", "Morro dos Prazeres", ok))`);
+      await wait(700);
+      check("capa e nome novo do servidor", await js(`return document.querySelector("#serverHead").classList.contains("has-banner") && document.querySelector("#serverName").textContent === "Morro dos Prazeres"`));
+      await js(`S.socket.emit("profile", { banner: ${mkImg(900, 300, "#cba6f7", "#fab387", "")} })`);
+      await wait(700);
+      await js(`document.querySelector("#serverMenuBtn").click()`);
+      await wait(400);
+      check("menu do servidor abre ao clicar no nome", await js(`return !!document.querySelector(".srv-menu") && document.querySelector(".srv-menu").textContent.includes("Criar categoria")`));
+      await shot("2e-menu-servidor.png");
+      await js(`document.querySelector(".srv-menu")?.remove(); document.querySelector("#serverMenuBtn").classList.remove("open"); document.querySelector(".me-id .me-name").click()`);
+      await wait(600);
+      check("capa no cartao do perfil", await js(`return document.querySelector(".ucard .ucard-top").classList.contains("img")`));
+      await shot("2f-cartao-capa.png");
+      await js(`document.querySelector(".ucard")?.remove(); openChannelEdit(S.channels.find((x) => x.name === "・memes 🐸"))`);
+      await wait(400);
+      await shot("2g-editar-canal.png");
+      await js(`document.querySelector("#channelDialog").close("cancel")`);
+      check("foto do servidor aparece na barra lateral", await js(`return document.querySelector("#serverIcon").classList.contains("img")`));
+      await js(`await Profile.save({ estilo: { gradient: ["#cba6f7", "#f5c2e7", "#fab387"], anim: "wave", emotes: ["🎮", "✨"] } }); S.socket.emit("profile", { style: Profile.data.estilo })`);
+      await wait(800);
+      const nick = await js(`const n = document.querySelector("#messages .msg.head .nick"); return n ? [n.className, n.querySelectorAll(".nt i").length, n.querySelector(".emo")?.textContent].join(" | ") : "sem nick"`);
+      check("nick com degradê e onda nas mensagens (sem emotes)", /grad/.test(nick) && /a-wave/.test(nick) && !/🎮/.test(nick), nick);
+      await shot("2b-nick-estilo.png");
+      await js(`document.querySelector(".me-id .me-name").click()`);
+      await wait(600);
+      check("meu cartao abre pelo painel de baixo, com opcoes de editar", await js(`const c = document.querySelector(".ucard.me"); return !!c && c.textContent.includes("Editar perfil") && getComputedStyle(c.querySelector(".ucard-av")).zIndex === "2"`));
+      await shot("2d-meu-cartao.png");
+      await js(`document.querySelector(".ucard")?.remove()`);
+      await js(`openSettings(); document.querySelector("#settings .ns-card").scrollIntoView({ block: "center" })`);
+      check("sem caixa de emotes na configuração", await js(`return !document.querySelector("#nsGrid") && !document.querySelector("#nsChosen")`));
+      await wait(800);
+      await shot("2c-config-nick.png");
+      await js(`document.querySelector("#settings").close("cancel")`);
+
+      // KittyBot: ajuda, pedido sem estar na sala, tocar na sala
+      await js(`S.socket.emit("message", { channelId: "geral", text: "/ajuda" })`);
+      await wait(500);
+      check("KittyBot responde /ajuda", await js(`return [...document.querySelectorAll("#messages .msg")].some((m) => m.textContent.includes("KittyBot") && m.textContent.includes("/tocar"))`));
+      await js(`S.socket.emit("message", { channelId: "geral", text: "/tocar http://localhost:" + location.port + "/sounds/user-moved.mp3" })`);
+      await wait(500);
+      check("KittyBot pede para entrar numa sala quando ninguém está em call", await js(`return document.querySelector("#messages").textContent.includes("ninguém está numa sala de voz")`));
+      await js(`await joinVoice("voz-1")`);
+      await wait(1500);
+      await js(`input.value = "/"; renderCmdHint()`);
+      await wait(300);
+      check("dica de comandos ao digitar /", await js(`return !document.querySelector("#cmdHint").hidden && document.querySelectorAll("#cmdHint .cmd-item").length >= 5`));
+      await js(`input.value = ""; renderCmdHint(); S.socket.emit("message", { channelId: "geral", text: "/tocar http://localhost:" + location.port + "/sounds/user-moved.mp3" })`);
+      await wait(900);
+      const kitty = await js(`return [!document.querySelector("#kittyPanel").hidden, (S.voice["voz-1"] || []).some((u) => u.uid === "bot:kitty"), document.querySelector("#kittyTitle").textContent].join(" | ")`);
+      check("KittyBot entra na sala e mostra o que está tocando", /^true \| true \| user-moved/.test(kitty), kitty);
+      await shot("2h-kittybot.png");
+      await js(`S.socket.emit("message", { channelId: "geral", text: "/parar" })`);
+      await wait(500);
+      check("KittyBot sai com /parar", await js(`return document.querySelector("#kittyPanel").hidden && !(S.voice["voz-1"] || []).some((u) => u.uid === "bot:kitty")`));
+      await js(`window.__sfx = []; const orig = Sfx.play.bind(Sfx); Sfx.play = (n, ...x) => { __sfx.push(n); return orig(n, ...x); }`);
+      await js(`S.socket.emit("message", { channelId: "geral", text: "@KittyBot tocar http://localhost:" + location.port + "/sounds/user-moved.mp3" })`);
+      await wait(900);
+      check("chamar com @KittyBot tocar pelo chat", await js(`return !document.querySelector("#kittyPanel").hidden`));
+      await js(`S.socket.emit("message", { channelId: "geral", text: "kitty, para" })`);
+      await wait(500);
+      check("som de entrar/sair quando a KittyBot entra e sai da call", await js(`return __sfx.includes("userJoin") && __sfx.includes("userLeave")`), await js(`return __sfx.join(",")`));
+      await js(`leaveVoice()`);
+      await wait(400);
+      check("icones Phosphor carregados", await js(`await document.fonts.ready; return document.fonts.check('20px "Phosphor"') && document.fonts.check('20px "Phosphor-Fill"')`));
+
+      // menu do botao direito, KittyBot na lista, "Jogando", soundboard
+      check("KittyBot aparece na lista de membros", await js(`return [...document.querySelectorAll("#memberList .member")].some((li) => li.textContent.includes("KittyBot") && li.textContent.includes("BOT"))`));
+      await js(`S.myActivity = { name: "VALORANT", icon: null, since: Date.now() - 25 * 60000 }; S.socket.emit("activity", S.myActivity)`);
+      await wait(600);
+      check("'Jogando VALORANT' com ícone na lista de membros", await js(`const li = [...document.querySelectorAll("#memberList .member")].find((x) => x.textContent.includes("Jogando")); return !!li && li.textContent.includes("VALORANT") && !!li.querySelector(".act-icon")`));
+      await js(`const li = [...document.querySelectorAll("#memberList .member")].find((x) => x.textContent.includes("VALORANT")); const r = li.getBoundingClientRect(); li.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left - 260, clientY: r.top + 10 }))`);
+      await wait(500);
+      const items = await js(`return [...document.querySelectorAll(".ctx-menu > button")].map((b) => b.textContent.trim()).join(" | ")`);
+      check("menu do botão direito abre (perfil, apelido, copiar ID)", /Perfil/.test(items) && /apelido/i.test(items), items);
+      await shot("2i-menu-botao-direito.png");
+      await js(`document.querySelector(".ctx-menu")?.remove()`);
+      await js(`openServerSettings(); showServerPane("cargos")`);
+      await wait(500);
+      check("cargos com permissões (como no Discord)", await js(`return document.querySelectorAll(".perm-grid .check").length >= 8`));
+      await shot("2j-permissoes.png");
+      await js(`document.querySelector("#serverSettings").close()`);
+      await js(`await joinVoice("voz-1")`);
+      await wait(1200);
+      await js(`document.querySelector("#cSb").click()`);
+      await wait(500);
+      check("soundboard abre com os 6 sons padrão", await js(`return document.querySelectorAll(".sb-pop .sb-btn:not(.add)").length === 6`));
+      await shot("2k-soundboard.png");
+      await js(`document.querySelector(".sb-pop .sb-btn").click()`);
+      await wait(600);
+      await js(`document.querySelector(".sb-pop")?.remove(); sbOpen = null; leaveVoice()`);
+      await wait(400);
+      await js(`const li = [...document.querySelectorAll("#memberList .member")].find((x) => x.textContent.includes("VALORANT")); li.click()`);
+      await wait(500);
+      check("cartão mostra o jogo", await js(`return !!document.querySelector(".ucard .ucard-act-game")`));
+      await shot("2l-cartao-jogo.png");
+      await js(`document.querySelector(".ucard")?.remove()`);
+
+      // transmissao de tela: janela de qualidade
+      await js(`V.channel = "voz-1"; askShareQuality(false)`);
+      await wait(900);
+      await shot("4-qualidade-tela.png");
+      await js(`document.querySelector("#shareDialog").close("cancel"); V.channel = null`);
+
+      // configuracoes de voz salvam no app
+      await js(`saveAudio({ inVol: 140, mode: "ptt", pttKey: "KeyV" })`);
+      await wait(800);
+      const audio = loadPrefs().profile.audio || {};
+      const sfx = await js(`saveAudio({ sfxStyle: "lobby" }); const out = {}; for (const n of Object.keys(SFX)) { const oc = new OfflineAudioContext(1, 48000, 48000); Sfx.play(n, oc); const b = await oc.startRendering(); const d = b.getChannelData(0); let pk = 0; for (const v of d) pk = Math.max(pk, Math.abs(v)); out[n] = +pk.toFixed(3); } return out;`);
+      const dsc = await js(`saveAudio({ sfxStyle: "discord" }); await Sfx.loadFiles(); const out = {}; for (const n of Object.keys(SFX_FILES)) { const oc = new OfflineAudioContext(1, 96000, 48000); Sfx.play(n, oc); const b = await oc.startRendering(); let pk = 0; for (const v of b.getChannelData(0)) pk = Math.max(pk, Math.abs(v)); out[n] = +pk.toFixed(3); } return out;`);
+      const dv = Object.values(dsc || {});
+      check("sons do Discord carregam e tocam", dv.length === 10 && dv.every((p) => p > 0.08 && p < 0.6), JSON.stringify(dsc));
+      await js(`saveAudio({ sfxStyle: "lobby" })`);
+      const pks = Object.values(sfx || {});
+      check("sons do app tocam sem estourar", pks.length === 14 && pks.every((p) => p > 0.02 && p < 0.9), JSON.stringify(sfx));
+      check("config de audio salva no app", audio.inVol === 140 && audio.mode === "ptt", JSON.stringify({ inVol: audio.inVol, mode: audio.mode }));
+
+      // religa e confere que tudo continua
+      srv.close(); srv = null;
+      showLauncher();
+      await wait(1500);
+      check("foto do servidor na tela inicial", await js(`return document.querySelector(".srv.mine .ic").style.background.includes("url(")`));
+      await js(`Orb.frame(5200)`);
+      await shot("4b-launcher-foto.png");
+      await js(`await window.lobbyDesktop.startHost()`);
+      await js(`await window.lobbyDesktop.openHost()`);
+      await wait(3000);
+      const after = await js(`return document.querySelectorAll("#messages .msg").length`);
+      check("mensagens continuam depois de religar", after === 2, after + " na tela");
+      check("cargos continuam depois de religar", (await js(`return S.roles.roles.length`)) === 2);
+      await shot("5-chat-religado.png");
+    } catch (e) {
+      console.log("SMOKE erro:", e.message);
+    }
+    srv?.close();
+    app.exit(0);
+  });
+}
+
+
+// =====================================================================
+// SERVIDOR SEM DONO: um amigo segura o servidor enquanto o dono esta fora
+// =====================================================================
+// cada app desktop conectado guarda uma copia do servidor (canais, mensagens, cargos, emojis, fotos).
+// Se o dono sai, o primeiro da fila liga um servidor substituto com o MESMO codigo; os apps de todo
+// mundo acham o link novo pelo codigo e reconectam. Quando o dono liga de novo, ele pega os dados
+// mais novos do substituto e o substituto devolve (avisando todo mundo para reconectar).
+const STANDIN_DIR = path.join(USER, "standin");
+const hostRanks = new Map(); // codigo -> minha posicao na fila (0 = sou o proximo)
+let standIn = null;          // { codigo, srv }
+let failing = null;          // codigo que esta sem servidor agora
+const standInDir = (codigo) => path.join(STANDIN_DIR, codigo.replace(/[^a-z0-9-]/g, ""));
+
+ipcMain.on("host:rank", (e, rank) => {
+  if (e.sender !== win?.webContents || !current?.codigo || current.host) return;
+  hostRanks.set(current.codigo, Number.isInteger(rank) ? rank : -1);
+});
+
+async function saveBackup(base, codigo, query) {
+  const r = await fetch(base.replace(/\/$/, "") + "/app/backup?" + query, { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error("copia " + r.status);
+  const b = await r.json();
+  if (b.codigo !== codigo) throw new Error("codigo diferente");
+  return b;
+}
+async function downloadUploads(base, list, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  let total = 0;
+  for (const f of list || []) {
+    if (!/^[a-f0-9]{32}\.[a-z0-9]{2,4}$/i.test(f)) continue;
+    const dest = path.join(dir, f);
+    if (fs.existsSync(dest)) continue; // as fotos nao mudam (nome = conteudo)
+    try {
+      const r = await fetch(base.replace(/\/$/, "") + "/uploads/" + f, { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      total += buf.length;
+      fs.writeFileSync(dest, buf);
+      if (total > 400 * 1024 * 1024) break; // limite de seguranca por rodada
+    } catch {}
+  }
+}
+// a pagina pede (com um passe de 10 min do servidor) e o app guarda a copia
+let backingUp = false;
+ipcMain.handle("host:backup", async (e, token) => {
+  if (e.sender !== win?.webContents || !current?.url || current.host || backingUp || !/^[a-f0-9]{36}$/.test(String(token))) return { ok: false };
+  backingUp = true;
+  try {
+    const codigo = current.codigo;
+    const b = await saveBackup(current.url, codigo, "t=" + token);
+    const dir = standInDir(codigo);
+    fs.mkdirSync(path.join(dir, "data"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "data", "db.json"), JSON.stringify(b.db));
+    writeJson(path.join(dir, "config.json"), { nomeDoServidor: b.nome, codigo, senha: "", porta: 3301 });
+    await downloadUploads(current.url, b.uploads, path.join(dir, "data", "uploads"));
+    return { ok: true };
+  } catch (err) { return { ok: false, erro: err.message }; }
+  finally { backingUp = false; }
+});
+
+// o servidor caiu (o dono saiu): espera um link novo pelo codigo; se for a minha vez na fila, eu seguro
+ipcMain.on("host:lost", (e) => {
+  if (e.sender !== win?.webContents || !current?.codigo || current.host || !current.url || !normalizeCode(current.codigo)) return;
+  failover(current.codigo, current.url);
+});
+async function failover(codigo, oldUrl) {
+  if (failing === codigo) return;
+  failing = codigo;
+  const rank = hostRanks.has(codigo) ? hostRanks.get(codigo) : -1;
+  const hasCopy = fs.existsSync(path.join(standInDir(codigo), "data", "db.json"));
+  const t0 = Date.now();
+  // o primeiro da fila espera ~20 s (pode ser so a internet do dono piscando); cada posicao seguinte espera mais 40 s
+  const myTurn = rank >= 0 && hasCopy ? 20000 + rank * 40000 : Infinity;
+  try {
+    while (failing === codigo && Date.now() - t0 < 4 * 60 * 1000) {
+      const found = await resolveCode(codigo, null, { quick: true });
+      if (found?.url) {
+        const info = await probe(found.url, codigo);
+        // achou um servidor de pe (o dono de volta, ou outro amigo segurando): vai para ele
+        if (info && (found.url !== oldUrl || Date.now() - t0 > 15000)) { failing = null; return goTo(found.url, codigo); }
+      }
+      if (Date.now() - t0 > myTurn) { failing = null; return startStandIn(codigo); }
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  } catch {}
+  failing = null;
+  if (current?.codigo === codigo && !current.host) showLauncher();
+}
+function goTo(url, codigo) {
+  current = { codigo, host: false, url };
+  rememberServer({ codigo, url, nome: loadPrefs().servers.find((x) => x.codigo === codigo)?.nome || "Servidor" });
+  win.loadURL(url);
+}
+async function startStandIn(codigo) {
+  if (standIn?.codigo === codigo) return win.loadURL(`http://localhost:${standIn.srv.port}`);
+  const dir = standInDir(codigo);
+  const { startServer } = await import(pathToFileURL(path.join(HERE, "..", "server.js")).href);
+  let resolveLink;
+  const linkReady = new Promise((r) => (resolveLink = r));
+  try {
+    const s = await startServer({
+      configPath: path.join(dir, "config.json"),
+      dataDir: path.join(dir, "data"),
+      cloudflaredBin: cloudflaredPath(),
+      tunnel: !process.env.RESENHA_SMOKE,
+      log: (m) => console.log("[substituto]", m),
+      onLink: (url) => resolveLink(url),
+      appBuild: APP_BUILD,
+      exeFile: process.env.PORTABLE_EXECUTABLE_FILE || null,
+      standIn: true,
+      standInName: loadPrefs().profile?.nome || "um amigo",
+      // o dono voltou: desliga e vai para o servidor dele
+      onHandoff: () => {
+        const was = standIn;
+        standIn = null;
+        was?.srv.close();
+        if (current?.codigo === codigo) failover(codigo, `http://localhost:${was?.srv.port}`);
+      },
+    });
+    standIn = { codigo, srv: s };
+    if (!process.env.RESENHA_SMOKE) await Promise.race([linkReady, new Promise((r) => setTimeout(r, 30000))]);
+    current = { codigo, host: true, standIn: true };
+    win.loadURL(`http://localhost:${s.port}`);
+  } catch (err) {
+    console.error("substituto falhou:", err);
+    showLauncher();
+  }
+}
+// dono ligando o servidor: se um amigo esta segurando, traz as mensagens e mudancas de la primeiro
+async function reclaimFromStandIn() {
+  const cfg = loadConfig();
+  if (!cfg.codigo) return;
+  const found = await resolveCode(cfg.codigo, null, { quick: true });
+  if (!found?.url) return;
+  const info = await (await fetch(found.url + "/auth/config", { signal: AbortSignal.timeout(8000) })).json().catch(() => null);
+  if (!info?.standIn) return;
+  const { profile } = loadPrefs();
+  const chave = crypto.createHmac("sha256", profile.segredo).update(cfg.codigo).digest("hex");
+  const b = await saveBackup(found.url, cfg.codigo, "k=" + chave);
+  const dataDir = path.join(USER, "data");
+  fs.mkdirSync(dataDir, { recursive: true });
+  // guarda os dados antigos, por garantia
+  try { fs.copyFileSync(path.join(dataDir, "db.json"), path.join(dataDir, `db.antes-de-voltar-${Date.now()}.json`)); } catch {}
+  let old = {};
+  try { old = JSON.parse(fs.readFileSync(path.join(dataDir, "db.json"), "utf8")); } catch {}
+  fs.writeFileSync(path.join(dataDir, "db.json"), JSON.stringify({ ...b.db, sessions: old.sessions || {} }));
+  await downloadUploads(found.url, b.uploads, path.join(dataDir, "uploads"));
+  send("host:log", "Peguei as mensagens de quando você estava fora.");
+}
+
+
+// =====================================================================
+// DESENHOS NA TELA DE QUEM TRANSMITE
+// =====================================================================
+// Camada transparente por cima do monitor transmitido: mostra o que a galera desenha e tem uma caneta
+// no canto para quem transmite desenhar tambem. setContentProtection tira a camada da captura,
+// entao os amigos nao veem o desenho duas vezes.
+let lastShare = null;
+let overlay = null;
+function closeOverlay() { if (overlay && !overlay.isDestroyed()) overlay.close(); overlay = null; }
+ipcMain.on("overlay:start", (e) => {
+  if (e.sender !== win?.webContents) return;
+  closeOverlay();
+  if (!lastShare?.screen) return; // so quando transmite a tela inteira (janela solta muda de lugar)
+  const d = displays.getAllDisplays().find((x) => String(x.id) === String(lastShare.displayId)) || displays.getPrimaryDisplay();
+  overlay = new BrowserWindow({
+    ...d.bounds, transparent: true, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false,
+    skipTaskbar: true, focusable: false, hasShadow: false, alwaysOnTop: true, fullscreenable: false, show: false,
+    webPreferences: { preload: path.join(HERE, "preload.cjs"), contextIsolation: true, sandbox: true },
+  });
+  overlay.setAlwaysOnTop(true, "screen-saver");
+  overlay.setContentProtection(true);
+  overlay.setIgnoreMouseEvents(true, { forward: true });
+  overlay.loadFile(path.join(HERE, "overlay.html"));
+  overlay.once("ready-to-show", () => { overlay?.showInactive(); win?.webContents.send("overlay:event", "ready"); });
+  overlay.on("closed", () => { overlay = null; });
+});
+ipcMain.on("overlay:stop", (e) => { if (e.sender === win?.webContents) closeOverlay(); });
+ipcMain.on("overlay:strokes", (e, data) => { if (e.sender === win?.webContents && overlay && !overlay.isDestroyed()) overlay.webContents.send("overlay:strokes", data); });
+const fromOverlay = (e) => overlay && !overlay.isDestroyed() && e.sender === overlay.webContents;
+ipcMain.on("overlay:mouse", (e, capture) => { if (fromOverlay(e)) overlay.setIgnoreMouseEvents(!capture, { forward: true }); });
+ipcMain.on("overlay:focus", (e, on) => {
+  if (!fromOverlay(e)) return;
+  overlay.setFocusable(on);
+  if (on) overlay.focus(); else overlay.blur();
+});
+ipcMain.on("overlay:send", (e, type, data) => {
+  if (fromOverlay(e) && ["draw", "undo", "clear"].includes(type)) win?.webContents.send("overlay:event", type, data);
+});
+app.on("before-quit", closeOverlay);
+
+// ---------- teste de voz: salva a gravacao (.wav) na Area de Trabalho ----------
+ipcMain.handle("file:save-wav", (e, { name, data } = {}) => {
+  if (e.sender !== win?.webContents || !data) return null;
+  const safe = String(name || "Lobby teste de voz").replace(/[^\w .-]+/g, "").slice(0, 80) || "Lobby teste de voz";
+  const file = path.join(app.getPath("desktop"), safe + ".wav");
+  fs.writeFileSync(file, Buffer.from(data));
+  return file;
+});
+
+// ---------- som do computador SEM o som do Lobby (transmissao de tela), como o Discord ----------
+// sysaudio.exe usa a captura por processo do Windows: pega tudo menos o Lobby (este processo e os filhos)
+let sysAudio = null;
+function stopSysAudio() { if (sysAudio) { try { sysAudio.kill(); } catch {} sysAudio = null; } }
+// "janela" = so o som do programa da janela transmitida; "tudo" = o PC inteiro menos o Lobby (tela inteira)
+let sysAudioMode = null;
+ipcMain.handle("sysaudio:mode", (e) => (e.sender === win?.webContents && sysAudio ? sysAudioMode : null));
+// a pessoa escolheu o que transmitir: janela -> religa o capturador so naquele programa
+// (assim a call do Discord e os outros programas nao vazam na transmissao); tela inteira -> o PC todo menos o Lobby
+async function retargetSysAudio(source) {
+  if (!sysAudio) return;
+  const hwnd = source && !source.id.startsWith("screen") ? Number(source.id.split(":")[1]) || 0 : 0;
+  if (!hwnd && sysAudioMode === "tudo") return;
+  await startSysAudio(hwnd);
+}
+async function startSysAudio(hwnd = 0) {
+  stopSysAudio();
+  sysAudioMode = null;
+  const exe = path.join(HERE, "sysaudio", "sysaudio.exe").replace("app.asar", "app.asar.unpacked");
+  if (process.platform !== "win32" || !fs.existsSync(exe)) return { ok: false, erro: "sem capturador" };
+  const { spawn } = await import("node:child_process");
+  const child = spawn(exe, hwnd ? [String(process.pid), String(hwnd)] : [String(process.pid)], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  sysAudio = child;
+  let rest = Buffer.alloc(0);
+  child.stdout.on("data", (d) => {
+    // manda so quadros inteiros (4 bytes: esquerda + direita em 16 bits)
+    const all = rest.length ? Buffer.concat([rest, d]) : d;
+    const n = all.length - (all.length % 4);
+    rest = all.subarray(n);
+    if (n && win && !win.isDestroyed()) win.webContents.send("sysaudio:pcm", all.subarray(0, n));
+  });
+  const ok = await new Promise((res) => {
+    let err = "";
+    const t = setTimeout(() => res(false), 4000);
+    child.stderr.on("data", (d) => { err += d; if (/OK/.test(err)) { clearTimeout(t); if (sysAudio === child) sysAudioMode = /OK janela/.test(err) ? "janela" : "tudo"; res(true); } else if (/ERRO/.test(err)) { clearTimeout(t); res(false); } });
+    child.on("exit", () => { clearTimeout(t); res(false); if (sysAudio === child) sysAudio = null; });
+    // antivirus bloqueou ou o arquivo sumiu: sem isso o erro derrubava o app (a transmissao usa o som do Windows)
+    child.on("error", () => { clearTimeout(t); res(false); if (sysAudio === child) sysAudio = null; });
+  });
+  if (!ok && sysAudio === child) stopSysAudio();
+  return { ok };
+}
+ipcMain.handle("sysaudio:start", (e) => (e.sender === win?.webContents ? startSysAudio(0) : { ok: false }));
+ipcMain.on("sysaudio:stop", (e) => { if (e.sender === win?.webContents) stopSysAudio(); });
+app.on("before-quit", stopSysAudio);
+
+// ---------- notificacoes no canto da tela (mensagem nova, alguem ficou online) ----------
+// janelinha transparente no canto de baixo da tela principal; deixa o mouse passar, menos em cima dos avisos
+let toastWin = null;
+function toastWindow() {
+  if (toastWin && !toastWin.isDestroyed()) return toastWin;
+  const wa = displays.getPrimaryDisplay().workArea, W = 380, H = 460;
+  toastWin = new BrowserWindow({
+    x: wa.x + wa.width - W - 8, y: wa.y + wa.height - H - 8, width: W, height: H, transparent: true, frame: false, resizable: false, movable: false,
+    minimizable: false, maximizable: false, skipTaskbar: true, focusable: false, hasShadow: false, alwaysOnTop: true, fullscreenable: false, show: false,
+    webPreferences: { preload: path.join(HERE, "preload.cjs"), contextIsolation: true, sandbox: true },
+  });
+  toastWin.setAlwaysOnTop(true, "screen-saver");
+  toastWin.setIgnoreMouseEvents(true, { forward: true });
+  toastWin.loadFile(path.join(HERE, "toast.html"));
+  toastWin.on("closed", () => { toastWin = null; });
+  return toastWin;
+}
+ipcMain.on("notify:show", (e, n) => {
+  if (e.sender !== win?.webContents || !n || typeof n !== "object") return;
+  const t = toastWindow();
+  const go = () => { if (!t.isDestroyed()) { t.showInactive(); t.webContents.send("toast:add", n); } };
+  if (t.webContents.isLoading()) t.webContents.once("did-finish-load", go); else go();
+});
+const fromToast = (e) => toastWin && !toastWin.isDestroyed() && e.sender === toastWin.webContents;
+ipcMain.on("toast:mouse", (e, capture) => { if (fromToast(e)) toastWin.setIgnoreMouseEvents(!capture, { forward: true }); });
+ipcMain.on("toast:empty", (e) => { if (fromToast(e)) toastWin.hide(); });
+ipcMain.on("toast:click", (e, data) => {
+  if (!fromToast(e) || !win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  win.webContents.send("notify:open", data);
+});
+app.on("before-quit", () => { if (toastWin && !toastWin.isDestroyed()) toastWin.destroy(); });

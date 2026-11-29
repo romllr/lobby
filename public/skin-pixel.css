@@ -1,0 +1,137 @@
+/* Tema "Pixel art": contorno grosso de 3 px com cantos em degrau, sombra dura embaixo,
+   fonte de pixel (Pixelify Sans), ceu com nuvens quadradas de dia e estrelas a noite.
+   Vale quando o html tem data-skin="pixel" (sabor "Pixel art" em Aparencia).
+   Tudo sai das variaveis do tema: --bg0 = ceu, --bg1 = paineis, --bg2 = chat e campos,
+   --bg3 = botoes e faixas de titulo, --line2 = contorno, --accent = destaque. */
+html[data-skin="pixel"] {
+  --font: "Pixelify Sans", "Silkscreen", ui-monospace, monospace;
+  --display: "Pixelify Sans", ui-monospace, monospace;
+  --radius: 0px;
+  --px-sky: var(--bg0);
+  --px-ink: var(--line2);
+  --px-drop: color-mix(in srgb, var(--px-ink) 30%, transparent);
+  /* contorno em degrau: quatro sombras deixam os cantos vazados, como um sprite */
+  --px-edge: 0 -3px 0 0 var(--px-ink), 0 3px 0 0 var(--px-ink), -3px 0 0 0 var(--px-ink), 3px 0 0 0 var(--px-ink);
+  --px-box: var(--px-edge), 0 8px 0 0 var(--px-drop);
+  --px-edge-sm: 0 -2px 0 0 var(--px-ink), 0 2px 0 0 var(--px-ink), -2px 0 0 0 var(--px-ink), 2px 0 0 0 var(--px-ink);
+  --px-btn: var(--px-edge), 0 6px 0 0 var(--px-ink);
+}
+html[data-skin="pixel"] body {
+  --bg0: var(--bg2); --line: color-mix(in srgb, var(--px-ink) 35%, transparent); --ring: transparent;
+  font-size: 15px; color: var(--text); -webkit-font-smoothing: none;
+  background: var(--px-sky) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='160' shape-rendering='crispEdges'%3E%3Cg fill='%23fff' fill-opacity='.55'%3E%3Crect x='24' y='30' width='48' height='9'/%3E%3Crect x='15' y='39' width='72' height='9'/%3E%3Crect x='33' y='21' width='21' height='9'/%3E%3Crect x='150' y='102' width='39' height='9'/%3E%3Crect x='141' y='111' width='63' height='9'/%3E%3Crect x='159' y='93' width='18' height='9'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 240px 160px repeat;
+}
+html[data-skin="pixel"][data-tone="night"] body {
+  background: var(--px-sky) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='160' shape-rendering='crispEdges'%3E%3Cg fill='%23fff'%3E%3Crect x='18' y='22' width='3' height='3'/%3E%3Crect x='71' y='64' width='3' height='3' fill-opacity='.6'/%3E%3Crect x='130' y='18' width='6' height='6' fill-opacity='.9'/%3E%3Crect x='127' y='21' width='12' height='0'/%3E%3Crect x='160' y='96' width='3' height='3' fill-opacity='.7'/%3E%3Crect x='42' y='120' width='3' height='3' fill-opacity='.5'/%3E%3Crect x='96' y='138' width='3' height='3'/%3E%3Crect x='186' y='52' width='3' height='3' fill-opacity='.6'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 200px 160px repeat;
+}
+html[data-skin="pixel"] *, html[data-skin="pixel"] *::before, html[data-skin="pixel"] *::after { border-radius: 0 !important; }
+html[data-skin="pixel"] ::selection { background: var(--accent); color: var(--accent-ink); }
+html[data-skin="pixel"] :focus-visible { outline: none !important; }
+html[data-skin="pixel"] :is(button, a, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 3px solid var(--accent) !important; outline-offset: 4px; }
+
+/* ---- paineis ---- */
+html[data-skin="pixel"] .app { gap: 14px; padding: 14px; background: transparent; }
+html[data-skin="pixel"] :is(.sidebar, .main, .members) { background: var(--bg1); border: 0; box-shadow: var(--px-box); overflow: hidden; }
+html[data-skin="pixel"] .main { background: var(--bg2); }
+/* faixas de titulo */
+html[data-skin="pixel"] :is(.server-head, .topbar) { background: var(--bg3); color: var(--text); border: 0; box-shadow: inset 0 -3px 0 var(--px-ink); }
+html[data-skin="pixel"] .server-head h2, html[data-skin="pixel"] .topbar h3 { font: 700 17px var(--display); color: var(--text); }
+html[data-skin="pixel"] .mgroup { margin: 0 0 6px; padding: 6px 12px; background: var(--bg3); color: var(--text); font: 700 13px var(--display);
+  letter-spacing: 0; text-transform: none; box-shadow: inset 0 -3px 0 var(--px-ink), inset 0 3px 0 var(--px-ink); }
+html[data-skin="pixel"] .mgroup:first-child { box-shadow: inset 0 -3px 0 var(--px-ink); }
+
+/* ---- canais ---- */
+html[data-skin="pixel"] .cat button { font: 700 13px var(--display); color: var(--muted); text-transform: none; letter-spacing: 0; }
+html[data-skin="pixel"] .chan { border: 0; color: var(--text); font-size: 15px; }
+html[data-skin="pixel"] .chan:hover { background: color-mix(in srgb, var(--accent) 16%, var(--bg1)); }
+html[data-skin="pixel"] .chan.active { background: var(--accent); color: var(--accent-ink); box-shadow: var(--px-edge-sm); margin: 2px 0; }
+html[data-skin="pixel"] .chan.active .hash { color: var(--accent-ink); opacity: 1; }
+
+/* ---- avatares e chat ---- */
+html[data-skin="pixel"] .avatar { box-shadow: var(--px-edge-sm); font-family: var(--display) !important; }
+html[data-skin="pixel"] .messages, html[data-skin="pixel"] .text-view { background: var(--bg2); }
+html[data-skin="pixel"] .msg:hover { background: color-mix(in srgb, var(--accent) 8%, var(--bg2)); }
+html[data-skin="pixel"] .msg .meta b { font: 700 15px var(--display); }
+html[data-skin="pixel"] .msg .meta time { font-size: 12px; color: var(--muted); }
+html[data-skin="pixel"] .composer { background: var(--bg2); border: 0; margin: 8px 14px 14px; box-shadow: var(--px-edge), inset 3px 3px 0 color-mix(in srgb, var(--px-ink) 10%, transparent); }
+
+/* ---- campos ---- */
+html[data-skin="pixel"] :is(input:not([type]), input[type="text"], input[type="password"], input[type="search"], .text-in, select, textarea:not(.composer textarea), .hex-in, .lui-input) {
+  background: var(--bg2) !important; color: var(--text); border: 0 !important; font: 15px var(--font);
+  box-shadow: var(--px-edge-sm), inset 3px 3px 0 color-mix(in srgb, var(--px-ink) 10%, transparent) !important; }
+html[data-skin="pixel"] select { appearance: none; padding-right: 28px !important; cursor: pointer;
+  background: var(--bg2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h12v2H0zM2 2h8v2H2zM4 4h4v2H4z' fill='%23888'/%3E%3C/svg%3E") no-repeat right 10px center !important; }
+
+/* ---- botoes: sprite com sombra dura, afunda ao clicar ---- */
+html[data-skin="pixel"] :is(.btn, .lui-btn) { border: 0 !important; font: 700 14px var(--display); box-shadow: var(--px-btn) !important; margin-bottom: 6px;
+  transition: transform .06s steps(1), box-shadow .06s steps(1); filter: none !important; }
+html[data-skin="pixel"] :is(.btn.ghost, .lui-btn:not(.primary)) { background: var(--bg3) !important; color: var(--text) !important; }
+html[data-skin="pixel"] :is(.btn.primary, .btn.discord, .lui-btn.primary) { background: var(--accent) !important; color: var(--accent-ink) !important; }
+html[data-skin="pixel"] :is(.btn, .lui-btn):hover { transform: translateY(-2px); box-shadow: var(--px-edge), 0 8px 0 0 var(--px-ink) !important; }
+html[data-skin="pixel"] :is(.btn, .lui-btn):active { transform: translateY(6px); box-shadow: var(--px-edge) !important; }
+html[data-skin="pixel"] .btn.ghost.danger-txt { color: var(--red) !important; }
+html[data-skin="pixel"] .icon-btn:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+html[data-skin="pixel"] .chip-btn { border: 0; box-shadow: var(--px-edge-sm); font: 700 13px var(--display); }
+
+/* interruptor quadrado */
+html[data-skin="pixel"] input.sw { width: 40px; height: 20px; border: 0; background: var(--bg3); box-shadow: var(--px-edge-sm); }
+html[data-skin="pixel"] input.sw::before { top: 3px; left: 3px; width: 14px; height: 14px; background: var(--px-ink); box-shadow: none; transition: transform .1s steps(2); }
+html[data-skin="pixel"] input.sw:checked { background: var(--accent); }
+html[data-skin="pixel"] input.sw:checked::before { transform: translateX(20px); background: var(--accent-ink); }
+html[data-skin="pixel"] input[type="range"] { accent-color: var(--accent); }
+
+/* grupos de opcao */
+html[data-skin="pixel"] :is(.pills, .seg, .seg-mini, .seg2) { background: transparent; border: 0; padding: 3px; gap: 8px; }
+html[data-skin="pixel"] :is(.pills, .seg-mini, .chips-mini) span, html[data-skin="pixel"] :is(.seg, .seg2) label, html[data-skin="pixel"] .mode-seg button {
+  background: var(--bg3) !important; color: var(--text) !important; border: 0 !important; box-shadow: var(--px-edge-sm) !important; font: 500 14px var(--display); }
+html[data-skin="pixel"] :is(.pills, .seg-mini, .chips-mini) input:checked + span, html[data-skin="pixel"] :is(.seg, .seg2) label:has(input:checked), html[data-skin="pixel"] .mode-seg button.on {
+  background: var(--accent) !important; color: var(--accent-ink) !important; }
+
+/* ---- chamada ---- */
+html[data-skin="pixel"] .stage, html[data-skin="pixel"] .voice-view { background: transparent; }
+html[data-skin="pixel"] .tile { border: 0; box-shadow: var(--px-box); }
+html[data-skin="pixel"] .tile.speaking { box-shadow: 0 -3px 0 0 var(--green), 0 3px 0 0 var(--green), -3px 0 0 0 var(--green), 3px 0 0 0 var(--green), 0 8px 0 0 var(--px-drop); }
+html[data-skin="pixel"] .ctl { background: var(--bg3); color: var(--text); border: 0; box-shadow: var(--px-btn); }
+html[data-skin="pixel"] .ctl:active { transform: translateY(6px); box-shadow: var(--px-edge); }
+html[data-skin="pixel"] .ctl.on { background: var(--green); color: var(--on-green); }
+html[data-skin="pixel"] .ctl.off, html[data-skin="pixel"] .ctl.danger { background: var(--red); color: #fff; }
+html[data-skin="pixel"] .voice-bar, html[data-skin="pixel"] .me-panel { background: var(--bg3); border: 0; box-shadow: inset 0 3px 0 var(--px-ink); }
+
+/* ---- janelinhas: dialogos, menus, cartao, aviso ---- */
+html[data-skin="pixel"] :is(.dialog, .lui-box, .ctx-menu, .srv-menu, .emoji-pop, .uvol, .ucard, .login-card) {
+  background: var(--bg1); color: var(--text); border: 0; box-shadow: var(--px-box) !important; }
+html[data-skin="pixel"] .dialog::backdrop, html[data-skin="pixel"] .lui-back,
+html[data-skin="pixel"] dialog.settings.full:not(.popup)::backdrop { background: color-mix(in srgb, var(--px-ink) 45%, transparent); backdrop-filter: none; }
+html[data-skin="pixel"] .dialog > h3:first-child, html[data-skin="pixel"] .dialog form > h3:first-child { font: 700 20px var(--display); }
+html[data-skin="pixel"] :is(.ctx-menu, .srv-menu) :is(button, li) { font: 15px var(--font) !important; }
+html[data-skin="pixel"] :is(.ctx-menu, .srv-menu) button:hover, html[data-skin="pixel"] :is(.ctx-menu, .srv-menu) button:hover .mi { background: var(--accent) !important; color: var(--accent-ink) !important; }
+html[data-skin="pixel"] .ucard-body { background: var(--bg2); box-shadow: var(--px-edge-sm); }
+html[data-skin="pixel"] .ucard .avatar.lg.ucard-av { border: 0; box-shadow: var(--px-edge); }
+html[data-skin="pixel"] .ucard-name { font: 700 22px var(--display); }
+html[data-skin="pixel"] .toast { background: var(--bg1); color: var(--text); border: 0; box-shadow: var(--px-box); font: 700 15px var(--display); }
+html[data-skin="pixel"] .patch-dialog .pd-head { background: var(--bg3); box-shadow: inset 0 -3px 0 var(--px-ink); border: 0; }
+
+/* ---- configuracoes ---- */
+html[data-skin="pixel"] .settings.full .set-side { background: var(--bg3); border: 0; box-shadow: inset -3px 0 0 var(--px-ink); }
+html[data-skin="pixel"] .settings .tabs.vertical button { font: 500 15px var(--display); color: var(--text); }
+html[data-skin="pixel"] .settings .tabs.vertical button.on { background: var(--accent); color: var(--accent-ink); box-shadow: var(--px-edge-sm); }
+html[data-skin="pixel"] .set-cat { font: 700 13px var(--display); color: var(--muted); text-transform: none; letter-spacing: 0; }
+html[data-skin="pixel"] .settings.full .set-main { background: var(--bg1); }
+html[data-skin="pixel"] .set-title { font: 700 24px var(--display); }
+html[data-skin="pixel"] :is(.sg, .settings .ns-card, .role-row, .id-list, .flavor) { background: var(--bg2); border: 0; box-shadow: var(--px-edge); margin: 3px; }
+html[data-skin="pixel"] .flavor.sel { box-shadow: 0 -3px 0 0 var(--accent), 0 3px 0 0 var(--accent), -3px 0 0 0 var(--accent), 3px 0 0 0 var(--accent); }
+html[data-skin="pixel"] .sg-row, html[data-skin="pixel"] .id-row + .id-row { border-top: 3px solid color-mix(in srgb, var(--px-ink) 15%, transparent); }
+html[data-skin="pixel"] .settings footer.set-save, html[data-skin="pixel"] .cs-foot { background: var(--bg3); border: 0; box-shadow: var(--px-edge); }
+html[data-skin="pixel"] :is(.cs, .cs-panel) { background: var(--bg1); }
+html[data-skin="pixel"] .cs-stage, html[data-skin="pixel"] .pc-thumb { background: var(--px-sky); }
+html[data-skin="pixel"] :is(.ns-desc, .sg-l small, .ap-head p) { font-size: 14px; }
+
+/* ---- entrada ---- */
+html[data-skin="pixel"] .login { background: transparent; }
+html[data-skin="pixel"] .login-card h1 { font: 700 32px var(--display); }
+
+/* ---- barras de rolagem ---- */
+html[data-skin="pixel"] ::-webkit-scrollbar { width: 14px; height: 14px; }
+html[data-skin="pixel"] ::-webkit-scrollbar-track { background: color-mix(in srgb, var(--px-ink) 10%, var(--bg1)); }
+html[data-skin="pixel"] ::-webkit-scrollbar-thumb { background: var(--bg3); border: 3px solid var(--px-ink); }
+html[data-skin="pixel"] ::-webkit-scrollbar-corner { background: var(--bg1); }

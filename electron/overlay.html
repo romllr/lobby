@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Desenhos na tela</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; font: 600 13px "Inter", system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  body.on canvas { cursor: crosshair; }
+  .dock { position: fixed; right: 18px; bottom: 18px; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 14px;
+    background: #181825ee; border: 1px solid #ffffff22; box-shadow: 0 8px 24px #0007; color: #cdd6f4; }
+  .tools { display: none; align-items: center; gap: 6px; }
+  body.on .tools { display: flex; }
+  button { width: 34px; height: 34px; border-radius: 10px; border: 0; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; padding: 0; }
+  button:hover { background: #ffffff1a; }
+  button svg { width: 18px; height: 18px; }
+  #pen.on { background: #cba6f7; color: #11111b; }
+  .color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #ffffff44; }
+  .color.on { border-color: #fff; box-shadow: 0 0 0 2px #cba6f7; }
+  .sep { width: 1px; height: 22px; background: #ffffff22; margin: 0 2px; }
+  .hint { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); padding: 6px 12px; border-radius: 10px; background: #181825ee; color: #cdd6f4; display: none; }
+  body.on .hint { display: block; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div class="hint">Desenhando na sua tela · Esc para parar · só a galera da call vê</div>
+<div class="dock" id="dock">
+  <div class="tools" id="tools">
+    <div id="colors" style="display:flex;gap:6px"></div>
+    <span class="sep"></span>
+    <button id="undo" title="Desfazer (Ctrl+Z)"><svg viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><polyline points="80 136 32 88 80 40"/><path d="M80 200h88a56 56 0 0 0 0-112H32"/></svg></button>
+    <button id="clear" title="Apagar tudo"><svg viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><line x1="216" y1="56" x2="40" y2="56"/><line x1="104" y1="104" x2="104" y2="168"/><line x1="152" y1="104" x2="152" y2="168"/><path d="M200 56v152a8 8 0 0 1-8 8H64a8 8 0 0 1-8-8V56"/><path d="M168 56V40a16 16 0 0 0-16-16h-48a16 16 0 0 0-16 16v16"/></svg></button>
+    <span class="sep"></span>
+  </div>
+  <button id="pen" title="Desenhar na tela"><svg viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><path d="M92.7 216H48a8 8 0 0 1-8-8v-44.7a8 8 0 0 1 2.3-5.6l120-120a8 8 0 0 1 11.4 0l44.6 44.6a8 8 0 0 1 0 11.4l-120 120a8 8 0 0 1-5.6 2.3Z"/><line x1="136" y1="64" x2="192" y2="120"/></svg></button>
+</div>
+<script>
+  const D = window.lobbyDesktop;
+  const cv = document.getElementById("cv"), g = cv.getContext("2d");
+  let strokes = [], colors = ["#f38ba8", "#f9e2af", "#a6e3a1", "#89b4fa", "#cba6f7", "#ffffff"], color = null, size = 7;
+  let on = false, cur = null, pending = [], timer = 0, overDock = false;
+
+  function paint() {
+    const dpr = devicePixelRatio || 1, w = innerWidth, h = innerHeight;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.lineCap = g.lineJoin = "round";
+    for (const st of cur ? [...strokes.filter((s) => s.sid !== cur.sid), cur] : strokes) {
+      if (!st.pts.length) continue;
+      g.strokeStyle = st.color;
+      g.lineWidth = Math.max(1, st.size * (w / 1000) + 1);
+      g.beginPath();
+      st.pts.forEach(([x, y], k) => (k ? g.lineTo(x * w, y * h) : g.moveTo(x * w, y * h)));
+      if (st.pts.length === 1) g.lineTo(st.pts[0][0] * w + 0.1, st.pts[0][1] * h);
+      g.stroke();
+    }
+  }
+  D.onOverlayStrokes(({ strokes: list, colors: cs }) => {
+    strokes = list || [];
+    if (cs?.length && cs.join() !== colors.join()) { colors = cs; renderColors(); }
+    paint();
+  });
+  addEventListener("resize", paint);
+
+  function renderColors() {
+    color = colors.includes(color) ? color : colors[0];
+    const box = document.getElementById("colors");
+    box.innerHTML = "";
+    for (const c of colors) {
+      const b = document.createElement("button");
+      b.className = "color" + (c === color ? " on" : "");
+      b.style.background = c; b.title = c;
+      b.onclick = () => { color = c; renderColors(); };
+      box.append(b);
+    }
+  }
+  renderColors();
+
+  // a janela deixa o mouse passar direto; so segura o mouse em cima da caneta ou enquanto desenha
+  const sync = () => D.overlayMouse(on || overDock);
+  const dock = document.getElementById("dock");
+  dock.addEventListener("mouseenter", () => { overDock = true; sync(); });
+  dock.addEventListener("mouseleave", () => { overDock = false; sync(); });
+
+  function setOn(v) {
+    on = v;
+    document.body.classList.toggle("on", on);
+    document.getElementById("pen").classList.toggle("on", on);
+    D.overlayFocus(on);
+    sync();
+  }
+  document.getElementById("pen").onclick = () => setOn(!on);
+  document.getElementById("undo").onclick = () => D.overlaySend("undo");
+  document.getElementById("clear").onclick = () => D.overlaySend("clear");
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape") setOn(false);
+    else if (on && e.ctrlKey && e.key.toLowerCase() === "z") D.overlaySend("undo");
+  });
+
+  const pt = (e) => [Math.round((e.clientX / innerWidth) * 1e4) / 1e4, Math.round((e.clientY / innerHeight) * 1e4) / 1e4];
+  function flush() {
+    clearTimeout(timer); timer = 0;
+    if (!cur || !pending.length) return;
+    D.overlaySend("draw", { sid: cur.sid, color: cur.color, size: cur.size, pts: pending.splice(0, 200) });
+    if (pending.length) timer = setTimeout(flush, 10);
+  }
+  cv.addEventListener("pointerdown", (e) => {
+    if (!on || e.button !== 0) return;
+    cur = { sid: "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), color, size, pts: [pt(e)] };
+    pending = [...cur.pts];
+    cv.setPointerCapture(e.pointerId);
+    flush(); paint();
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!cur) return;
+    for (const pe of e.getCoalescedEvents?.() || [e]) { const p = pt(pe); cur.pts.push(p); pending.push(p); }
+    paint();
+    if (!timer) timer = setTimeout(flush, 40);
+  });
+  const up = () => { if (!cur) return; flush(); strokes = [...strokes.filter((s) => s.sid !== cur.sid), cur]; cur = null; paint(); };
+  cv.addEventListener("pointerup", up);
+  cv.addEventListener("pointercancel", up);
+</script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+/* Tema "Windows 98": area de trabalho verde-agua, janelas cinza em relevo (bisel de 2 px),
+   barras de titulo azul-marinho em degrade, campos brancos afundados, botoes que afundam ao clicar,
+   avisos amarelos e sem cantos arredondados. Medidas e fontes sao as do Mocha (tema padrao):
+   aqui so muda cor, fundo, relevo e canto, nunca tamanho, espaco ou fonte.
+   Vale quando o html tem data-skin="w98" (sabor "Windows 98" em Aparencia).
+   Tudo sai das variaveis do tema: --bg0 = area de trabalho, --bg1 = janelas, --bg2 = campos e chat,
+   --accent = barras de titulo e selecao. */
+html[data-skin="w98"] {
+  --radius: 0px;
+  --w-desk: var(--bg0);
+  --w-face: var(--bg1);
+  --w-hi: color-mix(in srgb, var(--w-face) 8%, #fff);
+  --w-lite: color-mix(in srgb, var(--w-face) 72%, #fff);
+  --w-sh: color-mix(in srgb, var(--w-face) 67%, #000);
+  --w-dk: color-mix(in srgb, var(--w-face) 6%, #000);
+  --w-tb: var(--accent);
+  --w-tb2: color-mix(in srgb, var(--accent) 45%, #5aa8e8);
+  --w-title: linear-gradient(90deg, var(--w-tb), var(--w-tb2));
+  /* bisel: para fora (botao, janela) e para dentro (campo, botao apertado) */
+  --w-out: inset -1px -1px var(--w-dk), inset 1px 1px var(--w-hi), inset -2px -2px var(--w-sh), inset 2px 2px var(--w-lite);
+  --w-in: inset -1px -1px var(--w-hi), inset 1px 1px var(--w-sh), inset -2px -2px var(--w-lite), inset 2px 2px var(--w-dk);
+  --w-etch: inset -1px -1px var(--w-hi), inset 1px 1px var(--w-sh), inset -2px -2px var(--w-sh), inset 2px 2px var(--w-hi);
+  --w-dither: repeating-conic-gradient(var(--w-face) 0 25%, var(--w-hi) 0 50%) 0 0 / 2px 2px;
+}
+/* a superficie "mais funda" dos componentes vira campo branco; a area de trabalho usa --w-desk */
+html[data-skin="w98"] body { --bg0: var(--bg2); --line: var(--w-sh); --line2: var(--w-dk); --ring: transparent; background: var(--w-desk); color: var(--text); }
+html[data-skin="w98"] *, html[data-skin="w98"] *::before, html[data-skin="w98"] *::after { border-radius: 0 !important; }
+html[data-skin="w98"] ::selection { background: var(--w-tb); color: var(--accent-ink); }
+html[data-skin="w98"] :focus-visible { outline: 1px dotted var(--text) !important; outline-offset: -4px; box-shadow: none; }
+
+/* ---- janelas ---- */
+html[data-skin="w98"] .app { background: transparent; }
+html[data-skin="w98"] .sidebar,
+html[data-skin="w98"] .main,
+html[data-skin="w98"] .members { background: var(--w-face); border-color: transparent; box-shadow: var(--w-out); overflow: hidden; }
+/* barras de titulo */
+html[data-skin="w98"] .server-head,
+html[data-skin="w98"] .topbar,
+html[data-skin="w98"] .mgroup { background: var(--w-title); color: var(--accent-ink); border-color: transparent; text-shadow: none; }
+html[data-skin="w98"] .server-head h2 { color: var(--accent-ink); }
+html[data-skin="w98"] .topbar h3 { color: var(--accent-ink); }
+html[data-skin="w98"] :is(.server-head, .topbar) :is(.icon-btn, .chan-icon) { color: var(--accent-ink); }
+/* botoezinhos da barra de titulo: quadrados cinza em relevo */
+html[data-skin="w98"] :is(.server-head, .topbar) .icon-btn { background: var(--w-face); color: var(--text); box-shadow: var(--w-out); }
+html[data-skin="w98"] :is(.server-head, .topbar) .icon-btn:hover { background: var(--w-face); color: var(--text); }
+html[data-skin="w98"] :is(.server-head, .topbar) .icon-btn:active { box-shadow: var(--w-in); }
+
+/* ---- canais: lista com item escolhido em azul, como no Explorer ---- */
+html[data-skin="w98"] .channels { background: var(--bg2); box-shadow: var(--w-in); }
+html[data-skin="w98"] .cat button { color: var(--text); }
+html[data-skin="w98"] .chan { color: var(--text); border-color: transparent; }
+html[data-skin="w98"] .chan:hover { background: transparent; color: var(--text); text-decoration: underline; }
+html[data-skin="w98"] .chan.active { background: var(--w-tb); color: var(--accent-ink); text-decoration: none; }
+html[data-skin="w98"] .chan.active .hash { color: var(--accent-ink); opacity: 1; }
+
+/* ---- avatares: moldura afundada ---- */
+html[data-skin="w98"] .avatar { box-shadow: var(--w-in); }
+html[data-skin="w98"] .speaking .avatar, html[data-skin="w98"] .avatar.speaking { box-shadow: 0 0 0 2px var(--green); }
+
+/* ---- chat: area branca afundada ---- */
+html[data-skin="w98"] .messages, html[data-skin="w98"] .text-view { background: var(--bg2); }
+html[data-skin="w98"] .messages { box-shadow: var(--w-in); }
+html[data-skin="w98"] .msg:hover { background: color-mix(in srgb, var(--w-tb) 8%, var(--bg2)); }
+html[data-skin="w98"] .msg .meta time { color: var(--muted); }
+html[data-skin="w98"] .msg .body a { color: var(--link); }
+html[data-skin="w98"] .composer { background: var(--bg2); border-color: transparent; box-shadow: var(--w-in); }
+
+/* ---- campos: brancos e afundados ---- */
+html[data-skin="w98"] :is(input:not([type]), input[type="text"], input[type="password"], input[type="search"], .text-in, select, textarea:not(.composer textarea), .hex-in, .lui-input) {
+  background: var(--bg2) !important; color: var(--text); border-color: transparent !important; box-shadow: var(--w-in) !important; }
+html[data-skin="w98"] select { appearance: none; cursor: pointer;
+  background: var(--bg2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='20'%3E%3Crect width='16' height='20' fill='%23c0c0c0'/%3E%3Cpath d='M0 0h15v1H1v18H0z' fill='%23fff'/%3E%3Cpath d='M15 0h1v20H0v-1h15z' fill='%23000'/%3E%3Cpath d='M4 8h7l-3.5 4z' fill='%23000'/%3E%3C/svg%3E") no-repeat right 2px center !important; }
+
+/* ---- botoes: cinza em relevo, afundam ao clicar ---- */
+html[data-skin="w98"] :is(.btn, .lui-btn, .chip-btn, input[type="file"]::file-selector-button) {
+  background: var(--w-face) !important; color: var(--text) !important; border-color: transparent !important; box-shadow: var(--w-out) !important; filter: none !important; opacity: 1; text-shadow: none; }
+html[data-skin="w98"] :is(.btn, .lui-btn, .chip-btn):active, html[data-skin="w98"] .btn.on { box-shadow: var(--w-in) !important; }
+/* botao principal: o contorno preto do botao padrao */
+html[data-skin="w98"] :is(.btn.primary, .btn.discord, .lui-btn.primary) { box-shadow: 0 0 0 1px var(--w-dk), var(--w-out) !important; }
+html[data-skin="w98"] .btn.ghost.danger-txt { color: var(--red) !important; }
+html[data-skin="w98"] .icon-btn:hover { background: color-mix(in srgb, var(--w-face) 85%, #fff); color: var(--text); }
+html[data-skin="w98"] .link { color: var(--link); text-decoration: underline; }
+
+/* interruptor vira caixinha de marcar */
+html[data-skin="w98"] input.sw { background: var(--bg2); border-color: transparent; box-shadow: var(--w-in); }
+html[data-skin="w98"] input.sw:checked { background: var(--w-tb); }
+html[data-skin="w98"] input[type="range"] { accent-color: var(--w-tb); }
+
+/* grupos de opcao: botoes que ficam apertados */
+html[data-skin="w98"] :is(.pills, .seg, .seg-mini, .seg2) { background: transparent; border-color: transparent; }
+html[data-skin="w98"] :is(.pills, .seg-mini, .chips-mini) span, html[data-skin="w98"] :is(.seg, .seg2) label {
+  background: var(--w-face) !important; color: var(--text) !important; border-color: transparent !important; box-shadow: var(--w-out) !important; }
+html[data-skin="w98"] :is(.pills, .seg-mini, .chips-mini) input:checked + span, html[data-skin="w98"] :is(.seg, .seg2) label:has(input:checked) {
+  box-shadow: var(--w-in) !important; background: var(--w-dither) !important; }
+
+/* ---- chamada ---- */
+html[data-skin="w98"] .stage, html[data-skin="w98"] .voice-view { background: var(--w-desk); }
+html[data-skin="w98"] .tile { background: var(--w-face); border-color: transparent; box-shadow: var(--w-out); }
+html[data-skin="w98"] .tile.speaking { box-shadow: 0 0 0 2px var(--green), var(--w-out); }
+html[data-skin="w98"] .ctl { background: var(--w-face); color: var(--text); border-color: transparent; box-shadow: var(--w-out); }
+html[data-skin="w98"] .ctl:hover { filter: none; }
+html[data-skin="w98"] .ctl:active, html[data-skin="w98"] .ctl.on { box-shadow: var(--w-in); background: var(--w-dither); color: var(--text); }
+html[data-skin="w98"] .ctl.off, html[data-skin="w98"] .ctl.danger { background: var(--red); color: #fff; }
+html[data-skin="w98"] .voice-bar, html[data-skin="w98"] .me-panel { background: var(--w-face); border-color: transparent; box-shadow: inset 0 1px var(--w-sh), inset 0 2px var(--w-hi); }
+
+/* ---- janelinhas: dialogos, menus, cartao ---- */
+html[data-skin="w98"] :is(.dialog, .lui-box, .ctx-menu, .srv-menu, .emoji-pop, .uvol, .ucard, .login-card) {
+  background: var(--w-face); color: var(--text); border-color: transparent; box-shadow: var(--w-out), 2px 2px 0 rgba(0,0,0,.25) !important; }
+html[data-skin="w98"] .dialog::backdrop, html[data-skin="w98"] .lui-back { background: transparent; backdrop-filter: none; }
+/* barra de titulo da janelinha: desenhada atras do titulo (mesmo tamanho e posicao de layout do Mocha) */
+html[data-skin="w98"] :is(.dialog > h3:first-child, .dialog form > h3:first-child) { position: relative; top: -12px; z-index: 0; color: var(--accent-ink); }
+html[data-skin="w98"] :is(.dialog > h3:first-child, .dialog form > h3:first-child)::before { content: ""; position: absolute; z-index: -1; inset: -10px -22px -11px; background: var(--w-title); }
+html[data-skin="w98"] :is(.ctx-menu, .srv-menu) :is(button, li) { color: var(--text); }
+html[data-skin="w98"] :is(.ctx-menu, .srv-menu) button:hover, html[data-skin="w98"] :is(.ctx-menu, .srv-menu) button:hover .mi { background: var(--w-tb) !important; color: var(--accent-ink) !important; }
+html[data-skin="w98"] :is(.ctx-menu, .srv-menu) .sep { background: var(--w-sh); box-shadow: 0 1px 0 var(--w-hi); }
+/* cartao de perfil */
+html[data-skin="w98"] .ucard-top { opacity: 1; }
+html[data-skin="w98"] .ucard-top::after { display: none; }
+html[data-skin="w98"] .ucard-body { background: var(--bg2); box-shadow: var(--w-in); }
+html[data-skin="w98"] .ucard .avatar.lg.ucard-av { border-color: transparent; box-shadow: var(--w-out); background-color: var(--w-face); }
+html[data-skin="w98"] .ucard-act:hover { background: var(--w-tb); color: var(--accent-ink); }
+/* aviso (toast) vira a caixinha amarela de dica */
+html[data-skin="w98"] .toast { background: #ffffe1; color: #000; border-color: #000; box-shadow: 2px 2px 0 rgba(0,0,0,.25); }
+
+/* ---- configuracoes ---- */
+html[data-skin="w98"] .settings.full .set-side { background: var(--w-face); border-right-color: transparent; box-shadow: inset -1px 0 var(--w-sh), inset -2px 0 var(--w-hi); }
+html[data-skin="w98"] .settings .tabs.vertical button { color: var(--text); }
+html[data-skin="w98"] .settings .tabs.vertical button.on { background: var(--w-tb); color: var(--accent-ink); }
+html[data-skin="w98"] .set-cat { color: var(--text); }
+html[data-skin="w98"] .settings.full .set-main { background: var(--w-face); }
+html[data-skin="w98"] .settings.full .set-close button { background: var(--w-face); color: var(--text); box-shadow: var(--w-out); }
+/* grupos viram "caixas de grupo" com borda entalhada */
+html[data-skin="w98"] :is(.sg, .settings .ns-card, .role-row, .id-list, .ap-sec.boxed) { background: transparent; border-color: transparent; box-shadow: var(--w-etch); }
+html[data-skin="w98"] .sg-row, html[data-skin="w98"] .id-row + .id-row, html[data-skin="w98"] .sg-sub:not([hidden]) { border-top-color: color-mix(in srgb, var(--w-sh) 50%, transparent); }
+html[data-skin="w98"] .settings footer.set-save, html[data-skin="w98"] .cs-foot { background: var(--w-face); box-shadow: var(--w-out); border-color: transparent; }
+html[data-skin="w98"] :is(.cs, .cs-panel) { background: var(--w-face); }
+html[data-skin="w98"] .cs-stage, html[data-skin="w98"] .pc-thumb { background: var(--w-desk); }
+html[data-skin="w98"] .cs-note { color: var(--accent-ink); }
+html[data-skin="w98"] .ns-preview, html[data-skin="w98"] .kb-cap, html[data-skin="w98"] .cc { background: var(--bg2) !important; border-color: transparent !important; box-shadow: var(--w-in); }
+html[data-skin="w98"] .flavor { background: var(--w-face); border-color: transparent; box-shadow: var(--w-out); }
+html[data-skin="w98"] .flavor.sel { box-shadow: 0 0 0 2px var(--w-tb), var(--w-out); }
+
+/* ---- entrada ---- */
+html[data-skin="w98"] .login { background: var(--w-desk); }
+html[data-skin="w98"] .login-card h1 { color: var(--text); }
+html[data-skin="w98"] .brand-mark { background: var(--logo-bg); color: var(--logo-ink); box-shadow: var(--w-out); }
+
+/* ---- barras de rolagem: largura do Mocha, relevo classico ---- */
+html[data-skin="w98"] ::-webkit-scrollbar-track { background: var(--w-dither); }
+html[data-skin="w98"] ::-webkit-scrollbar-thumb { background: var(--w-face); box-shadow: var(--w-out); border-color: transparent; }
+html[data-skin="w98"] ::-webkit-scrollbar-button:single-button { background-color: var(--w-face); box-shadow: var(--w-out);
+  background-repeat: no-repeat; background-position: center; }
+html[data-skin="w98"] ::-webkit-scrollbar-button:single-button:vertical:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='4'%3E%3Cpath d='M4 0l4 4H0z'/%3E%3C/svg%3E"); }
+html[data-skin="w98"] ::-webkit-scrollbar-button:single-button:vertical:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='4'%3E%3Cpath d='M0 0h8L4 4z'/%3E%3C/svg%3E"); }
+html[data-skin="w98"] ::-webkit-scrollbar-button:single-button:horizontal:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='8'%3E%3Cpath d='M0 4l4-4v8z'/%3E%3C/svg%3E"); }
+html[data-skin="w98"] ::-webkit-scrollbar-button:single-button:horizontal:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='8'%3E%3Cpath d='M0 0l4 4-4 4z'/%3E%3C/svg%3E"); }
+html[data-skin="w98"] ::-webkit-scrollbar-corner { background: var(--w-face); }
+
+/* ---- miniatura do tema (em Aparencia) ---- */
+.flavor.w98 .fl-view { background: var(--m0); }
+.flavor.w98 .fl-mini { border-radius: 0; background: var(--m1);
+  box-shadow: inset -1px -1px #000, inset 1px 1px #fff, inset -2px -2px #808080, 2px 2px 0 rgba(0,0,0,.25); padding: 2px; }
+.flavor.w98 .fl-bar { height: 11px; justify-content: flex-end; gap: 2px; border: 0; padding: 0 2px; background: linear-gradient(90deg, var(--ma), color-mix(in srgb, var(--ma) 45%, #5aa8e8)); }
+.flavor.w98 .fl-bar i { width: 7px; height: 6px; border-radius: 0; background: var(--m1); opacity: 1; box-shadow: inset -1px -1px #000, inset 1px 1px #fff; }
+.flavor.w98 .fl-rail { background: var(--m1); }
+.flavor.w98 .fl-rail i { border-radius: 0; }
+.flavor.w98 .fl-view .fl-side { background: var(--m2); margin: 2px; box-shadow: inset 1px 1px #808080; }
+.flavor.w98 .fl-view .fl-side i.on { background: var(--ma); }
+.flavor.w98 .fl-view .fl-chat { margin: 2px 0 0; box-shadow: inset 1px 1px #808080; }
+.flavor.w98 .fl-view .fl-msg b { border-radius: 0; }
+.flavor.w98 .fl-view .fl-input { border-radius: 0; background: var(--m2); box-shadow: inset 1px 1px #808080, inset -1px -1px #fff; }
+.flavor.w98 .fl-view .fl-input em { border-radius: 0; background: var(--m1); box-shadow: inset -1px -1px #000, inset 1px 1px #fff; width: 20px; }
+
+/* ---- ajustes: foco so nos controles ---- */
+html[data-skin="w98"] :focus-visible { outline: none !important; }
+html[data-skin="w98"] :is(button, a, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 1px dotted var(--text) !important; outline-offset: -4px; }
+html[data-skin="w98"] dialog.settings.full::backdrop, html[data-skin="w98"] dialog.settings.full:not(.popup)::backdrop { background: transparent; backdrop-filter: none; }
+html[data-skin="w98"] .settings.full.popup .set-title, html[data-skin="w98"] .set-title { background: transparent; }
+/* janela de novidades: cabecalho vira barra de titulo */
+html[data-skin="w98"] .patch-dialog .pd-head { background: var(--w-title); color: var(--accent-ink); border-color: transparent; }
+html[data-skin="w98"] .patch-dialog .pd-head :is(h3, small, .pd-ttl small, .pd-x) { color: var(--accent-ink); }
+html[data-skin="w98"] .patch-dialog .pd-x { background: var(--w-face); color: var(--text) !important; box-shadow: var(--w-out); }
+
+/* ================= Windows 98 · Noite ================= */
+/* mesmo visual classico com janelas grafite: o bisel clareia menos e o "marcado" fica claro */
+html[data-skin="w98"][data-tone="night"] {
+  --w-hi: color-mix(in srgb, var(--w-face) 50%, #fff);
+  --w-lite: color-mix(in srgb, var(--w-face) 78%, #fff);
+  --w-sh: color-mix(in srgb, var(--w-face) 45%, #000);
+  --w-dk: #000;
+  --w-tb2: color-mix(in srgb, var(--accent) 50%, #0a1a40);
+  --w-dither: repeating-conic-gradient(var(--w-face) 0 25%, color-mix(in srgb, var(--w-face) 75%, #fff) 0 50%) 0 0 / 2px 2px;
+}
+html[data-skin="w98"][data-tone="night"] .toast { background: #3a3720; color: #fff6c0; border-color: #000; }
+html[data-skin="w98"][data-tone="night"] select { background-color: var(--bg2) !important; }

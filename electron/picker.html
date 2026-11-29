@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Compartilhar tela</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../public/vendor/phosphor/bold/style.css" />
+<style>
+  /* mesma base do app (tema Mocha); o tema escolhido pela pessoa entra por cima (theme.js) */
+  :root { --bg0:#11111b; --bg1:#181825; --bg2:#1e1e2e; --bg3:#313244; --line:#313244; --line2:#45475a; --text:#cdd6f4; --muted:#a6adc8; --faint:#8a8fa7; --accent:#cba6f7; --accent-ink:#11111b;
+    --ring: color-mix(in srgb, var(--accent) 45%, transparent); --ease: cubic-bezier(0.16, 1, 0.3, 1); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg1); color: var(--text); font: 14px/1.4 "Figtree", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { display: flex; flex-direction: column; user-select: none; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 20px 24px 16px; }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
+  header p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  /* abas no mesmo estilo dos seletores do app */
+  .tabs { display: flex; gap: 2px; padding: 3px; background: var(--bg0); border: 1px solid var(--line); border-radius: 10px; flex: none; }
+  .tabs button { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: 500 13px "Figtree", sans-serif; cursor: pointer; transition: color .15s var(--ease), background-color .15s var(--ease); }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.on { background: var(--bg2); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.2), inset 0 0 0 1px var(--line); }
+  .tabs i { font-size: 15px; }
+  .tabs small { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .list { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px 12px; padding: 4px 24px 20px; align-content: start; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+  .src { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .src:focus-visible { outline: none; }
+  .thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--bg0); border: 1px solid var(--line); transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
+  .thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .src:hover .thumb { border-color: var(--line2); }
+  .src:focus-visible .thumb { box-shadow: 0 0 0 3px var(--ring); }
+  .src.on .thumb { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .check { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-size: 13px; opacity: 0; transform: scale(.8); transition: opacity .15s var(--ease), transform .2s var(--ease); }
+  .src.on .check { opacity: 1; transform: none; }
+  .name { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-width: 0; font-size: 13px; color: var(--muted); transition: color .15s var(--ease); }
+  .name img, .name i { flex: none; width: 16px; height: 16px; font-size: 16px; }
+  .name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .src:hover .name, .src.on .name { color: var(--text); }
+  .empty { grid-column: 1 / -1; padding: 48px 0; text-align: center; color: var(--muted); font-size: 13px; }
+  footer { display: flex; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--line); }
+  footer .hint { flex: 1; font-size: 12.5px; color: var(--faint); }
+  .btn { height: 36px; padding: 0 16px; border: 0; border-radius: 8px; font: 500 14px "Figtree", sans-serif; cursor: pointer; transition: background-color .15s var(--ease), opacity .15s var(--ease); }
+  .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+  .btn.ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+  .btn.ghost:hover { background: var(--bg2); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { opacity: .9; }
+  .btn:disabled { opacity: .45; cursor: default; }
+</style>
+</head>
+<body>
+  <header>
+    <div><h1>Compartilhar tela</h1><p>Escolha o que seus amigos vão ver</p></div>
+    <div class="tabs" role="tablist">
+      <button data-t="screen" class="on" role="tab"><i class="ph-bold ph-monitor"></i>Telas <small id="nScreen"></small></button>
+      <button data-t="window" role="tab"><i class="ph-bold ph-app-window"></i>Janelas <small id="nWindow"></small></button>
+    </div>
+  </header>
+  <div class="list" id="list"></div>
+  <footer>
+    <span class="hint">Clique duas vezes para compartilhar na hora</span>
+    <button class="btn ghost" id="cancel">Cancelar</button>
+    <button class="btn primary" id="go" disabled>Compartilhar</button>
+  </footer>
+<script src="../public/theme.js"></script>
+<script>
+const D = window.lobbyDesktop;
+D.get().then((st) => LobbyTheme.apply(st.profile.tema)).catch(() => {});
+let sources = [], tab = "screen", chosen = null;
+const nameOf = (s) => !s.screen ? s.name : s.name === "Entire screen" ? "Tela inteira" : s.name.replace(/^Screen (\d+)$/, "Tela $1");
+function render() {
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  const shown = sources.filter((x) => (tab === "screen") === x.screen);
+  document.getElementById("nScreen").textContent = sources.filter((x) => x.screen).length || "";
+  document.getElementById("nWindow").textContent = sources.filter((x) => !x.screen).length || "";
+  if (!shown.length) list.innerHTML = `<div class="empty">${tab === "screen" ? "Nenhuma tela encontrada" : "Nenhuma janela aberta"}</div>`;
+  for (const s of shown) {
+    const b = document.createElement("button");
+    b.className = "src" + (s.id === chosen ? " on" : "");
+    b.title = nameOf(s);
+    const th = document.createElement("div");
+    th.className = "thumb";
+    const img = document.createElement("img");
+    img.src = s.thumb; img.alt = "";
+    const ck = document.createElement("span");
+    ck.className = "check"; ck.innerHTML = '<i class="ph-bold ph-check"></i>';
+    th.append(img, ck);
+    const n = document.createElement("div");
+    n.className = "name";
+    if (s.icon) { const ic = document.createElement("img"); ic.src = s.icon; ic.alt = ""; n.append(ic); }
+    else n.insertAdjacentHTML("beforeend", `<i class="ph-bold ${s.screen ? "ph-monitor" : "ph-app-window"}"></i>`);
+    const t = document.createElement("span");
+    t.textContent = nameOf(s);
+    n.append(t);
+    b.append(th, n);
+    b.onclick = () => { chosen = s.id; document.querySelectorAll(".src").forEach((x) => x.classList.toggle("on", x === b)); document.getElementById("go").disabled = false; };
+    b.ondblclick = () => D.choose(s.id);
+    list.append(b);
+  }
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+  tab = b.dataset.t;
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  render();
+});
+document.getElementById("cancel").onclick = () => D.choose(null);
+document.getElementById("go").onclick = () => chosen && D.choose(chosen);
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape") D.choose(null);
+  if (e.key !== "Enter" || document.activeElement?.id === "cancel") return;
+  e.preventDefault();
+  document.activeElement?.closest?.(".src")?.click(); // Enter num cartao: escolhe ele
+  if (chosen) D.choose(chosen);
+});
+D.onSources((s) => {
+  sources = s;
+  // uma tela so: ja vem escolhida (e o caso mais comum)
+  const screens = s.filter((x) => x.screen);
+  if (screens.length === 1) chosen = screens[0].id;
+  document.getElementById("go").disabled = !chosen;
+  render();
+});
+</script>
+</body>
+</html>

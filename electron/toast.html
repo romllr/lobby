@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Avisos do Lobby</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+  body { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; gap: 8px; padding: 8px; box-sizing: border-box;
+    font: 400 13px "Figtree", "Segoe UI", system-ui, sans-serif; }
+  .t { --bg: #181825; --tx: #cdd6f4; --mu: #a6adc8; --ln: #313244; --ac: #cba6f7;
+    position: relative; width: 340px; box-sizing: border-box; display: grid; grid-template-columns: 36px 1fr; gap: 12px; align-items: start;
+    padding: 12px 36px 12px 12px; border-radius: 10px; background: var(--bg); color: var(--tx); border: 1px solid var(--ln);
+    box-shadow: 0 10px 24px rgba(0,0,0,.35); cursor: pointer; transform: translateX(380px); opacity: 0;
+    transition: transform .28s cubic-bezier(.2,.8,.2,1), opacity .2s ease; }
+  .t.in { transform: none; opacity: 1; }
+  .t.out { transform: translateX(380px); opacity: 0; }
+  .t:hover { border-color: color-mix(in srgb, var(--ac) 50%, var(--ln)); }
+  .av { width: 36px; height: 36px; border-radius: 50%; background: var(--ac) center / cover no-repeat; display: grid; place-items: center;
+    color: #11111b; font: 700 15px "Figtree", sans-serif; overflow: hidden; }
+  .av.logo { border-radius: 9px; background: #cba6f7; }
+  .av.logo svg { width: 20px; height: 20px; }
+  .av.online::after { content: ""; position: absolute; left: 38px; top: 38px; width: 10px; height: 10px; border-radius: 50%; background: #a6e3a1; box-shadow: 0 0 0 3px var(--bg); }
+  .tx { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ttl { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ttl small { font-weight: 400; color: var(--mu); }
+  .bd { color: var(--mu); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .x { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--mu);
+    display: grid; place-items: center; cursor: pointer; padding: 0; }
+  .x:hover { background: color-mix(in srgb, var(--tx) 12%, transparent); color: var(--tx); }
+  .x svg { width: 12px; height: 12px; }
+</style>
+</head>
+<body>
+<script>
+  const D = window.lobbyDesktop;
+  const LOGO = '<svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="#11111b"/></svg>';
+  const X = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>';
+  let hover = 0;
+  const sync = () => D.toastMouse(hover > 0);
+  const live = () => document.querySelectorAll(".t:not(.out)");
+  function close(t) {
+    if (t.classList.contains("out")) return;
+    clearTimeout(t._timer);
+    if (t._hover) { hover = Math.max(0, hover - 1); t._hover = false; sync(); }
+    t.classList.add("out");
+    setTimeout(() => { t.remove(); if (!document.querySelector(".t")) D.toastEmpty(); }, 300);
+  }
+  const arm = (t) => { clearTimeout(t._timer); t._timer = setTimeout(() => close(t), 6000); };
+  D.onToast((n) => {
+    // no maximo 3 na tela: o mais velho sai
+    const all = [...live()];
+    if (all.length >= 3) close(all[0]);
+    const t = document.createElement("div");
+    t.className = "t";
+    const c = n.colors || {};
+    for (const [k, v] of Object.entries({ "--bg": c.bg, "--tx": c.text, "--mu": c.muted, "--ln": c.line, "--ac": c.accent })) if (/^#[0-9a-f]{3,8}$|^rgb/i.test(v || "")) t.style.setProperty(k, v);
+    const av = document.createElement("div");
+    av.className = "av" + (n.avatar ? "" : n.initial ? "" : " logo") + (n.kind === "online" ? " online" : "");
+    if (n.avatar) av.style.backgroundImage = `url("${String(n.avatar).replace(/"/g, "")}")`;
+    else if (n.initial) av.textContent = String(n.initial).slice(0, 2);
+    else av.innerHTML = LOGO;
+    if (n.color && !n.avatar) av.style.backgroundColor = n.color;
+    const tx = document.createElement("div");
+    tx.className = "tx";
+    const ttl = document.createElement("div");
+    ttl.className = "ttl";
+    ttl.textContent = n.title || "Lobby";
+    if (n.where) { const s = document.createElement("small"); s.textContent = " " + n.where; ttl.append(s); }
+    const bd = document.createElement("div");
+    bd.className = "bd";
+    bd.textContent = n.body || "";
+    tx.append(ttl, bd);
+    const x = document.createElement("button");
+    x.className = "x"; x.title = "Fechar"; x.innerHTML = X;
+    x.onclick = (e) => { e.stopPropagation(); close(t); };
+    t.append(av, tx, x);
+    t.onclick = () => { D.toastClick({ channelId: n.channelId || null, uid: n.uid || null }); close(t); };
+    // parado em cima: nao some e deixa clicar
+    t.onmouseenter = () => { t._hover = true; hover++; sync(); clearTimeout(t._timer); };
+    t.onmouseleave = () => { if (t._hover) { t._hover = false; hover = Math.max(0, hover - 1); sync(); } arm(t); };
+    document.body.append(t);
+    requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add("in")));
+    arm(t);
+  });
+</script>
+</body>
+</html>

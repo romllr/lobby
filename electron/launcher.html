@@ -1,0 +1,959 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Lobby</title>
+<link rel="stylesheet" href="../public/vendor/phosphor/regular/style.css" />
+<link rel="stylesheet" href="../public/vendor/phosphor/fill/style.css" />
+<link rel="stylesheet" href="../public/vendor/phosphor/bold/style.css" />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+<style>
+  :root { --bg0:#121212; --bg1:#161616; --bg2:#191919; --bg3:#262626; --line:#262626; --line2:#333333; --text:#eae7dc; --muted:#9aa09b; --faint:#7f8580;
+    --accent:#908ed6; --accent-ink:#121212; --on-color:#11111b; --green:#a6e3a1; --red:#f38ba8; --discord:#89b4fa;
+    --ease:cubic-bezier(.2,.8,.2,1); }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg0); color:var(--text); font:15px/1.45 "Inter", system-ui, sans-serif; overflow:hidden; }
+  body { display:grid; place-items:center; padding:46px 24px 24px;
+    background: radial-gradient(900px 600px at 18% 30%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%), var(--bg0); }
+  [hidden] { display:none !important; }
+  .drag { position:fixed; top:0; left:0; right:150px; height:34px; -webkit-app-region:drag; z-index:5; }
+  button { font:inherit; color:inherit; }
+
+  /* cartao principal dividido, como na referencia */
+  .shell { width:min(1180px, 100%); height:min(780px, 100%); display:grid; grid-template-columns: 1.08fr 1fr;
+    border:1px solid var(--line); border-radius:24px; overflow:hidden; background:var(--bg1);
+    box-shadow: 0 30px 80px rgba(0,0,0,.45); animation: rise .6s var(--ease) both; }
+  @keyframes rise { from { opacity:0; transform: translateY(14px) scale(.985); } to { opacity:1; transform:none; } }
+
+  /* ---------- lado da arte ---------- */
+  .art { position:relative; overflow:hidden; background: radial-gradient(120% 90% at 40% 45%, color-mix(in srgb, var(--accent) 7%, var(--bg0)), var(--bg0) 70%);
+    border-right:1px solid var(--line); cursor:crosshair; }
+  #orb { position:absolute; inset:0; width:100%; height:100%; }
+  .brand { position:absolute; top:26px; left:28px; display:flex; align-items:center; gap:10px; font:800 22px "Bricolage Grotesque", sans-serif; z-index:2; }
+  .mark { width:34px; height:34px; border-radius:10px; background:#cba6f7; display:grid; place-items:center; } /* logo: cor fixa, nao segue o tema */
+  .mark svg { width:20px; height:20px; }
+  .tag { position:absolute; left:28px; bottom:24px; z-index:2; font:500 12px "JetBrains Mono", monospace; color:var(--faint); letter-spacing:.08em; }
+  .tag b { color:var(--muted); font-weight:500; }
+  .bubble { position:absolute; z-index:2; left:28px; bottom:58px; max-width:260px; padding:10px 14px; border-radius:16px 16px 16px 4px;
+    background: color-mix(in srgb, var(--bg2) 82%, transparent); border:1px solid var(--line); backdrop-filter: blur(8px);
+    font:500 14px "Inter", sans-serif; min-height:42px; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+  .bubble .who { display:block; font-size:11px; font-weight:600; color:var(--accent); margin-bottom:2px; }
+  .bubble .caret { display:inline-block; width:7px; height:15px; margin-left:2px; vertical-align:-2px; background:var(--accent); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+
+  /* ---------- lado do formulario ---------- */
+  .side { display:flex; flex-direction:column; padding:40px 48px 22px; overflow-y:auto; min-height:0; }
+  .side > .eyebrow { margin-top:auto; }
+  .eyebrow { color:var(--muted); font-size:13px; text-align:center; margin:0; }
+  h1 { font:500 34px/1.1 "Bricolage Grotesque", sans-serif; text-align:center; margin:8px 0 20px; letter-spacing:-.01em; }
+  h1 b { font-weight:800; color:var(--accent); }
+  .section-label { font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); margin:0 0 8px 2px; }
+
+  .list { display:flex; flex-direction:column; gap:6px; }
+  /* servidores dos amigos: lista compacta que rola por dentro (cabem 2 e um pedaco do terceiro; o resto aparece rolando) */
+  #list { max-height:132px; overflow-y:auto; padding:1px 4px 1px 0; margin-right:-4px; flex:none; }
+  #list .srv { padding:6px 8px 6px 10px; border-radius:12px; flex:none; }
+  #list .srv:hover { transform:none; }
+  #list .srv .ic { width:36px; height:36px; font-size:15px; }
+  #list .srv .btn { padding:7px 14px; }
+  #list::-webkit-scrollbar { width:8px; } #list::-webkit-scrollbar-track { background:transparent; }
+  #list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 22%, transparent); border-radius:999px; }
+  .srv { display:flex; align-items:center; gap:12px; padding:10px 10px 10px 12px; border-radius:14px; background:var(--bg2); border:1px solid transparent;
+    transition: border-color .15s, transform .15s var(--ease), background .15s; }
+  .srv.in { animation: in .35s var(--ease) both; animation-delay: calc(var(--i, 0) * 50ms); } /* so na primeira vez que a linha aparece */
+  .srv:hover { border-color:var(--line2); transform: translateY(-1px); }
+  .srv.mine { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 13%, var(--bg2)), var(--bg2) 60%); }
+  @keyframes in { from { opacity:0; transform: translateY(6px); } to { opacity:1; transform:none; } }
+  .ic { width:42px; height:42px; border-radius:12px; display:grid; place-items:center; flex:none; font:800 18px "Bricolage Grotesque", sans-serif;
+    background:var(--bg3); color:var(--text); position:relative; }
+  .srv.mine .ic { background:var(--accent); color:var(--accent-ink); }
+  .ic .st { position:absolute; right:-3px; bottom:-3px; width:12px; height:12px; border-radius:50%; border:3px solid var(--bg2); background:var(--faint); }
+  .ic .st.on { background:var(--green); box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 60%, transparent); animation: pulse 2s infinite; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 7px transparent; } }
+  .info { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .info b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:flex; align-items:center; gap:8px; }
+  .info b em { font-style:normal; font-size:10px; font-weight:700; letter-spacing:.08em; padding:2px 6px; border-radius:5px;
+    background: color-mix(in srgb, var(--accent) 22%, transparent); color:var(--accent); flex:none; }
+  .info span { font-size:12.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .info span code { font:500 12px "JetBrains Mono", monospace; color:var(--faint); }
+  .btn { border:0; border-radius:10px; padding:9px 16px; font-weight:600; cursor:pointer; background:var(--bg3); color:var(--text);
+    transition: transform .12s var(--ease), filter .15s, box-shadow .15s; white-space:nowrap; }
+  .btn:hover { filter:brightness(1.12); }
+  .btn:active { transform:scale(.96); }
+  .btn:disabled { opacity:.6; cursor:default; }
+  .btn.primary { background:var(--accent); color:var(--accent-ink); }
+  .btn.primary:hover { box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .btn.wide { width:100%; padding:12px; font-size:15px; }
+  .more { width:34px; height:34px; border-radius:9px; border:0; background:transparent; color:var(--muted); cursor:pointer; font-size:18px; line-height:1; transition: background .15s; }
+  .more:hover { background:var(--bg3); color:var(--text); }
+
+  .dc-row { display:flex; align-items:center; gap:10px; margin:10px 2px 0; padding:9px 12px; border-radius:12px; border:1px dashed var(--line2);
+    font-size:13px; color:var(--muted); }
+  .dc-row svg { width:18px; height:18px; color:var(--discord); flex:none; }
+  .dc-row .grow { flex:1; }
+  .dc-row b { color:var(--text); font-weight:600; }
+  .dc-row .on { color:var(--green); }
+  .linkbtn { background:none; border:0; color:var(--accent); cursor:pointer; padding:2px; font-weight:600; font-size:13px; }
+  .linkbtn:hover { text-decoration:underline; }
+
+  .join { margin-top:0; }
+  .side::-webkit-scrollbar { width:10px; } .side::-webkit-scrollbar-track { background:transparent; }
+  .side::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 20%, transparent); border-radius:999px; border:3px solid transparent; background-clip:padding-box; }
+  /* as tres partes da tela: seu servidor, entrar com codigo, servidores dos amigos */
+  .sec { display:flex; align-items:center; gap:8px; margin:18px 2px 8px; font-size:13px; font-weight:600; color:var(--muted); }
+  .sec:first-of-type { margin-top:0; }
+  .sec i { font-size:15px; color:var(--accent); }
+  .mine-card { display:flex; flex-direction:column; border-radius:14px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 13%, var(--bg2)), var(--bg2) 60%); border:1px solid color-mix(in srgb, var(--accent) 22%, transparent); }
+  .mine-card .srv.mine { background:transparent; border-color:transparent; transform:none; }
+  .invite { display:flex; align-items:center; gap:12px; padding:10px 10px 10px 14px; border-top:1px solid color-mix(in srgb, var(--accent) 18%, transparent); }
+  .invite .inv-t { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .invite small { font-size:12px; color:var(--muted); }
+  .invite code { font:600 15px/1.2 "JetBrains Mono", ui-monospace, monospace; letter-spacing:.04em; color:var(--text); user-select:all; }
+  .invite .btn { flex:none; display:inline-flex; align-items:center; gap:8px; }
+  .join-label { display:block; font-size:13px; font-weight:500; color:var(--muted); margin:0 2px 8px; }
+  .join-row { display:flex; gap:8px; }
+  .join-row input { flex:1; min-width:0; }
+  .join-row .btn { padding:0 20px; }
+  input, select { font:inherit; color:var(--text); background:var(--bg0); border:1px solid var(--line); border-radius:11px; padding:12px 14px; outline:none; width:100%;
+    transition: border-color .15s, box-shadow .15s; }
+  input:focus, select:focus { border-color:var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .msg { font-size:13px; min-height:1.2em; margin:8px 2px 0; color:var(--muted); }
+  .msg.err { color:var(--red); }
+  .foot { margin-top:auto; padding-top:20px; display:flex; justify-content:flex-end; }
+  .foot-btn { display:flex; align-items:center; gap:6px; background:none; border:1px solid var(--line); border-radius:8px; color:var(--muted); cursor:pointer;
+    font-size:13px; padding:6px 12px; white-space:nowrap; transition: background .15s, color .15s; }
+  .foot-btn:hover, .foot-btn[aria-expanded="true"] { background:var(--bg3); color:var(--text); }
+  .cfg-wrap { position:relative; }
+  .cfg-pop { position:absolute; right:0; bottom:calc(100% + 8px); z-index:20; width:260px; padding:6px; background:var(--bg1); border:1px solid var(--line);
+    border-radius:12px; box-shadow: 0 16px 40px rgba(0,0,0,.4); animation: pop .16s var(--ease) both; transform-origin: bottom right; }
+  .cfg-pop button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:8px 10px; border:0; border-radius:8px; background:none;
+    color:var(--text); cursor:pointer; text-align:left; }
+  .cfg-pop button:hover, .cfg-pop button:focus-visible { background:var(--bg3); outline:none; }
+  .cfg-pop button > i, .cfg-pop button > img { width:18px; height:18px; font-size:18px; flex:none; color:var(--muted); border-radius:50%; }
+  .cfg-pop span { display:flex; flex-direction:column; min-width:0; }
+  .cfg-pop b { font-size:14px; font-weight:500; }
+  .cfg-pop small { font-size:12px; color:var(--faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cfg-pop small.on { color:var(--green); }
+
+  /* menu "..." */
+  .menu { position:fixed; z-index:50; min-width:210px; background:var(--bg1); border:1px solid var(--line); border-radius:12px; padding:6px;
+    box-shadow: 0 16px 40px rgba(0,0,0,.4); animation: pop .16s var(--ease) both; }
+  .menu button { display:block; width:100%; text-align:left; background:none; border:0; padding:9px 10px; border-radius:8px; cursor:pointer; color:var(--text); font-size:14px; }
+  .menu button:hover { background:var(--bg3); }
+  .menu button.danger { color:var(--red); }
+  @keyframes pop { from { opacity:0; transform: scale(.95) translateY(-4px); } to { opacity:1; transform:none; } }
+
+  /* janelas (dialog) no estilo do app */
+  dialog { background:var(--bg1); color:var(--text); border:1px solid var(--line); border-radius:18px; padding:24px; width:min(520px, calc(100% - 32px));
+    box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+  dialog[open] { animation: pop .22s var(--ease) both; }
+  dialog::backdrop { background: color-mix(in srgb, var(--bg0) 70%, transparent); backdrop-filter: blur(6px); }
+  dialog h3 { margin:0 0 6px; font:800 21px "Bricolage Grotesque", sans-serif; }
+  dialog .sub { color:var(--muted); font-size:13.5px; margin:0 0 14px; }
+  dialog label { display:flex; flex-direction:column; gap:6px; font-size:12.5px; font-weight:600; color:var(--muted); margin-bottom:12px; }
+  dialog .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .steps { margin:0 0 14px; padding-left:20px; color:var(--muted); font-size:14px; display:flex; flex-direction:column; gap:7px; }
+  .steps b { color:var(--text); }
+  .steps a { color:var(--accent); }
+  .gm-toggle { display:flex; align-items:center; gap:10px; font-size:14px; color:var(--text); margin:0 0 6px; flex-direction:row; font-weight:500; }
+  .gm-toggle input { width:auto; accent-color:var(--accent); }
+  .gm-list, .gm-now { display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto; }
+  .gm-row { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:10px; background:var(--bg2); }
+  .gm-ic { width:32px; height:32px; border-radius:8px; background:var(--bg3) center / 24px no-repeat; display:grid; place-items:center; color:var(--green); flex:none; font-size:18px; }
+  .gm-tx { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .gm-tx b { font-weight:600; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .gm-tx small { color:var(--faint); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .gm-row .btn { padding:6px 12px; font-size:13px; }
+  .gm-row .gm-del { color:var(--red); background:transparent; }
+  .redir { font:600 12.5px "JetBrains Mono", monospace; background:var(--bg0); padding:2px 6px; border-radius:5px; color:var(--text); user-select:all; }
+  .row { display:flex; gap:8px; align-items:flex-end; }
+  .row > :first-child { flex:1; }
+  .log { font:12px/1.5 "JetBrains Mono", monospace; color:var(--muted); background:var(--bg0); border-radius:10px; padding:10px; max-height:110px; overflow:auto; white-space:pre-wrap; margin-top:10px; }
+
+  .toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:60; background:var(--text); color:var(--bg0); padding:10px 16px; border-radius:11px;
+    font-weight:600; font-size:14px; animation: toast .3s cubic-bezier(.34,1.56,.64,1) both; }
+  @keyframes toast { from { opacity:0; transform: translate(-50%, 14px) scale(.96); } to { opacity:1; transform: translate(-50%, 0); } }
+
+  @media (max-width: 980px) { .shell { grid-template-columns: .9fr 1fr; } .side { padding:36px 30px 22px; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; } }
+</style>
+<style>
+/* ---------- tela de carregamento ---------- */
+.boot { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: var(--bg0, #11111b);
+  transition: opacity .32s cubic-bezier(.32,0,.67,0), visibility 0s linear .32s; }
+.boot.out { opacity: 0; visibility: hidden; pointer-events: none; }
+.boot-in { display: flex; flex-direction: column; align-items: center; gap: 12px; animation: boot-rise .5s cubic-bezier(.23,1,.32,1) both; }
+.boot.out .boot-in { transform: scale(.98); transition: transform .32s cubic-bezier(.32,0,.67,0); }
+.boot-mark { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: #cba6f7; color: #11111b;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.boot-mark svg { width: 30px; height: 30px; }
+.boot-name { font: 800 24px/1.1 "Bricolage Grotesque", system-ui, sans-serif; color: var(--text, #cdd6f4); letter-spacing: -.01em; margin-top: 4px; }
+.boot-bar { width: 168px; height: 3px; border-radius: 99px; background: color-mix(in srgb, var(--text, #cdd6f4) 12%, transparent); overflow: hidden; margin-top: 8px; }
+.boot-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent, #cba6f7); transform-origin: left center; transform: scaleX(0);
+  animation: boot-fill var(--boot-ms, 2000ms) cubic-bezier(.645,.045,.355,1) forwards; }
+.boot-sub { font: 500 12px "JetBrains Mono", ui-monospace, monospace; color: var(--muted, #a6adc8); letter-spacing: .02em; }
+.boot.done .boot-bar i { animation: none; transform: scaleX(1); transition: transform .2s ease-out; }
+@keyframes boot-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes boot-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .boot-in { animation: none; } .boot-bar i { animation-timing-function: linear; } }
+
+body { animation: page-in .35s cubic-bezier(.23,1,.32,1) both; }
+body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
+@keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
+</style>
+<script>
+// abre o app com 2 s de carregamento (so na primeira vez; voltar de um servidor nao mostra de novo)
+(function () {
+  let first = true;
+  try { first = !sessionStorage.getItem("lobbyBooted"); sessionStorage.setItem("lobbyBooted", "1"); } catch {}
+  document.addEventListener("DOMContentLoaded", () => {
+    const b = document.getElementById("boot");
+    if (!b) return;
+    if (!first) { b.remove(); return; }
+    setTimeout(() => { b.classList.add("out"); setTimeout(() => b.remove(), 400); }, 2000);
+  });
+})();
+</script>
+</head>
+<body>
+<div id="boot" class="boot" aria-hidden="true"><div class="boot-in">
+  <div class="boot-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></div>
+  <div class="boot-name">Lobby</div>
+  <div class="boot-bar"><i></i></div>
+  <div class="boot-sub">carregando</div>
+</div></div>
+<div class="drag" aria-hidden="true"></div>
+<main class="shell">
+  <!-- arte: orbe ASCII -->
+  <section class="art" id="art" aria-hidden="true">
+    <canvas id="orb"></canvas>
+    <div class="brand"><div class="mark"><svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="#11111b"/></svg></div>Lobby</div>
+    <div class="bubble"><span class="who" id="bWho">galera</span><span id="bText"></span><span class="caret"></span></div>
+    <div class="tag"><b>chat</b> · <b>voz</b> · <b>câmera</b> · <b>tela</b> — com a sua galera</div>
+  </section>
+
+  <!-- servidores -->
+  <section class="side">
+    <p class="eyebrow" id="hello">Bem-vindo(a)!</p>
+    <h1>Seus <b>servidores</b></h1>
+
+    <!-- 1) o meu servidor: ligar e chamar os amigos -->
+    <p class="sec"><i class="ph-bold ph-house-simple"></i> Seu servidor</p>
+    <div class="mine-card" id="mineBox"></div>
+
+    <!-- 2) entrar no servidor de outra pessoa -->
+    <p class="sec"><i class="ph-bold ph-sign-in"></i> Entrar no servidor de um amigo</p>
+    <div class="join">
+      <div class="join-row">
+        <input id="addInput" placeholder="Cole o código ou o link do seu amigo" autocomplete="off" aria-label="Código ou link do servidor" />
+        <button class="btn" id="addBtn">Entrar</button>
+      </div>
+    </div>
+    <p class="msg" id="aMsg"></p>
+
+    <!-- 3) onde eu ja entrei -->
+    <p class="sec" id="recentTitle" hidden><i class="ph-bold ph-clock-counter-clockwise"></i> Servidores dos amigos</p>
+    <div class="list" id="list"></div>
+    <p class="msg" id="listMsg"></p>
+
+    <div class="foot">
+      <div class="cfg-wrap">
+        <button class="foot-btn" id="cfgMenuBtn" aria-haspopup="menu" aria-expanded="false"><i class="ph-bold ph-gear"></i> Configurações</button>
+        <div class="cfg-pop" id="cfgPop" role="menu" hidden>
+          <button id="gamesBtn" role="menuitem"><i class="ph-bold ph-game-controller"></i><span><b>Atividade de jogo</b></span></button>
+          <button id="dcOpen" role="menuitem"><i class="ph-fill ph-discord-logo"></i><span><b>Ponte com o Discord</b><small id="dcState">desligada</small></span></button>
+          <button id="kittyOpen" role="menuitem"><img src="../public/kittybot.svg" alt="" /><span><b>KittyBot com Spotify</b><small id="kittyState">desligado</small></span></button>
+          <button id="cfgBtn" role="menuitem"><i class="ph-bold ph-folder-open"></i><span><b>Abrir pasta do app</b></span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- editar meu servidor -->
+<dialog id="editDlg">
+  <form method="dialog">
+    <h3>Meu servidor</h3>
+    <p class="sub">O código fica sempre o mesmo. As conversas ficam salvas no seu PC (ou no Discord, com a ponte ligada).</p>
+    <label>Nome do servidor <input id="sName" maxlength="40" /></label>
+    <label>Senha (opcional, vazio = entra sem senha) <input id="sPass" maxlength="64" placeholder="sem senha" /></label>
+    <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" value="ok">Salvar</button></div>
+  </form>
+</dialog>
+
+<!-- Jogos: "Jogando ..." -->
+<dialog id="gamesDlg">
+  <form method="dialog">
+    <h3>Atividade de jogo</h3>
+    <p class="sub">O Lobby reconhece o jogo aberto no seu PC e mostra "Jogando ..." com o ícone do jogo para os amigos. Só o nome e o ícone do jogo saem do seu PC.</p>
+    <label class="gm-toggle"><input type="checkbox" id="gmOn" /> Mostrar o que estou jogando</label>
+    <div class="gm-now" id="gmNow"></div>
+    <div class="section-label" style="margin-top:14px">Jogos que você adicionou</div>
+    <div id="gmCustom" class="gm-list"></div>
+    <div class="section-label" style="margin-top:14px">Adicionar jogo (programas abertos agora)</div>
+    <div id="gmRunning" class="gm-list"><span class="msg">Procurando...</span></div>
+    <div class="actions"><button type="button" class="btn" id="gmRefresh"><i class="ph-bold ph-arrows-clockwise"></i> Atualizar</button><button class="btn primary" value="ok">Pronto</button></div>
+  </form>
+</dialog>
+
+<!-- KittyBot: Spotify -> YouTube -->
+<dialog id="kittyDlg">
+  <form method="dialog">
+    <h3><img src="../public/kittybot.svg" alt="" style="width:26px;height:26px;border-radius:50%;vertical-align:-6px;margin-right:8px" />KittyBot com Spotify</h3>
+    <p class="sub">Com isso, colar um link do Spotify (música, playlist ou álbum) faz a KittyBot achar cada música no YouTube e tocar para a sala toda. As chaves são grátis e ficam só no seu PC.</p>
+    <ol class="steps">
+      <li><b>Chave do YouTube</b> (obrigatória): abra o <a href="#" id="kGoogle">Google Cloud Console</a>, crie um projeto, procure <b>YouTube Data API v3</b> e clique em <b>Ativar</b>. Depois vá em <b>Credenciais → Criar credenciais → Chave de API</b> e copie.</li>
+      <li><b>App do Spotify</b> (para playlists e álbuns): abra o <a href="#" id="kSpotify">Spotify for Developers</a>, clique em <b>Create app</b> (em Redirect URI pode pôr <code class="redir">http://localhost</code>, e marque <b>Web API</b>). Em <b>Settings</b>, copie o <b>Client ID</b> e o <b>Client Secret</b>.</li>
+    </ol>
+    <label>Chave do YouTube <input id="kYt" type="password" placeholder="AIza..." autocomplete="off" /></label>
+    <div class="row">
+      <label>Spotify Client ID <input id="kSpId" autocomplete="off" /></label>
+      <label>Spotify Client Secret <input id="kSpSecret" type="password" autocomplete="off" /></label>
+    </div>
+    <p class="msg" id="kMsg">A cota grátis do YouTube dá umas 100 músicas novas por dia. Músicas repetidas não gastam (a KittyBot lembra).</p>
+    <div class="actions">
+      <button type="button" class="btn" id="kClear" hidden style="margin-right:auto;color:var(--red);background:transparent">Apagar chaves</button>
+      <button class="btn" value="cancel" formnovalidate>Fechar</button>
+      <button type="button" class="btn primary" id="kSave">Testar e salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ponte com o Discord -->
+<dialog id="dcDlg">
+  <form method="dialog">
+    <h3>Ponte com o Discord</h3>
+    <p class="sub" id="dcSummary">Os canais de texto do seu servidor viram os mesmos do Discord. As conversas ficam salvas na nuvem do Discord.</p>
+    <ol class="steps">
+      <li>Abra o <a href="#" id="dcPortal">Discord Developer Portal</a>, clique em <b>New Application</b> e dê um nome (ex.: Lobby).</li>
+      <li>Na aba <b>Bot</b>: <b>Reset Token</b> e copie. Na mesma página, ligue <b>Message Content Intent</b> e salve.</li>
+      <li>Para o botão <b>Entrar com Discord</b>: em <b>OAuth2 → Redirects</b>, adicione <code class="redir">http://localhost:53682/discord</code> <a href="#" id="dcCopyRedir">copiar</a></li>
+      <li>Cole o token e clique em Verificar.</li>
+    </ol>
+    <div class="row"><input id="dcToken" type="password" placeholder="Token do bot" autocomplete="off" /><button type="button" class="btn" id="dcCheck">Verificar</button></div>
+    <div id="dcStep2" hidden>
+      <p class="msg" id="dcBot"></p>
+      <div class="row" style="margin-top:8px"><button type="button" class="btn" id="dcInvite">Convidar o bot para o meu servidor</button><button type="button" class="btn" id="dcRefresh">Atualizar</button></div>
+      <label style="margin-top:12px">Servidor do Discord <select id="dcGuild"></select></label>
+    </div>
+    <p class="msg" id="dcMsg"></p>
+    <div class="actions">
+      <button type="button" class="btn danger" id="dcClear" hidden style="margin-right:auto;color:var(--red);background:transparent">Desligar a ponte</button>
+      <button class="btn" value="cancel" formnovalidate>Fechar</button>
+      <button type="button" class="btn primary" id="dcSave" disabled>Salvar e ligar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="../public/theme.js"></script>
+<script src="../public/ui-dialog.js"></script>
+<script>
+const D0 = window.lobbyDesktop;
+// entrar no proprio servidor: a tela some suave antes de trocar
+const D = D0 ? { ...D0, openHost: async (...a) => { document.body.classList.add("leaving"); await new Promise((r) => setTimeout(r, 180)); return D0.openHost(...a); } } : D0;
+const $ = (s) => document.querySelector(s);
+const UI = window.LobbyUI;
+let state = { host: {}, servers: [], profile: {} };
+const status = {}; // key -> true/false (online)
+
+function toast(text) {
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = text;
+  document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+function setMsg(id, text, err = false) { const m = $(id); m.textContent = text; m.classList.toggle("err", err); }
+const ago = (ts) => {
+  if (!ts) return "";
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return "agora";
+  if (m < 60) return `há ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "ontem" : `há ${d} dias`;
+};
+function inviteText() {
+  const h = state.host;
+  return `Bora no Lobby! 🎮\nNo app Lobby, cole o código: ${h.codigo}\n` + (h.link ? `No navegador: ${h.link}\n` : "") + (h.senha ? `Senha: ${h.senha}` : "");
+}
+
+// ---------- menu "..." ----------
+function openMenu(btn, items) {
+  document.querySelector(".menu")?.remove();
+  const m = document.createElement("div");
+  m.className = "menu";
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.textContent = it.label;
+    if (it.danger) b.className = "danger";
+    b.onclick = () => { m.remove(); it.run(); };
+    m.append(b);
+  }
+  document.body.append(m);
+  const r = btn.getBoundingClientRect();
+  m.style.left = Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8) + "px";
+  m.style.top = Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8) + "px";
+  setTimeout(() => document.addEventListener("pointerdown", function off(e) {
+    if (!m.contains(e.target)) { m.remove(); document.removeEventListener("pointerdown", off); }
+  }), 0);
+}
+
+// ---------- lista de servidores recentes ----------
+const rowsShown = new Set(); // linhas que ja entraram: redesenhar (status chegando) nao anima de novo
+function row({ mine, name, sub, online, i, tag, icon, key }) {
+  const r = document.createElement("div");
+  r.className = "srv" + (mine ? " mine" : "");
+  const k = mine ? "mine" : key;
+  if (!rowsShown.has(k)) { r.classList.add("in"); rowsShown.add(k); }
+  r.style.setProperty("--i", i);
+  const ic = document.createElement("div");
+  ic.className = "ic";
+  ic.textContent = (name || "?").trim()[0]?.toUpperCase() || "?";
+  if (icon) { ic.textContent = ""; ic.style.background = `center / cover url("${icon}")`; }
+  const st = document.createElement("i");
+  st.className = "st" + (online ? " on" : "");
+  st.title = online ? "No ar" : "Desligado";
+  ic.append(st);
+  const info = document.createElement("div");
+  info.className = "info";
+  const b = document.createElement("b");
+  b.textContent = name;
+  if (tag) { const em = document.createElement("em"); em.textContent = tag; b.append(em); }
+  const s = document.createElement("span");
+  s.textContent = sub;
+  if (mine) s.id = "mineSub";
+  info.append(b, s);
+  r.append(ic, info);
+  return r;
+}
+const escapeHtml = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function render() {
+  const h = state.host;
+  const p = state.profile;
+  $("#hello").textContent = p.nome ? `Oi, ${p.nome}!` : "Bem-vindo(a) ao Lobby!";
+  const list = $("#list");
+  list.innerHTML = "";
+  const mineBox = $("#mineBox");
+  mineBox.innerHTML = "";
+
+  // meu servidor (sempre o primeiro: e o mesmo de sempre, so ligar de novo)
+  const mine = row({
+    mine: true, i: 0, name: h.nome || "Meu servidor", online: h.hosting, icon: h.icone,
+    sub: "Seu servidor · " + (h.hosting ? "no ar" : "desligado"),
+  });
+  const go = document.createElement("button");
+  go.className = "btn primary";
+  go.id = "startBtn";
+  go.textContent = h.hosting ? "Entrar" : "Ligar servidor";
+  go.onclick = () => (state.host.hosting ? D.openHost() : startHost(go));
+  const more = document.createElement("button");
+  more.className = "more";
+  more.innerHTML = '<i class="ph-bold ph-dots-three"></i>';
+  more.title = "Mais opções";
+  more.onclick = () => openMenu(more, [
+    { label: "Copiar convite", run: async () => { await D.copy(inviteText()); toast("Convite copiado!"); } },
+    { label: "Copiar código", run: async () => { await D.copy(h.codigo); toast("Código copiado!"); } },
+    { label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(); if (r.ok) toast("Atalho salvo na Área de Trabalho!"); } },
+    ...(h.hosting ? [{ label: "Abrir no navegador", run: () => D.hostBrowser() }] : []),
+    { label: "Editar nome e senha", run: openEdit },
+    ...(h.hosting ? [{ label: "Desligar o servidor", danger: true, run: stopHost }] : []),
+  ]);
+  mine.append(go, more);
+  mineBox.append(mine);
+  // convite a vista: e o que o amigo precisa para entrar
+  if (h.codigo) {
+    const inv = document.createElement("div");
+    inv.className = "invite";
+    const t = document.createElement("div");
+    t.className = "inv-t";
+    const lab = document.createElement("small");
+    lab.textContent = h.hosting ? "Código para os amigos entrarem" : "Código do servidor (ligue para valer)";
+    const code = document.createElement("code");
+    code.textContent = h.codigo;
+    t.append(lab, code);
+    const cp = document.createElement("button");
+    cp.className = "btn";
+    cp.id = "inviteCopy";
+    cp.innerHTML = '<i class="ph-bold ph-copy"></i> Copiar convite';
+    cp.onclick = async () => { await D.copy(inviteText()); toast("Convite copiado! Cole para o seu amigo."); };
+    inv.append(t, cp);
+    mineBox.append(inv);
+  }
+
+  // servidores dos amigos, do mais recente para o mais antigo
+  const friends = [...state.servers].sort((a, b) => (b.usadoEm || 0) - (a.usadoEm || 0));
+  $("#recentTitle").hidden = !friends.length;
+  friends.forEach((s, idx) => {
+    const key = s.codigo || s.url;
+    const on = status[key];
+    const r = row({
+      i: idx, name: s.nome || "Servidor", online: on === true, icon: s.icone, key,
+      sub: on === undefined ? "Verificando…" : on ? "No ar" : "Desligado",
+    });
+    const enter = document.createElement("button");
+    enter.className = "btn" + (on ? " primary" : "");
+    enter.textContent = "Entrar";
+    enter.onclick = async () => {
+      enter.disabled = true;
+      enter.textContent = "Procurando...";
+      setMsg("#listMsg", "");
+      const res = await D.openServer(key);
+      enter.disabled = false;
+      enter.textContent = "Entrar";
+      if (!res.ok) { status[key] = false; setMsg("#listMsg", `${s.nome}: ${res.erro}`, true); render(); }
+    };
+    const more2 = document.createElement("button");
+    more2.className = "more";
+    more2.innerHTML = '<i class="ph-bold ph-dots-three"></i>';
+    more2.onclick = () => openMenu(more2, [
+      ...(s.codigo ? [{ label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(s.codigo); if (r.ok) toast("Atalho salvo na Área de Trabalho!"); } }] : []),
+      ...(s.codigo ? [{ label: "Copiar código", run: async () => { await D.copy(s.codigo); toast("Código copiado!"); } }] : []),
+      { label: "Tirar da lista", danger: true, run: async () => {
+        if (!(await UI.confirm(`Tirar "${s.nome}" da sua lista? Dá para voltar colando o código de novo.`, { ok: "Tirar", danger: true }))) return;
+        await D.removeServer(key);
+        refresh();
+      } },
+    ]);
+    r.append(enter, more2);
+    list.append(r);
+  });
+
+  // ponte com o Discord (linha discreta)
+  const dc = h.discord;
+  $("#dcState").textContent = !dc ? "desligada" : dc.on ? `ligada · ${dc.guildName}` : `configurada · ${dc.guildName || "servidor"}`;
+  $("#dcState").className = dc?.on ? "on" : "";
+}
+
+async function checkStatuses() {
+  for (const s of state.servers) {
+    const key = s.codigo || s.url;
+    D.serverStatus(key).then(async (r) => { status[key] = !!r.online; if (r.online) state = await D.get(); render(); }).catch(() => {});
+  }
+}
+
+async function refresh() {
+  state = await D.get();
+  try { window.LobbyTheme?.apply(state.profile?.tema || {}); } catch {}
+  // a tela inicial fica sempre nas cores originais do Lobby (o tema vale dentro dos servidores)
+  Orb.palette();
+  render();
+  renderKitty();
+}
+
+// ---------- ligar / desligar meu servidor ----------
+let logBox = null;
+D.onLog((m) => {
+  if (!logBox) return;
+  logBox.textContent += m + "\n";
+  logBox.scrollTop = logBox.scrollHeight;
+});
+async function startHost(btn) {
+  btn.disabled = true;
+  btn.textContent = "Ligando…";
+  setMsg("#listMsg", "");
+  if ($("#mineSub")) $("#mineSub").textContent = "Seu servidor · ligando (uns segundos)";
+  const r = await D.startHost();
+  if (!r.ok) { setMsg("#listMsg", "Não deu para ligar: " + r.error, true); btn.disabled = false; btn.textContent = "Ligar"; render(); return; }
+  state.host = r;
+  await D.copy(inviteText());
+  toast(r.link ? "No ar! Convite copiado" : "Ligado só neste PC (sem link da internet agora)");
+  render();
+  setTimeout(() => D.openHost(), 900);
+}
+async function stopHost() {
+  if (!(await UI.confirm("Todo mundo cai da conversa. As conversas ficam salvas para a próxima vez.", { title: "Desligar o servidor?", ok: "Desligar", danger: true }))) return;
+  await D.stopHost();
+  await refresh();
+  toast("Servidor desligado");
+}
+function openEdit() {
+  $("#sName").value = state.host.nome;
+  $("#sPass").value = state.host.senha;
+  $("#editDlg").showModal();
+}
+$("#editDlg").addEventListener("close", async () => {
+  if ($("#editDlg").returnValue !== "ok") return;
+  state.host = await D.saveHost({ nomeDoServidor: $("#sName").value.trim(), senha: $("#sPass").value });
+  render();
+  toast("Salvo!");
+});
+
+// ---------- entrar com codigo ----------
+$("#addBtn").onclick = async () => {
+  const v = $("#addInput").value.trim();
+  if (!v) return setMsg("#aMsg", "Cole o código ou o link primeiro.", true);
+  $("#addBtn").disabled = true;
+  $("#addBtn").textContent = "Procurando…";
+  setMsg("#aMsg", "");
+  const r = await D.addServer(v);
+  $("#addBtn").disabled = false;
+  $("#addBtn").textContent = "Entrar";
+  if (!r.ok) setMsg("#aMsg", r.erro, true);
+};
+$("#addInput").addEventListener("keydown", (e) => e.key === "Enter" && $("#addBtn").click());
+$("#cfgBtn").onclick = () => D.openConfig();
+
+// ---------- menu Configuracoes (rodape): jogos, ponte, KittyBot, pasta ----------
+{
+  const btn = $("#cfgMenuBtn"), pop = $("#cfgPop");
+  const close = () => { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+  btn.onclick = () => {
+    const open = pop.hidden;
+    pop.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (open) pop.querySelector("button")?.focus();
+  };
+  pop.addEventListener("click", (e) => { if (e.target.closest("button")) close(); });
+  document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !e.target.closest(".cfg-wrap")) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { close(); btn.focus(); } });
+}
+
+// ---------- Jogos ("Jogando ...") ----------
+let gm = null;
+function gmRow(icon, title, sub, btnLabel, onClick, danger = false) {
+  const row = document.createElement("div");
+  row.className = "gm-row";
+  const ic = document.createElement("span");
+  ic.className = "gm-ic";
+  if (icon) ic.style.backgroundImage = `url("${icon}")`; else ic.innerHTML = '<i class="ph-fill ph-game-controller"></i>';
+  const tx = document.createElement("span");
+  tx.className = "gm-tx";
+  const b = document.createElement("b"); b.textContent = title;
+  const s = document.createElement("small"); s.textContent = sub;
+  tx.append(b, s);
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn" + (danger ? " gm-del" : "");
+  btn.textContent = btnLabel;
+  btn.onclick = onClick;
+  row.append(ic, tx, btn);
+  return row;
+}
+async function renderGames() {
+  gm = await D.gamesGet();
+  $("#gmOn").checked = gm.on;
+  $("#gmNow").innerHTML = "";
+  $("#gmNow").append(gm.now ? gmRow(gm.now.icon, "Jogando " + gm.now.name, "é isso que seus amigos veem agora", "", null) : Object.assign(document.createElement("span"), { className: "msg", textContent: gm.on ? "Nenhum jogo aberto agora." : "Desligado." }));
+  $("#gmNow").querySelector(".btn")?.remove();
+  const list = $("#gmCustom");
+  list.innerHTML = "";
+  if (!gm.custom.length) list.append(Object.assign(document.createElement("span"), { className: "msg", textContent: "Nenhum. Os jogos mais famosos já são reconhecidos sozinhos." }));
+  for (const c of gm.custom) list.append(gmRow(null, c.name, c.exe + ".exe", "Tirar", async () => { await D.gamesSet({ custom: gm.custom.filter((x) => x.exe !== c.exe) }); renderGames(); }, true));
+}
+async function renderRunning() {
+  const box = $("#gmRunning");
+  box.innerHTML = '<span class="msg">Procurando...</span>';
+  const progs = await D.gamesRunning();
+  box.innerHTML = "";
+  if (!progs.length) box.append(Object.assign(document.createElement("span"), { className: "msg", textContent: "Abra o jogo e clique em Atualizar." }));
+  for (const p of progs) {
+    const added = gm?.custom.some((c) => c.exe === p.exe);
+    box.append(gmRow(p.icon, p.known || p.title, p.known ? "já reconhecido" : p.exe + ".exe", p.known ? "Ok" : added ? "Adicionado" : "É um jogo", async () => {
+      if (p.known || added) return;
+      const name = await UI.prompt("Que nome aparece para os amigos?", p.title.slice(0, 60), { title: "Adicionar jogo", ok: "Adicionar" });
+      if (!name || !name.trim()) return;
+      await D.gamesSet({ custom: [...gm.custom, { exe: p.exe, name: name.trim() }] });
+      await renderGames();
+      renderRunning();
+    }));
+  }
+}
+$("#gamesBtn").onclick = async () => { await renderGames(); $("#gamesDlg").showModal(); renderRunning(); };
+$("#gmOn").onchange = async (e) => { await D.gamesSet({ on: e.target.checked }); setTimeout(renderGames, 800); };
+$("#gmRefresh").onclick = () => { renderGames(); renderRunning(); };
+
+// ---------- KittyBot com Spotify ----------
+async function renderKitty() {
+  const k = await D.kittyGet();
+  $("#kittyState").textContent = k.youtube ? (k.spotify ? "ligado" : "ligado, só músicas soltas") : "desligado";
+  $("#kittyState").className = k.youtube ? "on" : "";
+  $("#kClear").hidden = !k.youtube && !k.spotify;
+  $("#kYt").placeholder = k.youtube ? "Chave salva (cole outra para trocar)" : "AIza...";
+  $("#kSpId").value = k.spotifyId || "";
+  $("#kSpSecret").placeholder = k.spotify ? "Secret salvo (cole outro para trocar)" : "";
+}
+$("#kittyOpen").onclick = async () => { await renderKitty(); setMsg("#kMsg", "A cota grátis do YouTube dá umas 100 músicas novas por dia. Músicas repetidas não gastam (a KittyBot lembra)."); $("#kittyDlg").showModal(); };
+$("#kGoogle").onclick = (e) => { e.preventDefault(); D.openUrl("https://console.cloud.google.com/apis/library/youtube.googleapis.com"); };
+$("#kSpotify").onclick = (e) => { e.preventDefault(); D.openUrl("https://developer.spotify.com/dashboard"); };
+$("#kSave").onclick = async () => {
+  $("#kSave").disabled = true;
+  setMsg("#kMsg", "Testando as chaves...");
+  const r = await D.kittySave({ youtubeKey: $("#kYt").value, spotifyId: $("#kSpId").value, spotifySecret: $("#kSpSecret").value });
+  $("#kSave").disabled = false;
+  if (!r.ok) return setMsg("#kMsg", r.erro, true);
+  $("#kYt").value = ""; $("#kSpSecret").value = "";
+  $("#kittyDlg").close();
+  toast(r.spotify ? "KittyBot pronta: Spotify (músicas, playlists e álbuns)!" : "KittyBot pronta para músicas do Spotify!");
+  renderKitty();
+};
+$("#kClear").onclick = async () => {
+  if (!(await UI.confirm("A KittyBot volta a tocar só YouTube, SoundCloud e .mp3.", { title: "Apagar as chaves?", ok: "Apagar", danger: true }))) return;
+  await D.kittyClear();
+  $("#kittyDlg").close();
+  renderKitty();
+};
+
+// ---------- ponte com o Discord ----------
+let dcCheck = null;
+async function renderDiscord() {
+  const st = await D.discordStatus();
+  const live = st.live;
+  $("#dcSummary").textContent = live?.on
+    ? `Ligada: os canais de texto são os do servidor "${live.guild}" no Discord. Nada de conversa fica no seu PC.`
+    : st.configured ? `Configurada para "${st.guildName || st.guildId}". Liga junto com o seu servidor.`
+    : "Os canais de texto do seu servidor viram os mesmos do Discord. As conversas ficam salvas na nuvem do Discord.";
+  if (live?.erro) setMsg("#dcMsg", live.erro, true);
+  $("#dcClear").hidden = !st.configured;
+  $("#dcToken").placeholder = st.configured ? "Token salvo (cole outro para trocar)" : "Token do bot";
+}
+$("#dcOpen").onclick = async () => { setMsg("#dcMsg", ""); await renderDiscord(); $("#dcDlg").showModal(); };
+$("#dcPortal").onclick = (e) => { e.preventDefault(); D.openUrl("https://discord.com/developers/applications"); };
+$("#dcCopyRedir").onclick = async (e) => { e.preventDefault(); await D.copy("http://localhost:53682/discord"); e.target.textContent = "copiado!"; setTimeout(() => (e.target.textContent = "copiar"), 1500); };
+async function checkDiscord() {
+  setMsg("#dcMsg", "Verificando...");
+  const r = await D.discordCheck($("#dcToken").value);
+  if (!r.ok) { $("#dcStep2").hidden = true; $("#dcSave").disabled = true; return setMsg("#dcMsg", r.erro, true); }
+  dcCheck = r;
+  $("#dcStep2").hidden = false;
+  $("#dcBot").textContent = `Bot: ${r.bot}.` + (r.contentIntent ? "" : " ⚠ Falta ligar o Message Content Intent na aba Bot!");
+  $("#dcBot").classList.toggle("err", !r.contentIntent);
+  const sel = $("#dcGuild");
+  sel.innerHTML = "";
+  for (const g of r.guilds) { const o = document.createElement("option"); o.value = g.id; o.textContent = g.name; sel.append(o); }
+  if (!r.guilds.length) { const o = document.createElement("option"); o.value = ""; o.textContent = "O bot ainda não está em nenhum servidor"; sel.append(o); }
+  $("#dcSave").disabled = !r.guilds.length;
+  setMsg("#dcMsg", r.guilds.length ? "Escolha o servidor e salve." : "Convide o bot e depois clique em Atualizar.");
+}
+$("#dcCheck").onclick = checkDiscord;
+$("#dcRefresh").onclick = checkDiscord;
+$("#dcInvite").onclick = () => dcCheck && D.openUrl(dcCheck.invite);
+$("#dcSave").onclick = async () => {
+  const sel = $("#dcGuild");
+  if (!sel.value) return;
+  $("#dcSave").disabled = true;
+  setMsg("#dcMsg", "Ligando a ponte...");
+  const r = await D.discordSave({ token: $("#dcToken").value, guildId: sel.value, guildName: sel.selectedOptions[0].textContent, bot: dcCheck?.bot, appId: dcCheck?.appId });
+  $("#dcSave").disabled = false;
+  if (!r.ok) return setMsg("#dcMsg", r.erro, true);
+  $("#dcToken").value = "";
+  $("#dcDlg").close();
+  toast(r.ligado ? "Ponte ligada!" : "Salvo! A ponte liga junto com o seu servidor.");
+  refresh();
+};
+$("#dcClear").onclick = async () => {
+  if (!(await UI.confirm("Os canais de texto voltam a ser os do Lobby.", { title: "Desligar a ponte?", ok: "Desligar", danger: true }))) return;
+  await D.discordClear();
+  $("#dcDlg").close();
+  toast("Ponte desligada.");
+  refresh();
+};
+
+// ---------- balao digitando ----------
+const LINES = [
+  ["ana", "bora jogar hoje?"], ["léo", "entra na call aí"], ["bia", "olha esse meme kkkk"],
+  ["davi", "compartilhei a tela, vê"], ["ana", "tô on 🎮"], ["léo", "quem topa um x1?"],
+];
+(async function typeLoop() {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let k = 0;
+  for (;;) {
+    const [who, text] = LINES[k++ % LINES.length];
+    $("#bWho").textContent = who;
+    const t = $("#bText");
+    t.textContent = "";
+    if (reduce) { t.textContent = text; await wait(3000); continue; }
+    for (const ch of text) { t.textContent += ch; await wait(45 + Math.random() * 60); }
+    await wait(2200);
+    while (t.textContent) { t.textContent = t.textContent.slice(0, -1); await wait(18); }
+    await wait(400);
+  }
+})();
+function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+// =====================================================================
+// ORBE ASCII: uma esfera de caracteres que "fala" (ondas na superficie),
+// com um anel de frases de chat orbitando e luz que segue o mouse.
+// =====================================================================
+const Orb = (() => {
+  const cv = $("#orb");
+  const ctx = cv.getContext("2d");
+  const off = document.createElement("canvas");
+  const octx = off.getContext("2d");
+  const RAMP = " .,:;-=+*#%@";
+  const RING = "bora jogar?  ·  tô on  ·  entra na call  ·  olha esse meme  ·  quem topa um x1?  ·  gg  ·  ";
+  const STARS = "·.+✦";
+  let W = 0, H = 0, dpr = 1, fs = 12, cw = 7, cols = 0, rows = 0;
+  let lut = [];
+  const light = { x: -0.45, y: -0.55, tx: -0.45, ty: -0.55 };
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  function palette() {
+    const cs = getComputedStyle(document.documentElement);
+    const v = (n, d) => (cs.getPropertyValue(n).trim() || d);
+    const dim = hex(v("--bg3", "#313244")), acc = hex(v("--accent", "#cba6f7")), hot = hex(v("--text", "#cdd6f4")), cool = hex(v("--discord", "#89b4fa"));
+    lut = [];
+    for (let i = 0; i < 32; i++) {
+      const t = i / 31;
+      // escuro -> azul frio -> destaque -> quase branco
+      const c = t < 0.22 ? mix(dim, cool, t / 0.22) : t < 0.5 ? mix(cool, acc, (t - 0.22) / 0.28) : t < 0.86 ? acc : mix(acc, hot, (t - 0.86) / 0.14);
+      lut.push(`rgb(${c[0]},${c[1]},${c[2]})`);
+    }
+  }
+  function resize() {
+    const r = cv.getBoundingClientRect();
+    dpr = Math.min(2, devicePixelRatio || 1);
+    W = r.width; H = r.height;
+    for (const c of [cv, off]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    fs = Math.max(9, Math.min(14, Math.round(W / 62)));
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    octx.font = `500 ${fs}px "JetBrains Mono", Consolas, monospace`;
+    cw = octx.measureText("M").width;
+    cols = Math.ceil(W / cw);
+    rows = Math.ceil(H / fs);
+  }
+  const hash = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+  function frame(ms) {
+    const t = ms / 1000;
+    light.x += (light.tx - light.x) * 0.06;
+    light.y += (light.ty - light.y) * 0.06;
+    const L = (() => { const l = [light.x, light.y, 0.75]; const n = Math.hypot(...l); return l.map((v) => v / n); })();
+    const buckets = Array.from({ length: lut.length }, () => []);
+    const unit = rows * 0.5;                   // 1.0 = meia altura
+    const cx = cols * 0.5, cy = rows * 0.44;
+    const aspect = cw / fs;
+    // "fala": envelope que sobe e desce como voz
+    const talk = Math.max(0, Math.sin(t * 1.7) * 0.6 + Math.sin(t * 4.3) * 0.25 + Math.sin(t * 0.7 + 1) * 0.3);
+    const R = 0.47;
+    const tilt = -0.32, ca = Math.cos(tilt), sa = Math.sin(tilt);
+    const A = R * 1.55, B = R * 0.36;
+    const spin = t * 0.35;
+
+    // anel de frases: anda pela elipse colocando uma letra por celula (texto legivel)
+    const ring = new Map();
+    {
+      const toCell = (th) => {
+        const xr = A * Math.cos(th), yr = B * Math.sin(th);
+        const x = xr * ca + yr * sa, y = -xr * sa + yr * ca;
+        const dxr = -A * Math.sin(th), dyr = B * Math.cos(th);
+        const di = ((dxr * ca + dyr * sa) * unit) / aspect, dj = (-dxr * sa + dyr * ca) * unit;
+        return { i: Math.round(cx + (x * unit) / aspect), j: Math.round(cy + y * unit), front: yr > 0, steep: Math.abs(dj) > Math.abs(di) * 0.85 };
+      };
+      // uma letra para cada celula nova que o anel atravessa (sem buracos), metade de tras e metade da frente
+      const halves = [[], []];
+      const seen = new Set();
+      for (let th = 0; th < Math.PI * 2; th += 0.002) {
+        const c = toCell(th);
+        const key = c.j * cols + c.i;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        halves[c.front ? 1 : 0].push({ key, front: c.front, i: c.i, steep: c.steep });
+      }
+      // cada metade e lida da esquerda para a direita (senao a frente sai de tras pra frente)
+      for (const h of halves) if (h.length > 1 && h[0].i > h[h.length - 1].i) h.reverse();
+      let n = Math.floor(t * 5);
+      for (const h of halves) for (const c of h) ring.set(c.key, { ch: c.steep ? "·" : RING[n++ % RING.length], front: c.front });
+    }
+
+    for (let j = 0; j < rows; j++) {
+      const y = (j - cy) / unit;
+      for (let i = 0; i < cols; i++) {
+        const x = ((i - cx) * aspect) / unit;
+        const ang = Math.atan2(y, x);
+        const rad = Math.hypot(x, y);
+        const Rr = R + talk * (0.028 * Math.sin(ang * 7 + t * 3.1) + 0.018 * Math.sin(ang * 13 - t * 5.2));
+        const rc = ring.get(j * cols + i);
+        let ch = "", lv = -1;
+
+        if (rc && rc.ch !== " " && (rc.front || rad >= Rr)) {
+          ch = rc.ch;
+          lv = rc.front ? 0.97 : 0.42;
+        } else if (rad < Rr) {
+          const z = Math.sqrt(Rr * Rr - rad * rad);
+          const nx = x / Rr, ny = y / Rr, nz = z / Rr;
+          const diff = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+          // textura girando: faixas que ondulam com a voz
+          const lon = Math.atan2(nx, nz) + spin, lat = Math.asin(Math.max(-1, Math.min(1, ny)));
+          const bands = 0.5 + 0.5 * Math.sin(lat * 9 + Math.sin(lon * 3 + t) * 1.3 + t * 1.4);
+          const rim = Math.pow(1 - nz, 2.6);
+          const rz = 2 * diff * nz - L[2];
+          const spec = Math.pow(Math.max(0, rz), 30);
+          let v = 0.1 + 0.42 * diff + 0.25 * bands * (0.35 + diff) + 0.45 * rim + 0.4 * spec;
+          v = Math.max(0, Math.min(1, v));
+          ch = RAMP[Math.min(RAMP.length - 1, 1 + Math.floor(v * (RAMP.length - 1)))];
+          lv = v;
+        } else {
+          // brilho justo em volta + ondas de som saindo do orbe quando "fala"
+          const d = rad - Rr;
+          const halo = Math.exp(-d * 15) * 0.42;
+          const wave = Math.pow(Math.max(0, Math.sin(d * 16 - t * 4)), 3) * Math.exp(-d * 3.2) * 0.42 * (0.25 + talk);
+          const v = halo + wave;
+          if (v > 0.09) { ch = RAMP[Math.min(4, 1 + Math.floor(v * 6))]; lv = 0.15 + v * 0.8; }
+          else {
+            const h = hash(i, j);
+            if (h > 0.997) {
+              const tw = 0.5 + 0.5 * Math.sin(t * 2 + h * 60);
+              if (tw > 0.3) { ch = STARS[Math.floor(h * 1000) % STARS.length]; lv = 0.2 + tw * 0.35; }
+            }
+          }
+        }
+        if (ch && ch !== " ") buckets[Math.min(lut.length - 1, Math.floor(lv * (lut.length - 1)))].push(ch, i * cw, j * fs + fs * 0.8);
+      }
+    }
+
+    octx.clearRect(0, 0, W, H);
+    for (let b = 0; b < buckets.length; b++) {
+      const arr = buckets[b];
+      if (!arr.length) continue;
+      octx.fillStyle = lut[b];
+      for (let k = 0; k < arr.length; k += 3) octx.fillText(arr[k], arr[k + 1], arr[k + 2]);
+    }
+    // brilho: copia borrada por cima
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.filter = "none";
+    ctx.globalAlpha = 1;
+    ctx.drawImage(off, 0, 0);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.filter = `blur(${Math.round(8 * dpr)}px)`;
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(off, 0, 0);
+    ctx.filter = "none";
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  let raf = 0;
+  function loop(ms) { frame(ms); raf = requestAnimationFrame(loop); }
+  function start() {
+    palette();
+    resize();
+    if (reduce) frame(4000);
+    else raf = requestAnimationFrame(loop);
+  }
+  addEventListener("resize", () => { resize(); if (reduce) frame(4000); });
+  $("#art").addEventListener("pointermove", (e) => {
+    const r = cv.getBoundingClientRect();
+    light.tx = ((e.clientX - r.left) / r.width - 0.5) * 2.2;
+    light.ty = ((e.clientY - r.top) / r.height - 0.5) * 2.2;
+  });
+  $("#art").addEventListener("pointerleave", () => { light.tx = -0.45; light.ty = -0.55; });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) cancelAnimationFrame(raf);
+    else if (!reduce) raf = requestAnimationFrame(loop);
+  });
+  return { start, palette, frame };
+})();
+
+document.fonts.ready.then(() => Orb.start());
+refresh().then(checkStatuses);
+setInterval(() => { if (!document.hidden) checkStatuses(); }, 30000);
+</script>
+</body>
+</html>

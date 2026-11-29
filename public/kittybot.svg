@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f5c2e7"/>
+      <stop offset="1" stop-color="#cba6f7"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffafc"/>
+      <stop offset="1" stop-color="#f6e6ee"/>
+    </linearGradient>
+  </defs>
+  <!-- fundo -->
+  <circle cx="64" cy="64" r="64" fill="url(#bg)"/>
+  <!-- notinhas musicais -->
+  <g fill="#ffffff" opacity=".85">
+    <path d="M98 22v15.5a5 5 0 1 1-2.6-4.4V24.6l9.6-2.4v4.2z"/>
+    <path d="M20 30v10a3.6 3.6 0 1 1-2-3.2V30.8l6-1.4v2.8z" opacity=".8"/>
+  </g>
+  <!-- orelhas -->
+  <path d="M30 58 L34 24 Q36 18 42 22 L58 40 Z" fill="url(#fur)"/>
+  <path d="M98 58 L94 24 Q92 18 86 22 L70 40 Z" fill="url(#fur)"/>
+  <path d="M37 48 L39 30 L51 41 Z" fill="#f5a6c8"/>
+  <path d="M91 48 L89 30 L77 41 Z" fill="#f5a6c8"/>
+  <!-- cabeca -->
+  <ellipse cx="64" cy="72" rx="38" ry="33" fill="url(#fur)"/>
+  <!-- fone: arco por cima e conchas dos lados -->
+  <path d="M22 72 C22 34 106 34 106 72" fill="none" stroke="#313244" stroke-width="7" stroke-linecap="round"/>
+  <rect x="14" y="62" width="16" height="26" rx="8" fill="#8b5cf6"/>
+  <rect x="98" y="62" width="16" height="26" rx="8" fill="#8b5cf6"/>
+  <rect x="18" y="66" width="8" height="18" rx="4" fill="#b4befe"/>
+  <rect x="102" y="66" width="8" height="18" rx="4" fill="#b4befe"/>
+  <!-- olhos grandes com brilho -->
+  <ellipse cx="50" cy="72" rx="6.5" ry="8" fill="#1e1e2e"/>
+  <ellipse cx="78" cy="72" rx="6.5" ry="8" fill="#1e1e2e"/>
+  <circle cx="52.5" cy="69" r="2.6" fill="#fff"/>
+  <circle cx="80.5" cy="69" r="2.6" fill="#fff"/>
+  <circle cx="48" cy="75" r="1.2" fill="#fff" opacity=".8"/>
+  <circle cx="76" cy="75" r="1.2" fill="#fff" opacity=".8"/>
+  <!-- bochechas -->
+  <ellipse cx="40" cy="84" rx="6" ry="3.6" fill="#f5a6c8" opacity=".75"/>
+  <ellipse cx="88" cy="84" rx="6" ry="3.6" fill="#f5a6c8" opacity=".75"/>
+  <!-- focinho e boquinha "w" -->
+  <path d="M61 81 h6 l-3 3.4 z" fill="#f38ba8"/>
+  <path d="M64 84.4 q-2.6 4.2 -6 1.6 M64 84.4 q2.6 4.2 6 1.6" fill="none" stroke="#1e1e2e" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- bigodinhos -->
+  <g stroke="#cdb6c6" stroke-width="1.4" stroke-linecap="round">
+    <path d="M36 78 l-9 -2 M36 82 l-9 1"/>
+    <path d="M92 78 l9 -2 M92 82 l9 1"/>
+  </g>
+</svg>

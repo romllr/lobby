@@ -1,0 +1,131 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+const isLocal = location.protocol === "file:";
+
+// Paginas do chat (inclusive de servidores de amigos): voltar, perfil e senha salva DESTE servidor.
+const api = {
+  voltar: () => ipcRenderer.send("voltar"),
+  getProfile: () => ipcRenderer.invoke("profile:get"),
+  setProfile: (patch) => ipcRenderer.invoke("profile:set", patch),
+  idleSeconds: () => ipcRenderer.invoke("idle:seconds"),
+  getLogin: () => ipcRenderer.invoke("login:get"),
+  saveLogin: (data) => ipcRenderer.invoke("login:save", data),
+  discordLogin: (appId) => ipcRenderer.invoke("discord:login", appId),
+  discordLogout: (appId) => ipcRenderer.invoke("discord:logout", appId),
+  // confirmacao de fechar o app (mostrada pela propria pagina, no estilo do Lobby)
+  closeShown: () => ipcRenderer.send("ui:close-shown"),
+  answerClose: (yes) => ipcRenderer.send("ui:close-answer", !!yes),
+  onActivity: (fn) => { ipcRenderer.on("activity", (_e, a) => fn(a)); ipcRenderer.send("activity:ready"); },
+  // atalhos que funcionam com o app minimizado (microfone/som)
+  setGlobalKeys: (list) => ipcRenderer.send("keys:global", list),
+  updateNow: () => ipcRenderer.invoke("update:now"),
+  getBuild: () => ipcRenderer.invoke("app:build"),
+  // servidor sem dono: minha posicao na fila, copia de seguranca e aviso de que o servidor caiu
+  hostRank: (rank) => ipcRenderer.send("host:rank", rank),
+  hostBackup: (token) => ipcRenderer.invoke("host:backup", token),
+  hostLost: () => ipcRenderer.send("host:lost"),
+  onGlobalKey: (fn) => ipcRenderer.on("keys:fire", (_e, id) => fn(id)),
+  // desenhos por cima da tela de quem transmite (camada transparente que nao entra na captura)
+  overlayStart: () => ipcRenderer.send("overlay:start"),
+  overlayStop: () => ipcRenderer.send("overlay:stop"),
+  overlayStrokes: (data) => ipcRenderer.send("overlay:strokes", data),
+  onOverlay: (fn) => ipcRenderer.on("overlay:event", (_e, type, data) => fn(type, data)),
+  // usado pela propria camada
+  onOverlayStrokes: (fn) => ipcRenderer.on("overlay:strokes", (_e, d) => fn(d)),
+  overlayMouse: (capture) => ipcRenderer.send("overlay:mouse", !!capture),
+  overlayFocus: (on) => ipcRenderer.send("overlay:focus", !!on),
+  overlaySend: (type, data) => ipcRenderer.send("overlay:send", type, data),
+  // teste de voz: salva o .wav na Area de Trabalho
+  saveWav: (name, data) => ipcRenderer.invoke("file:save-wav", { name, data }),
+  // som do computador sem o som do Lobby (transmissao de tela)
+  sysAudioStart: () => ipcRenderer.invoke("sysaudio:start"),
+  sysAudioStop: () => ipcRenderer.send("sysaudio:stop"),
+  sysAudioMode: () => ipcRenderer.invoke("sysaudio:mode"),
+  onSysAudio: (fn) => ipcRenderer.on("sysaudio:pcm", (_e, d) => fn(d)),
+  // notificacoes no canto da tela
+  notify: (n) => ipcRenderer.send("notify:show", n),
+  onNotifyOpen: (fn) => ipcRenderer.on("notify:open", (_e, d) => fn(d)),
+  // usado pela propria janelinha de notificacoes
+  onToast: (fn) => ipcRenderer.on("toast:add", (_e, n) => fn(n)),
+  toastMouse: (capture) => ipcRenderer.send("toast:mouse", !!capture),
+  toastClick: (data) => ipcRenderer.send("toast:click", data),
+  toastEmpty: () => ipcRenderer.send("toast:empty"),
+};
+
+ipcRenderer.on("ui:confirm-close", () => window.dispatchEvent(new Event("lobby:confirm-close")));
+
+// ---------- barra de titulo propria (a janela nao tem a moldura do Windows) ----------
+const TB = 34;
+function syncTitlebarColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const bg = cs.getPropertyValue("--bg0").trim() || "#11111b";
+  const fg = cs.getPropertyValue("--muted").trim() || cs.getPropertyValue("--text").trim() || "#cdd6f4";
+  ipcRenderer.send("ui:titlebar", { color: bg, symbolColor: fg });
+}
+window.addEventListener("DOMContentLoaded", () => {
+  syncTitlebarColors();
+  // tema trocado = estilo do <html> muda: repinta os botoes da janela
+  new MutationObserver(syncTitlebarColors).observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
+
+  // paginas do chat (de qualquer servidor) ganham a barra; a tela inicial desenha a dela
+  if (location.protocol !== "http:" && location.protocol !== "https:") return;
+  const style = document.createElement("style");
+  style.textContent = `
+    #lobby-tb { position: fixed; top: 0; left: 0; right: 0; height: ${TB}px; z-index: 900; display: flex; align-items: center; gap: 8px;
+      padding: 0 150px 0 12px; background: var(--bg0, #11111b); color: var(--muted, #a6adc8); -webkit-app-region: drag; user-select: none;
+      font: 600 12.5px "Inter", system-ui, sans-serif; border-bottom: 1px solid color-mix(in srgb, var(--line, #313244) 60%, transparent); }
+    #lobby-tb > i { width: 18px; height: 18px; border-radius: 5px; background: #cba6f7; display: grid; place-items: center; flex: none; }
+    #lobby-tb > i svg { width: 12px; height: 12px; display: block; }
+    #lobby-tb > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    body { padding-top: ${TB}px !important; box-sizing: border-box; }
+    #app, .app { height: calc(100dvh - ${TB}px) !important; }
+    .login { min-height: calc(100dvh - ${TB}px) !important; }
+    @media (max-width: 860px) { .sidebar, .members { top: ${TB}px !important; } }`;
+  document.head.append(style);
+  const bar = document.createElement("div");
+  bar.id = "lobby-tb";
+  // a logo do Lobby (lilas com o balao escuro), igual ao icone do app; nao muda com o tema
+  const dot = document.createElement("i");
+  dot.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="#11111b"/></svg>';
+  const title = document.createElement("span");
+  const setTitle = () => (title.textContent = document.title && document.title !== "Lobby" ? `Lobby · ${document.title}` : "Lobby");
+  setTitle();
+  new MutationObserver(setTitle).observe(document.querySelector("title") || document.head, { childList: true, subtree: true, characterData: true });
+  bar.append(dot, title);
+  document.body.prepend(bar);
+});
+
+// A tela inicial e o seletor de tela (arquivos do proprio app) ganham o resto.
+if (isLocal) {
+  Object.assign(api, {
+    get: () => ipcRenderer.invoke("app:get"),
+    saveHost: (opts) => ipcRenderer.invoke("host:save", opts),
+    startHost: () => ipcRenderer.invoke("host:start"),
+    openHost: () => ipcRenderer.invoke("host:open"),
+    stopHost: () => ipcRenderer.invoke("host:stop"),
+    hostBrowser: () => ipcRenderer.invoke("host:browser"),
+    shortcut: (codigo) => ipcRenderer.invoke("host:shortcut", codigo),
+    addServer: (input) => ipcRenderer.invoke("servers:add", input),
+    openServer: (key) => ipcRenderer.invoke("servers:open", key),
+    removeServer: (key) => ipcRenderer.invoke("servers:remove", key),
+    serverStatus: (key) => ipcRenderer.invoke("servers:status", key),
+    openConfig: () => ipcRenderer.invoke("open-config"),
+    discordCheck: (token) => ipcRenderer.invoke("discord:check", token),
+    discordSave: (data) => ipcRenderer.invoke("discord:save", data),
+    discordClear: () => ipcRenderer.invoke("discord:clear"),
+    discordStatus: () => ipcRenderer.invoke("discord:status"),
+    kittyGet: () => ipcRenderer.invoke("kitty:get"),
+    gamesGet: () => ipcRenderer.invoke("games:get"),
+    gamesSet: (patch) => ipcRenderer.invoke("games:set", patch),
+    gamesRunning: () => ipcRenderer.invoke("games:running"),
+    kittySave: (data) => ipcRenderer.invoke("kitty:save", data),
+    kittyClear: () => ipcRenderer.invoke("kitty:clear"),
+    openUrl: (url) => ipcRenderer.invoke("open-url", url),
+    copy: (text) => ipcRenderer.invoke("copy", text),
+    onLog: (fn) => ipcRenderer.on("host:log", (_e, m) => fn(m)),
+    onSources: (fn) => ipcRenderer.on("picker:sources", (_e, s) => fn(s)),
+    choose: (id) => ipcRenderer.send("picker:choose", id),
+  });
+}
+
+contextBridge.exposeInMainWorld("lobbyDesktop", api);

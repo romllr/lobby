@@ -1,0 +1,176 @@
+/* Tema "Anos 2000": janelas com barra de titulo brilhante, botoes de gel,
+   paineis claros e ceu no fundo. Medidas e fontes sao as do Mocha (tema padrao):
+   aqui so muda cor, fundo, brilho, moldura e canto, nunca tamanho, espaco ou fonte.
+   Vale quando o html tem data-skin="y2k" (sabor "Anos 2000" em Aparencia).
+   Tudo sai das variaveis do tema, entao "Personalizar cores" muda este visual tambem:
+   --bg0 = ceu do fundo, --bg1 = laterais, --bg2 = chat, --accent = barras de titulo e botoes. */
+html[data-skin="y2k"] {
+  --radius: 4px;
+  --y-tb: var(--y-title-c, var(--accent));
+  --y-tink: var(--y-title-ink, var(--accent-ink));
+  --y-hi: color-mix(in srgb, var(--y-tb) 55%, #fff);
+  --y-lo: color-mix(in srgb, var(--y-tb) 78%, #000);
+  --y-edge: color-mix(in srgb, var(--y-tb) 70%, #000);
+  --y-title: linear-gradient(180deg, var(--y-hi) 0%, var(--y-tb) 45%, var(--y-lo) 55%, color-mix(in srgb, var(--y-tb) 88%, #fff) 100%);
+  --y-gloss: linear-gradient(180deg, rgba(255,255,255,.75) 0%, rgba(255,255,255,.25) 48%, rgba(255,255,255,0) 52%, rgba(255,255,255,.18) 100%);
+  --y-light: #fff;
+  --y-silver: linear-gradient(180deg, var(--y-light) 0%, color-mix(in srgb, var(--bg3) 40%, var(--y-light)) 50%, var(--bg3) 51%, color-mix(in srgb, var(--bg3) 60%, var(--y-light)) 100%);
+  --y-bevel: var(--line2);
+  --y-win: var(--y-win-c, color-mix(in srgb, var(--bg1) 85%, var(--y-cream, #e8e2c8)));
+}
+html[data-skin="y2k"] body {
+  background:
+    radial-gradient(160px 60px at 12% 18%, rgba(255,255,255,.9), transparent 70%),
+    radial-gradient(220px 70px at 78% 10%, rgba(255,255,255,.8), transparent 70%),
+    radial-gradient(260px 80px at 55% 92%, rgba(255,255,255,.6), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg0) 85%, #000) 0%, var(--bg0) 50%, color-mix(in srgb, var(--bg0) 40%, #fff) 100%);
+  background-attachment: fixed;
+}
+
+/* ---- janelas ---- */
+html[data-skin="y2k"] .app { background: transparent; }
+html[data-skin="y2k"] .sidebar,
+html[data-skin="y2k"] .main,
+html[data-skin="y2k"] .members {
+  border-color: var(--y-edge); border-radius: 8px 8px 4px 4px; overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.55) inset, 2px 3px 8px rgba(10,40,100,.35);
+}
+html[data-skin="y2k"] .sidebar { background: linear-gradient(90deg, var(--bg1), color-mix(in srgb, var(--bg1) 88%, var(--accent))); }
+html[data-skin="y2k"] .main { background: var(--bg2); }
+html[data-skin="y2k"] .members { background: linear-gradient(90deg, color-mix(in srgb, var(--bg1) 88%, var(--accent)), var(--bg1)); }
+
+/* barras de titulo */
+html[data-skin="y2k"] .server-head,
+html[data-skin="y2k"] .topbar,
+html[data-skin="y2k"] .mgroup {
+  background: var(--y-title); color: var(--y-tink); border-bottom-color: var(--y-edge);
+  text-shadow: 0 1px 0 rgba(0,0,0,.25);
+}
+html[data-skin="y2k"] .server-head h2 { color: var(--y-tink); }
+html[data-skin="y2k"] .topbar h3 { color: var(--y-tink); }
+html[data-skin="y2k"] .server-head .icon-btn,
+html[data-skin="y2k"] .topbar .icon-btn,
+html[data-skin="y2k"] .topbar .chan-icon { color: var(--y-tink); }
+html[data-skin="y2k"] .topbar .icon-btn:hover,
+html[data-skin="y2k"] .server-head .icon-btn:hover { background: rgba(255,255,255,.22); color: var(--y-tink); }
+html[data-skin="y2k"] .mgroup:not(:first-child) { border-top-color: var(--y-edge); }
+
+/* ---- canais ---- */
+html[data-skin="y2k"] .cat button { color: var(--y-lo); }
+html[data-skin="y2k"] .chan { border-radius: 3px; color: var(--text); border-color: transparent; }
+html[data-skin="y2k"] .chan:hover { background: color-mix(in srgb, var(--accent) 12%, var(--bg2)); border-color: color-mix(in srgb, var(--accent) 30%, var(--bg2)); }
+html[data-skin="y2k"] .chan.active {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 15%, var(--bg2)) 0%, color-mix(in srgb, var(--accent) 32%, var(--bg2)) 100%);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--bg2)); color: var(--text);
+}
+
+/* ---- avatares: "foto de contato" com moldura ---- */
+html[data-skin="y2k"] .avatar { border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--y-light), 0 0 0 3px var(--line2), 1px 2px 4px rgba(0,30,90,.3); }
+html[data-skin="y2k"] .speaking .avatar, html[data-skin="y2k"] .avatar.speaking { box-shadow: 0 0 0 2px var(--green), 0 0 6px var(--green); }
+
+/* ---- mensagens ---- */
+html[data-skin="y2k"] .msg:hover { background: color-mix(in srgb, var(--accent) 7%, var(--bg2)); }
+html[data-skin="y2k"] .msg .meta time { color: var(--muted); }
+html[data-skin="y2k"] .msg .body a { color: var(--link); }
+
+/* campo de digitar: caixa afundada classica */
+html[data-skin="y2k"] .composer {
+  background: var(--bg2); border-color: var(--y-bevel); border-radius: 3px;
+  box-shadow: inset 1px 1px 2px rgba(0,0,0,.18);
+}
+html[data-skin="y2k"] input:not([type]), html[data-skin="y2k"] input[type="text"], html[data-skin="y2k"] input[type="password"],
+html[data-skin="y2k"] .dialog input[type="text"], html[data-skin="y2k"] .text-in, html[data-skin="y2k"] select,
+html[data-skin="y2k"] .login-card input, html[data-skin="y2k"] .settings select {
+  background: var(--bg2) !important; border-color: var(--y-bevel) !important; border-radius: 2px !important;
+  box-shadow: inset 1px 1px 2px rgba(0,0,0,.15); color: var(--text);
+}
+
+/* ---- botoes de gel ---- */
+html[data-skin="y2k"] .btn {
+  border-radius: 12px; border-color: rgba(0,0,0,.35);
+  box-shadow: 0 1px 2px rgba(0,30,90,.35);
+}
+html[data-skin="y2k"] .btn.primary, html[data-skin="y2k"] .btn.discord { background: var(--y-gloss), var(--accent); color: var(--accent-ink); }
+html[data-skin="y2k"] .btn.ghost { background: var(--y-silver); color: var(--text); border-color: var(--line2); }
+html[data-skin="y2k"] .btn:hover { filter: brightness(1.07) saturate(1.1); }
+
+/* controles da chamada: bolhas brilhantes */
+html[data-skin="y2k"] .ctl {
+  background: var(--y-gloss), linear-gradient(180deg, var(--bg2), var(--bg3)); color: var(--text);
+  border-color: var(--line2); box-shadow: 0 2px 4px rgba(0,30,90,.3);
+}
+html[data-skin="y2k"] .ctl.on { background: var(--y-gloss), var(--green); color: var(--on-green); border-color: rgba(0,0,0,.35); }
+html[data-skin="y2k"] .ctl.off, html[data-skin="y2k"] .ctl.danger { background: var(--y-gloss), var(--red); color: #fff; border-color: rgba(0,0,0,.35); }
+html[data-skin="y2k"] .stage, html[data-skin="y2k"] .voice-view { background: linear-gradient(180deg, var(--bg2), color-mix(in srgb, var(--accent) 10%, var(--bg2))); }
+html[data-skin="y2k"] .tile { box-shadow: inset 0 0 0 2px var(--y-light), 0 0 0 1px var(--line2), 2px 3px 6px rgba(0,30,90,.25); border-radius: 6px; }
+
+/* barras de baixo da lateral */
+html[data-skin="y2k"] .voice-bar { background: linear-gradient(180deg, color-mix(in srgb, var(--green) 10%, var(--bg1)), color-mix(in srgb, var(--green) 25%, var(--bg1))); border-top-color: color-mix(in srgb, var(--green) 50%, var(--bg1)); }
+html[data-skin="y2k"] .me-panel { background: var(--y-silver); border-top-color: var(--line2); }
+
+/* ---- janelinhas (dialogos) ---- */
+html[data-skin="y2k"] .dialog {
+  background: var(--y-win); color: var(--text); border-color: var(--y-lo); border-radius: 8px 8px 3px 3px;
+  box-shadow: inset 0 0 0 2px var(--y-lo), 3px 4px 12px rgba(0,20,70,.45);
+}
+/* barra de titulo da janelinha: desenhada atras do titulo (mesmo tamanho e posicao de layout do Mocha) */
+html[data-skin="y2k"] :is(.dialog > h3:first-child, .dialog form > h3:first-child) { position: relative; top: -12px; z-index: 0; color: var(--y-tink); text-shadow: 0 1px 0 rgba(0,0,0,.25); }
+html[data-skin="y2k"] :is(.dialog > h3:first-child, .dialog form > h3:first-child)::before { content: ""; position: absolute; z-index: -1; inset: -10px -21px -11px; background: var(--y-title); border-radius: 6px 6px 0 0; }
+html[data-skin="y2k"] .settings header { background: var(--y-title); color: var(--y-tink); text-shadow: 0 1px 0 rgba(0,0,0,.25); }
+
+/* ---- login ---- */
+html[data-skin="y2k"] .login { background: transparent; }
+html[data-skin="y2k"] .login-card {
+  background: var(--y-win); border-color: var(--y-lo); border-radius: 8px 8px 3px 3px; box-shadow: inset 0 0 0 2px var(--y-lo), 3px 4px 14px rgba(0,20,70,.45);
+}
+html[data-skin="y2k"] .login-card h1 { color: var(--y-lo); }
+html[data-skin="y2k"] .brand-mark { background: var(--y-gloss), var(--logo-bg); color: var(--logo-ink); border-color: rgba(0,0,0,.3); }
+
+/* ---- barras de rolagem: largura do Mocha, cor de gel ---- */
+html[data-skin="y2k"] ::-webkit-scrollbar-track { background: var(--bg1); border-left-color: var(--bg3); }
+html[data-skin="y2k"] ::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 25%, var(--y-light)), color-mix(in srgb, var(--accent) 40%, var(--y-light)));
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--y-light)); border-radius: 3px;
+}
+
+/* janelinha de Aparencia e barra de salvar */
+html[data-skin="y2k"] .settings.full.popup .set-title { background: var(--y-win); }
+html[data-skin="y2k"] .settings footer.set-save { background: var(--bg1); border-color: var(--line2); color: var(--text); }
+html[data-skin="y2k"] .settings footer.set-save span { color: var(--muted); }
+
+/* janelinhas com cor escolhida: o texto acompanha */
+html[data-skin="y2k"] .dialog, html[data-skin="y2k"] .login-card { color: var(--y-win-ink, var(--text)); }
+/* paineis por dentro das janelas tambem seguem as cores escolhidas */
+html[data-skin="y2k"] .messages, html[data-skin="y2k"] .text-view { background: var(--bg2); }
+html[data-skin="y2k"] .channels { background: transparent; }
+
+/* ================= Anos 2000 · Noite ================= */
+/* mesmo visual retro, mas de madrugada: ceu estrelado, brilho mais contido, molduras escuras */
+html[data-skin="y2k"][data-tone="night"] {
+  --y-light: color-mix(in srgb, var(--bg3) 70%, #fff);
+  --y-cream: var(--bg2);
+  --y-gloss: linear-gradient(180deg, rgba(255,255,255,.42) 0%, rgba(255,255,255,.12) 48%, rgba(255,255,255,0) 52%, rgba(255,255,255,.08) 100%);
+  --y-hi: color-mix(in srgb, var(--y-tb) 70%, #fff);
+}
+html[data-skin="y2k"][data-tone="night"] body {
+  background:
+    radial-gradient(1.5px 1.5px at 8% 14%, rgba(255,255,255,.9), transparent 60%),
+    radial-gradient(1px 1px at 22% 62%, rgba(255,255,255,.7), transparent 60%),
+    radial-gradient(1.5px 1.5px at 37% 28%, rgba(255,255,255,.8), transparent 60%),
+    radial-gradient(1px 1px at 51% 81%, rgba(255,255,255,.6), transparent 60%),
+    radial-gradient(2px 2px at 64% 12%, rgba(255,255,255,.9), transparent 60%),
+    radial-gradient(1px 1px at 76% 47%, rgba(255,255,255,.7), transparent 60%),
+    radial-gradient(1.5px 1.5px at 89% 73%, rgba(255,255,255,.8), transparent 60%),
+    radial-gradient(1px 1px at 95% 22%, rgba(255,255,255,.6), transparent 60%),
+    radial-gradient(240px 120px at 85% 8%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--bg0) 0%, color-mix(in srgb, var(--bg0) 70%, var(--accent)) 100%);
+  background-attachment: fixed;
+}
+html[data-skin="y2k"][data-tone="night"] .sidebar,
+html[data-skin="y2k"][data-tone="night"] .main,
+html[data-skin="y2k"][data-tone="night"] .members { box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 2px 3px 10px rgba(0,0,0,.55); }
+html[data-skin="y2k"][data-tone="night"] .cat button { color: color-mix(in srgb, var(--y-tb) 55%, var(--text)); }
+html[data-skin="y2k"][data-tone="night"] .login-card h1 { color: var(--y-hi); }
+html[data-skin="y2k"][data-tone="night"] .composer,
+html[data-skin="y2k"][data-tone="night"] input:not([type]), html[data-skin="y2k"][data-tone="night"] .text-in { box-shadow: inset 1px 1px 3px rgba(0,0,0,.5); }

@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Lobby</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%23cba6f7'/><path d='M8 10h16v9H15l-5 4v-4H8z' fill='%2311111b'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Tiny5&family=DotGothic16&family=Bricolage+Grotesque:wght@700;800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Pixelify+Sans:wght@400;500;700&family=Lora:wght@500;600&family=Caveat:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/vendor/phosphor/regular/style.css" />
+  <link rel="stylesheet" href="/vendor/phosphor/fill/style.css" />
+  <link rel="stylesheet" href="/vendor/phosphor/bold/style.css" />
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/skin-y2k.css" />
+  <link rel="stylesheet" href="/skin-w98.css" />
+  <link rel="stylesheet" href="/skin-heart.css" />
+  <link rel="stylesheet" href="/skin-duo.css" />
+</head>
+<body>
+  <div id="boot" class="boot" aria-hidden="true"><div class="boot-in">
+    <div class="boot-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></div>
+    <div class="boot-name">Lobby</div>
+    <div class="boot-bar"><i></i></div>
+    <div class="boot-sub">carregando</div>
+  </div></div>
+  <!-- LOGIN -->
+  <section id="login" class="login" hidden>
+    <form id="loginForm" class="login-card" autocomplete="on">
+      <div class="brand-mark logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></div>
+      <h1 id="loginTitle">Lobby</h1>
+      <p class="muted">Entre para conversar com a galera.</p>
+
+      <a id="discordBtn" class="btn discord" href="/auth/discord" hidden>
+          <i class="ph-fill ph-discord-logo"></i>
+        Entrar com Discord
+      </a>
+      <div id="discordInfo" class="discord-info" hidden></div>
+      <div id="orLine" class="or" hidden><span>ou</span></div>
+
+      <div id="guestFields">
+        <label>Seu apelido
+          <input id="nameInput" maxlength="32" placeholder="Como a galera te chama" />
+        </label>
+        <label>Sua cor
+          <div id="colorPicker" class="colors"></div>
+        </label>
+      </div>
+      <label id="passLabel">Senha do servidor
+        <input id="passInput" type="password" placeholder="Pede pra quem te mandou o link" autocomplete="current-password" />
+      </label>
+      <p id="loginError" class="error" role="alert"></p>
+      <button class="btn primary" type="submit">Entrar</button>
+      <button id="logoutDiscord" class="link" type="button" hidden>Usar outra conta</button>
+    </form>
+  </section>
+
+  <!-- APP -->
+  <div id="app" class="app" hidden>
+    <aside id="sidebar" class="sidebar">
+      <header class="server-head" id="serverHead">
+        <button class="server-name-btn" id="serverMenuBtn" type="button" title="Opções do servidor">
+          <div class="brand-mark sm" id="serverIcon">L</div>
+          <h2 id="serverName">Lobby</h2>
+          <i class="ph-bold ph-caret-down chev"></i>
+        </button>
+        <span class="spacer"></span>
+        <button id="serverSettingsBtn" class="icon-btn" title="Configurações do servidor (cargos)" hidden>
+          <i class="ph-fill ph-shield-check"></i>
+        </button>
+        <button id="inviteBtn" class="icon-btn" title="Copiar link de convite" hidden>
+          <i class="ph-fill ph-user-plus"></i>
+        </button>
+        <button id="exitBtn" class="icon-btn danger" title="Sair do servidor" hidden>
+          <i class="ph-bold ph-sign-out"></i>
+        </button>
+      </header>
+      <nav class="channels" id="channels"></nav>
+
+      <div id="kittyPanel" class="kitty-panel" hidden>
+        <div class="kitty-head">
+          <img src="/kittybot.svg" alt="" class="kitty-av" />
+          <div class="kitty-info"><b>KittyBot</b><span>tocando agora</span></div>
+          <span id="kittyQueue" class="kitty-queue"></span>
+        </div>
+        <div id="kittyVideo" class="kitty-video"></div>
+        <div class="kitty-title" id="kittyTitle"></div>
+        <div class="kitty-by" id="kittyBy"></div>
+        <div class="kitty-progress"><div id="kittyBar"></div></div>
+        <div class="kitty-ctrls">
+          <span id="kittyTime" class="kitty-time">0:00</span>
+          <button id="kittyPlay" class="icon-btn" title="Pausar"></button>
+          <button id="kittySkip" class="icon-btn" title="Pular"><i class="ph-fill ph-skip-forward"></i></button>
+          <button id="kittyStop" class="icon-btn" title="Parar"><i class="ph-fill ph-stop"></i></button>
+          <button id="kittyAdd" class="icon-btn" title="Pedir outra música"><i class="ph-bold ph-plus"></i></button>
+          <input type="range" id="kittyVol" min="0" max="100" title="Volume da música (só para você)" />
+        </div>
+      </div>
+      <div id="voiceBar" class="voice-bar" hidden>
+        <div class="vb-info">
+          <span class="vb-status">Voz conectada</span>
+          <span id="vbChannel" class="vb-channel"></span>
+        </div>
+        <button id="vbSb" class="icon-btn" title="Soundboard"><i class="ph-fill ph-waveform"></i></button>
+        <button id="vbLeave" class="icon-btn danger" title="Sair da voz">
+          <i class="ph-fill ph-phone-disconnect"></i>
+        </button>
+      </div>
+
+      <footer class="me-panel">
+        <div class="me-id" title="Ver meu perfil">
+          <div id="meAvatar" class="avatar"></div>
+          <div class="me-name"><strong id="meName"></strong><span id="meSub" class="muted">online</span></div>
+        </div>
+        <button id="micBtn" class="icon-btn" title="Mutar microfone"></button>
+        <button id="deafBtn" class="icon-btn" title="Desativar áudio"></button>
+        <button id="settingsBtn" class="icon-btn" title="Configurações">
+          <i class="ph-fill ph-gear"></i>
+        </button>
+      </footer>
+    </aside>
+
+    <main class="main">
+      <div id="updateStrip" class="update-strip" hidden role="status">
+        <i class="ph-fill ph-arrow-circle-down"></i>
+        <span id="usText">Tem uma versão nova do Lobby</span>
+        <button type="button" class="btn us-btn" id="usBtn">Atualizar agora</button>
+        <button type="button" class="link us-later" id="usLater">Depois</button>
+      </div>
+      <button type="button" id="patchBar" class="patch-bar" title="Ver as novidades do Lobby">
+        <span class="pb-tag" id="pbTag">NOVO</span>
+        <span class="pb-track"><span class="pb-run" id="pbRun"></span></span>
+        <span class="pb-more">ver tudo</span>
+      </button>
+      <header class="topbar">
+        <button id="menuBtn" class="icon-btn mobile-only" title="Canais">
+          <i class="ph-bold ph-list"></i>
+        </button>
+        <span id="chanIcon" class="chan-icon">#</span>
+        <h3 id="chanName"></h3>
+        <span id="chanTopic" class="chan-topic"></span>
+        <span class="spacer"></span>
+        <button id="notifBtn" class="icon-btn" title="Notificações deste canal"><i class="ph-bold ph-bell"></i></button>
+        <button id="pinsBtn" class="icon-btn" title="Mensagens fixadas"><i class="ph-fill ph-push-pin"></i></button>
+        <button id="inboxBtn" class="icon-btn inbox-btn" title="Caixa de entrada"><i class="ph-bold ph-tray"></i></button>
+        <button id="membersBtn" class="icon-btn" title="Membros">
+          <i class="ph-fill ph-users"></i>
+        </button>
+        <div class="tb-search" id="tbSearchBox"><input id="tbSearch" type="text" placeholder="Buscar" autocomplete="off" spellcheck="false" aria-label="Buscar mensagens" /><i class="ph-bold ph-magnifying-glass"></i></div>
+      </header>
+
+      <!-- texto -->
+      <section id="textView" class="text-view">
+        <div id="djBar" class="dj-bar amp" hidden>
+          <div class="amp-title" aria-hidden="true"><span class="amp-grip"></span><b>KITTYBOT · SALA DO DJ</b><span class="amp-grip"></span></div>
+          <div class="amp-main">
+            <div class="amp-lcd amp-clock">
+              <span class="amp-led" aria-hidden="true"><i class="ph-fill ph-play"></i></span>
+              <span class="amp-time"><span class="amp-ghost" aria-hidden="true">88:88</span><span id="djTime">--:--</span></span>
+              <span class="amp-viz" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="amp-side">
+              <div class="amp-lcd amp-marquee" id="djTitle"></div>
+              <div class="amp-row">
+                <span class="amp-box"><b class="amp-lcd" id="djQueue">0</b><small>na fila</small></span>
+                <span class="amp-box"><b class="amp-lcd" id="djDur">--:--</b><small>total</small></span>
+                <span class="amp-states" aria-hidden="true"><span class="s-play">tocando</span><span class="s-pause">pausado</span></span>
+              </div>
+              <div class="amp-row amp-row2">
+                <span class="amp-by" id="djSub"></span>
+                <label class="amp-vol" title="Seu volume (só para você)"><i id="djVolIcon" class="ph-bold ph-speaker-high"></i><input type="range" id="djVol" min="0" max="100" aria-label="Volume da música" /></label>
+              </div>
+            </div>
+            <img id="djArt" class="amp-art" alt="" src="/kittybot.svg" />
+          </div>
+          <div class="amp-seek" aria-hidden="true"><span class="amp-seek-fill" id="djProg"></span></div>
+          <div class="amp-btns">
+            <button type="button" id="djPause" class="amp-btn" hidden></button>
+            <button type="button" id="djSkip" class="amp-btn amp-skip"><i class="ph-bold ph-skip-forward"></i><span id="djVotes"></span></button>
+          </div>
+        </div>
+        <div id="messages" class="messages"></div>
+        <div id="typing" class="typing"></div>
+        <div id="cmdHint" class="cmd-hint" hidden></div>
+        <form id="composer" class="composer">
+          <div class="composer-grip" role="separator" aria-orientation="horizontal" aria-label="Altura da caixa de texto" tabindex="0" title="Arraste para mudar a altura · clique duplo volta ao padrão"></div>
+          <div id="composeCtx" class="compose-ctx" hidden><i id="composeCtxIcon" class="ph-bold ph-arrow-bend-up-left"></i><span id="composeCtxText"></span><button type="button" class="icon-btn" id="composeCtxX" title="Cancelar (Esc)"><i class="ph-bold ph-x"></i></button></div>
+          <button type="button" class="icon-btn attach" id="plusBtn" title="Enviar arquivo ou criar enquete">
+            <i class="ph-fill ph-plus-circle"></i>
+          </button>
+          <input id="fileInput" type="file" hidden />
+          <div id="preview" class="img-preview" hidden></div>
+          <textarea id="msgInput" rows="1" maxlength="4000" placeholder="Mensagem"></textarea>
+          <button type="button" class="icon-btn" id="pollBtn" title="Criar enquete" hidden><i class="ph-bold ph-chart-bar-horizontal"></i></button>
+          <button type="button" class="icon-btn" id="stickerBtn" title="Figurinhas" hidden><i class="ph-bold ph-sticker"></i></button>
+          <button type="button" class="icon-btn emoji-btn" id="emojiBtn" title="Emojis e figurinhas"><i class="ph-bold ph-smiley"></i></button>
+        </form>
+      </section>
+
+      <!-- voz -->
+      <section id="voiceView" class="voice-view" hidden>
+        <div id="stage" class="stage"></div>
+        <div id="liveBar" class="live-bar" hidden>
+          <div class="lb-modes" role="group" aria-label="Jeito de ver a live">
+            <button type="button" data-mode="normal" title="Normal"><i class="ph-bold ph-squares-four"></i><span>Normal</span></button>
+            <button type="button" data-mode="cinema" title="Cinema: esconde as barras laterais"><i class="ph-bold ph-film-strip"></i><span>Cinema</span></button>
+          </div>
+          <button type="button" class="lb-full" id="liveThumbs" title="Esconder participantes"><i class="ph-bold ph-users-three"></i></button>
+          <button type="button" class="lb-full" id="liveDraw" title="Desenhar na transmissão (D)"><i class="ph-bold ph-pencil-simple-line"></i></button>
+          <button type="button" class="lb-full" id="liveFull" title="Tela cheia (F)"><i class="ph-bold ph-corners-out"></i></button>
+        </div>
+        <div id="drawBar" class="draw-bar" hidden>
+          <div class="db-colors" id="dbColors"></div>
+          <span class="db-sep"></span>
+          <button type="button" class="db-size" data-size="3" title="Fino"><i></i></button>
+          <button type="button" class="db-size" data-size="7" title="Médio"><i></i></button>
+          <button type="button" class="db-size" data-size="14" title="Grosso"><i></i></button>
+          <span class="db-sep"></span>
+          <button type="button" class="icon-btn" id="dbUndo" title="Desfazer meu último traço (Ctrl+Z)"><i class="ph-bold ph-arrow-counter-clockwise"></i></button>
+          <button type="button" class="icon-btn" id="dbClearMine" title="Apagar os meus traços"><i class="ph-bold ph-eraser"></i></button>
+          <button type="button" class="icon-btn" id="dbClearAll" title="Apagar tudo (quem transmite)"><i class="ph-bold ph-trash"></i></button>
+          <button type="button" class="icon-btn" id="dbDone" title="Parar de desenhar"><i class="ph-bold ph-check"></i></button>
+        </div>
+        <aside id="liveChat" class="live-chat" hidden>
+          <div class="lc-head"><span id="lcTitle">Chat da sala</span><button type="button" class="icon-btn" id="lcClose" title="Fechar o chat"><i class="ph-bold ph-x"></i></button></div>
+          <div id="lcList" class="lc-list"></div>
+          <form id="lcForm" class="lc-form">
+            <input id="lcInput" maxlength="1000" placeholder="Mandar no chat da sala" autocomplete="off" />
+            <button type="button" class="icon-btn" id="lcEmoji" title="Emojis"><i class="ph-bold ph-smiley"></i></button>
+          </form>
+        </aside>
+        <div id="voiceJoin" class="voice-join" hidden>
+          <p id="voiceJoinText"></p>
+          <button id="joinVoiceBtn" class="btn primary">Entrar na voz</button>
+        </div>
+        <div id="voiceLoading" class="voice-loading" hidden aria-live="polite">
+          <div class="vl-ring"></div>
+          <strong id="voiceLoadingName"></strong>
+          <p id="voiceLoadingText">Entrando na sala…</p>
+          <div id="voiceLoadingWho" class="vl-who"></div>
+        </div>
+        <div id="controls" class="controls" hidden>
+          <span class="ctl-pair"><button id="cMic" class="ctl" title="Microfone"></button><button id="cMicMore" class="ctl ctl-more" title="Opções de voz" aria-label="Opções de voz"><i class="ph-bold ph-caret-up"></i></button></span>
+          <button id="cCam" class="ctl" title="Câmera"></button>
+          <button id="cScreen" class="ctl" title="Compartilhar tela"></button>
+          <button id="cSb" class="ctl" title="Soundboard"><i class="ph-fill ph-waveform"></i></button>
+          <button id="cKitty" class="ctl kitty-ctl" title="Chamar a KittyBot (DJ)"><img src="/kittybot.svg" alt="" /></button>
+          <button id="cDeaf" class="ctl" title="Áudio"></button>
+          <button id="cLeave" class="ctl danger" title="Sair">
+          <i class="ph-fill ph-phone-disconnect"></i>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <aside id="members" class="members">
+      <div class="col-resizer" data-col="mem" role="separator" aria-orientation="vertical" aria-label="Largura da lista de membros" tabindex="0" title="Arraste para mudar a largura · clique duplo volta ao padrão"></div>
+      <h4 id="membersTitle">Online</h4>
+      <ul id="memberList"></ul>
+    </aside>
+    <div id="scrim" class="scrim"></div>
+  </div>
+
+  <dialog id="newChannel" class="dialog">
+    <form method="dialog" id="newChannelForm">
+      <h3>Criar canal</h3>
+      <div class="seg">
+        <label><input type="radio" name="ctype" value="text" checked /><i class="ph-bold ph-hash"></i> Texto</label>
+        <label><input type="radio" name="ctype" value="voice" /><i class="ph-bold ph-speaker-high"></i> Voz</label>
+      </div>
+      <label class="field">Nome do canal
+        <input id="newChannelName" maxlength="40" placeholder="ex.: ・geral, 🎮 jogos" required />
+      </label>
+      <label class="field">Categoria <span class="hint">Opcional</span>
+        <input id="newChannelGroup" maxlength="40" list="groupList" placeholder="ex.: 👋 — Information" />
+      </label>
+      <datalist id="groupList"></datalist>
+      <div class="row">
+        <button value="cancel" class="btn ghost" formnovalidate>Cancelar</button>
+        <button value="ok" class="btn primary">Criar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sbDialog" class="dialog chan-edit">
+    <form method="dialog">
+      <h3>Adicionar som ao soundboard</h3>
+      <label class="field">Arquivo de áudio
+        <input id="sbFile" type="file" accept="audio/*" class="text-in" />
+      </label>
+      <span class="hint" id="sbInfo"></span>
+      <div class="row-btns">
+        <label class="field" style="flex:1">Nome <input id="sbName" maxlength="24" placeholder="ex.: risada" /></label>
+        <label class="field" style="width:90px">Emoji <input id="sbEmoji" maxlength="8" /></label>
+      </div>
+      <label class="field"><span>Volume do som</span><input type="range" id="sbVolume" min="5" max="100" /></label>
+      <div class="row">
+        <button type="button" class="btn ghost" id="sbPreview" style="margin-right:auto">Ouvir</button>
+        <button value="cancel" class="btn ghost" formnovalidate>Cancelar</button>
+        <button value="ok" class="btn primary">Adicionar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="channelDialog" class="dialog chan-edit">
+    <form method="dialog">
+      <h3 id="chEditTitle">Editar canal</h3>
+      <label class="field">Nome do canal
+        <input id="chEditName" maxlength="40" required />
+      </label>
+      <label class="field">Categoria <span class="hint">Vazio usa a padrão.</span>
+        <input id="chEditGroup" maxlength="40" list="groupList" placeholder="ex.: 🔥 — Keyflame" />
+      </label>
+      <label class="sg-row dj-toggle" id="chEditDjBox"><span class="sg-l"><b>Sala do DJ</b><small>Vira o chat da KittyBot: colou um link de música, toca para todo mundo que estiver aqui.</small></span><input type="checkbox" class="sw" id="chEditDj" /></label>
+      <div class="field" id="chEditRolesBox" hidden>Quem pode ver <span class="hint">Nenhum marcado = todo mundo. Marcando cargos, o canal fica privado: só esses cargos (e quem é admin) veem e entram.</span>
+        <div id="chEditRoles" class="role-picks"></div>
+      </div>
+      <label class="field" id="chEditLimitBox" hidden>Limite de pessoas <span class="hint">0 = sem limite. Quem pode gerenciar canais entra mesmo com a sala cheia.</span>
+        <input id="chEditLimit" type="number" min="0" max="99" />
+      </label>
+      <label class="field" id="chEditTopicBox">Tópico <span class="hint">Aparece no topo do canal.</span>
+        <input id="chEditTopic" maxlength="200" placeholder="Sobre o que é este canal?" />
+      </label>
+      <div class="row-btns">
+        <button type="button" class="btn ghost" id="chEditUp"><i class="ph-bold ph-arrow-up"></i> Subir</button>
+        <button type="button" class="btn ghost" id="chEditDown"><i class="ph-bold ph-arrow-down"></i> Descer</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost danger-txt" id="chEditDelete"><i class="ph-bold ph-trash"></i> Apagar canal</button>
+      </div>
+      <div class="row">
+        <button value="cancel" class="btn ghost" formnovalidate>Cancelar</button>
+        <button value="ok" class="btn primary">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="inviteDialog" class="dialog invite">
+    <form method="dialog">
+      <h3>Chamar a galera</h3>
+      <div class="inv-block">
+        <span class="inv-label">No app Lobby, cole o código</span>
+        <div class="inv-value" id="invCode"></div>
+      </div>
+      <div class="inv-block" id="invLinkBox">
+        <span class="inv-label">No navegador (este link muda quando o servidor religa)</span>
+        <div class="inv-value small" id="invLink"></div>
+      </div>
+      <div class="inv-block">
+        <span class="inv-label">Navegador sem se preocupar com o link</span>
+        <p class="hint" style="margin:0">Baixe o atalho: ele sempre acha o servidor, mesmo depois de religar.</p>
+        <a class="btn ghost" id="invShortcut" href="/atalho.html" download>Baixar atalho para o navegador</a>
+      </div>
+      <div class="row">
+        <button value="close" class="btn ghost">Fechar</button>
+        <button value="copy" class="btn primary" id="invCopy">Copiar convite</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="serverSettings" class="dialog settings full">
+    <form method="dialog">
+      <aside class="set-side"><div class="set-side-in">
+        <div class="set-cat" id="srvSetName">Servidor</div>
+        <nav class="tabs vertical">
+          <button type="button" data-pane="geral" class="on">Visão geral</button>
+          <button type="button" data-pane="cargos">Cargos</button>
+          <button type="button" data-pane="bans">Banimentos</button>
+        </nav>
+      </div></aside>
+      <div class="set-main" tabindex="-1" autofocus><div class="set-main-in">
+        <h2 class="set-title" id="srvSetTitle">Visão geral</h2>
+        <section class="pane" data-pane="geral">
+          <section class="ns-card">
+          <div class="field">Nome do servidor
+            <div class="row-btns">
+              <input id="srvNameInput" maxlength="40" class="text-in" style="flex:1" />
+              <button type="button" class="btn primary" id="srvNameSave">Salvar nome</button>
+            </div>
+          </div>
+          <div class="field">Capa do servidor <span class="hint">Aparece atrás do nome, no topo da barra lateral.</span>
+            <div class="banner-edit" id="srvBannerPreview"><span>Sem capa</span></div>
+            <div class="row-btns">
+              <label class="btn ghost" style="padding:8px 14px">Trocar capa
+                <input id="srvBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+              </label>
+              <button type="button" id="srvBannerRemove" class="link">Remover capa</button>
+              <span class="hint">Foto (você ajusta a posição e o zoom) ou GIF animado de até 15 MB.</span>
+            </div>
+          </div>
+          <div class="field">Foto do servidor
+            <div class="avatar-edit">
+              <div id="srvIconPreview" class="server-icon-lg">L</div>
+              <div class="btns">
+                <label class="btn ghost" style="padding:8px 14px">Trocar foto
+                  <input id="srvIconFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+                </label>
+                <button type="button" id="srvIconRemove" class="link">Remover foto</button>
+                <span class="hint">Foto (você ajusta a posição e o zoom) ou GIF animado de até 15 MB. Aparece para todo mundo.</span>
+              </div>
+            </div>
+          </div>
+          </section>
+        </section>
+        <section class="pane" data-pane="bans" hidden>
+          <p class="pane-desc">Quem está aqui não consegue entrar no servidor. Para banir, clique com o botão direito no nome da pessoa.</p>
+          <div id="banList" class="role-list"></div>
+        </section>
+        <section class="pane" data-pane="cargos" hidden>
+          <p class="pane-desc">O cargo mais alto com cor pinta o nick (quem usa degradê mantém o degradê). Para dar um cargo, clique no nome de alguém.</p>
+          <div id="roleList" class="role-list"></div>
+          <button type="button" class="btn primary" id="roleCreate" style="align-self:flex-start"><i class="ph-bold ph-plus"></i> Criar cargo</button>
+        </section>
+      </div></div>
+      <div class="set-close"><button value="close" formnovalidate title="Fechar (Esc)"><i class="ph-bold ph-x"></i></button></div>
+    </form>
+  </dialog>
+
+  <dialog id="patchDialog" class="dialog patch-dialog">
+    <form method="dialog">
+      <div class="pd-head">
+        <div class="pd-ttl"><small id="pdEyebrow">Novidades</small><h3 id="pdTitle">Lobby</h3></div>
+        <button value="close" class="icon-btn pd-x" title="Fechar (Esc)"><i class="ph-bold ph-x"></i></button>
+      </div>
+      <p class="pd-intro" id="pdIntro" hidden>Seu Lobby foi atualizado. Esta lista abre de novo pela barrinha do topo.</p>
+      <div id="patchList" class="pd-list" tabindex="-1" autofocus></div>
+    </form>
+  </dialog>
+
+  <dialog id="patchDetail" class="dialog patch-dialog pd-detail">
+    <form method="dialog">
+      <div class="pd-head">
+        <div class="pd-ttl"><small id="pdtEyebrow">Detalhes</small><h3 id="pdtTitle">Lobby</h3></div>
+        <button value="close" class="icon-btn pd-x" title="Voltar (Esc)"><i class="ph-bold ph-x"></i></button>
+      </div>
+      <div id="patchDetailList" class="pd-list pdd-list" tabindex="-1" autofocus></div>
+    </form>
+  </dialog>
+
+  <dialog id="pollDlg" class="dialog poll-dlg">
+    <form method="dialog">
+      <h3>Criar enquete</h3>
+      <label class="field">Pergunta<input id="pollQ" class="text-in" maxlength="200" placeholder="Ex.: Que jogo hoje à noite?" /></label>
+      <div class="field">Opções<div id="pollOpts" class="poll-opts"></div><button type="button" class="btn ghost sm" id="pollAdd"><i class="ph-bold ph-plus"></i> Adicionar opção</button></div>
+      <label class="check"><input type="checkbox" id="pollMulti" /> Pode escolher mais de uma</label>
+      <div class="row"><span class="spacer"></span><button value="cancel" class="btn ghost" formnovalidate>Cancelar</button><button value="ok" class="btn primary">Criar</button></div>
+    </form>
+  </dialog>
+
+
+  <dialog id="cropDialog" class="dialog crop">
+    <form method="dialog">
+      <h3 id="cropTitle">Ajustar imagem</h3>
+      <p class="sh-sub">Arraste para posicionar e use o zoom para aproximar</p>
+      <div class="crop-stage"><div id="cropView" class="crop-view" tabindex="0" aria-label="Posição da imagem"><img id="cropImg" alt="" draggable="false" /></div></div>
+      <div class="crop-zoom">
+        <button type="button" class="icon-btn" id="cropMinus" title="Afastar"><i class="ph-bold ph-minus"></i></button>
+        <input type="range" id="cropZoom" min="1" max="4" step="0.01" value="1" aria-label="Zoom" />
+        <button type="button" class="icon-btn" id="cropPlus" title="Aproximar"><i class="ph-bold ph-plus"></i></button>
+        <b id="cropPct">100%</b>
+      </div>
+      <div class="row">
+        <span class="spacer"></span>
+        <button value="cancel" class="btn ghost" formnovalidate>Cancelar</button>
+        <button value="ok" class="btn primary">Aplicar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="shareDialog" class="dialog share">
+    <form method="dialog">
+      <h3>Transmitir tela</h3>
+      <p class="sh-sub" id="shareSub">Seus amigos na sala veem ao vivo</p>
+      <div class="field" id="shareSrcBox">O que transmitir
+        <div class="pills">
+          <label><input type="radio" name="shareSrc" value="screen" /><span>Tela ou janela</span></label>
+          <label><input type="radio" name="shareSrc" value="card" /><span>Placa de captura</span></label>
+        </div>
+      </div>
+      <div id="shareCardBox" class="share-card" hidden>
+        <label class="field">Placa
+          <select id="shareCard"></select>
+        </label>
+        <label class="field">Áudio do jogo
+          <select id="shareCardAudio"></select>
+        </label>
+        <p class="hint" id="shareCardHint">Ligue o console ou PC do jogo na entrada HDMI da placa. Os amigos ouvem o som do jogo junto com a imagem.</p>
+      </div>
+      <div class="sh-audio sh-switch" id="shareSwitchBox" hidden><span class="sg-l"><b>Tela ou janela</b><small>Troque o que os amigos veem sem parar a transmissão</small></span><button value="switch" class="btn ghost sm" formnovalidate>Trocar</button></div>
+      <label class="sh-audio" id="shareAudioBox"><span class="sg-l"><b>Som do computador</b><small>Janela: só o som dela. Tela inteira: o som do PC todo, menos o Lobby</small></span><input type="checkbox" class="sw" id="shareAudio" /></label>
+      <div class="field">Resolução
+        <div class="pills">
+          <label><input type="radio" name="shareRes" value="720" /><span>720p</span></label>
+          <label><input type="radio" name="shareRes" value="1080" /><span>1080p</span></label>
+          <label><input type="radio" name="shareRes" value="src" /><span>Original</span></label>
+        </div>
+      </div>
+      <div class="field">Taxa de quadros
+        <div class="pills">
+          <label><input type="radio" name="shareFps" value="15" /><span>15 FPS</span></label>
+          <label><input type="radio" name="shareFps" value="30" /><span>30 FPS</span></label>
+          <label><input type="radio" name="shareFps" value="60" /><span>60 FPS</span></label>
+        </div>
+      </div>
+      <div class="sh-meta">
+        <p><i class="ph-bold ph-wifi-high"></i><span id="shareInfo"></span></p>
+        <p><i class="ph-bold ph-lightbulb"></i><span>60 FPS para jogos e vídeos; 15 ou 30 FPS deixam texto mais nítido</span></p>
+      </div>
+      <div class="row">
+        <button value="stop" class="btn ghost danger-txt" id="shareStop" formnovalidate>Parar transmissão</button>
+        <span class="spacer"></span>
+        <button value="cancel" class="btn ghost" formnovalidate>Cancelar</button>
+        <button value="ok" class="btn primary" id="shareGo">Compartilhar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings" class="dialog settings full">
+    <form id="settingsForm" method="dialog">
+      <aside class="set-side"><div class="set-side-in">
+        <div class="set-cat">Minha conta</div>
+        <nav class="tabs vertical">
+          <button type="button" data-pane="perfil" class="on">Perfil</button>
+        </nav>
+        <div class="set-cat">Configurações do app</div>
+        <nav class="tabs vertical">
+          <button type="button" data-pane="tema">Aparência</button>
+          <button type="button" data-pane="voz">Voz e vídeo</button>
+          <button type="button" data-pane="atalhos">Atalhos</button>
+          <button type="button" data-pane="avisos">Notificações</button>
+        </nav>
+        <div class="set-sep"></div>
+        <div class="set-ver">Lobby · chat, voz e tela com a galera</div>
+      </div></aside>
+      <div class="set-main" tabindex="-1" autofocus><div class="set-main-in">
+        <h2 class="set-title" id="setTitle">Perfil</h2>
+
+      <section class="pane" data-pane="perfil">
+        <div class="pf-grid">
+        <div class="pf-form">
+        <section class="ns-card">
+          <div class="ns-hgroup"><span class="ns-title">Foto e capa</span><p class="ns-desc">A capa fica no topo do seu cartão. Sem capa, o cartão usa as cores do seu nome.</p></div>
+          <div class="id-list">
+            <div class="id-row">
+              <span class="id-l"><b>Foto</b><small>Foto ou GIF animado de até 15 MB</small></span>
+              <span class="id-c">
+                <button type="button" id="avatarRemove" class="btn ghost sm danger-txt">Remover</button>
+                <label class="btn ghost sm">Trocar foto<input id="avatarFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden /></label>
+              </span>
+            </div>
+            <div class="id-row">
+              <span class="id-l"><b>Capa</b><small>Foto ou GIF animado de até 15 MB</small></span>
+              <span class="id-c">
+                <button type="button" id="setBannerRemove" class="btn ghost sm danger-txt">Remover</button>
+                <label class="btn ghost sm">Trocar capa<input id="setBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden /></label>
+              </span>
+            </div>
+          </div>
+        </section>
+        <section class="ns-card pf-fields">
+          <label class="field"><span class="field-top">Apelido</span>
+            <input id="setName" maxlength="32" autocomplete="off" />
+          </label>
+          <label class="field"><span class="field-top">Frase de status <span class="count" id="pcSubCount">0/60</span></span>
+            <input id="pcSub" maxlength="60" class="text-in" placeholder="Aparece num balão ao lado da sua foto" autocomplete="off" />
+          </label>
+          <label class="field"><span class="field-top">Sobre mim <span class="count" id="pcBioCount">0/190</span></span>
+              <div class="pc-bio">
+                <textarea id="pcBio" maxlength="190" rows="4" class="text-in" placeholder="Conta um pouco de você. Dá para usar os emojis do servidor."></textarea>
+                <button type="button" class="icon-btn" id="pcBioEmoji" title="Emojis do servidor" aria-label="Emojis do servidor"><i class="ph-bold ph-smiley"></i></button>
+              </div>
+            </label>
+          <div class="field"><span class="field-top">Top 5 jogos <span class="count">o primeiro é o favorito</span></span>
+              <div class="pc-games" id="pcGames"></div>
+            </div>
+          <div class="field"><span class="field-top">Fotos <span class="count">até 6, imagens ou GIFs</span></span>
+              <div id="pcMural" class="pc-mural"></div>
+            </div>
+          <div class="field"><span class="field-top">Cor do cartão <button type="button" class="link" id="pcBgReset">Usar a do tema</button></span>
+              <div class="ns-row">
+                <div id="pcBgs" class="swatches"></div>
+                <label class="swatch-pick" title="Outra cor"><input type="color" id="pcBgPick" /><span>+</span></label>
+              </div>
+            </div>
+        </section>
+        <section class="ns-card" id="nsCard">
+          <div class="ns-head">
+            <div class="ns-hgroup"><span class="ns-title">Aparência do nome</span><p class="ns-desc">Como seu nome aparece no chat, na lista e no cartão.</p></div>
+            <div class="seg-mini" id="nsMode">
+              <label><input type="radio" name="nsMode" value="cor" /><span>Cor única</span></label>
+              <label><input type="radio" name="nsMode" value="grad" /><span>Degradê</span></label>
+            </div>
+          </div>
+
+          <div class="ns-preview"><div id="nsPrevAvatar"></div><span class="preview-name" id="setPreview"></span></div>
+
+          <div id="nsColorBox" class="ns-row">
+            <div id="setColors" class="swatches"></div>
+            <label class="swatch-pick" title="Outra cor"><input type="color" id="setCustomColor" /><span>+</span></label>
+          </div>
+
+          <div id="nsGradBox" class="ns-row col">
+            <div class="ns-presets" id="nsPresets"></div>
+            <div class="ns-stops">
+              <span class="ns-sub">Suas cores</span>
+              <label class="swatch-pick filled"><input type="color" id="nsC1" title="Cor 1" /></label>
+              <label class="swatch-pick filled"><input type="color" id="nsC2" title="Cor 2" /></label>
+              <label class="swatch-pick filled" id="nsC3wrap"><input type="color" id="nsC3" title="Cor 3" /></label>
+              <button type="button" class="chip-btn" id="nsUse3Btn">+ 3ª cor</button>
+            </div>
+          </div>
+
+          <div class="ns-row anim">
+            <span class="ns-sub">Animação</span>
+            <div class="chips-mini" id="nsAnim">
+              <label><input type="radio" name="nsAnim" value="none" /><span>Nenhuma</span></label>
+              <label><input type="radio" name="nsAnim" value="shimmer" /><span>Brilho</span></label>
+              <label><input type="radio" name="nsAnim" value="rainbow" /><span>Arco-íris</span></label>
+              <label><input type="radio" name="nsAnim" value="glow" /><span>Neon</span></label>
+              <label><input type="radio" name="nsAnim" value="wave" /><span>Onda</span></label>
+              <label><input type="radio" name="nsAnim" value="breathe" /><span>Respirar</span></label>
+            </div>
+          </div>
+        </section>
+        </div>
+        <aside class="pf-preview">
+          <span class="pf-label">Prévia do cartão</span>
+          <div id="pfCard" class="pf-card"></div>
+          <p class="pf-note">Do jeito que a galera vê quando clica no seu nome.</p>
+        </aside>
+        </div>
+        <div class="pf-legacy" hidden>
+          <div class="id-hero">
+            <div class="banner-edit" id="setBannerPreview"><span>Sem capa: usa as cores do seu nome</span></div>
+            <div class="id-av"><div id="setAvatar" class="avatar"></div></div>
+          </div>
+        <section class="ns-card pc-entry">
+          <div class="pc-entry-text">
+            <div class="ns-hgroup"><span class="ns-title">Cartão do perfil</span><p class="ns-desc">O que aparece quando alguém clica no seu nome: sobre mim, jogo favorito, fundo, estampa e fotos.</p></div>
+            <button type="button" class="btn primary" id="pcOpenStudio"><i class="ph-bold ph-pencil-simple"></i> Editar cartão</button>
+          </div>
+          <button type="button" class="pc-thumb" id="pcThumb" title="Abrir o editor do cartão" aria-label="Abrir o editor do cartão"></button>
+        </section>
+        <section class="ns-card" id="nsCard">        </div>
+
+      </section>
+
+      <section class="pane ap-pane" data-pane="tema" hidden>
+        <div class="ap-sec">
+          <div class="ap-head ap-head-row">
+            <div><h3>Tema</h3><p>Todos escuros e confortáveis para os olhos. Dá para ver o resultado ao vivo atrás desta janela.</p></div>
+            <div class="seg-mini mode-seg" id="themeMode" role="group" aria-label="Dia ou noite">
+              <button type="button" data-mode="day"><i class="ph-bold ph-sun"></i> Dia</button>
+              <button type="button" data-mode="night"><i class="ph-bold ph-moon"></i> Noite</button>
+            </div>
+          </div>
+          <div id="setFlavors" class="flavors"></div>
+        </div>
+        <div class="ap-sec">
+          <div class="ap-head"><h3>Cor de destaque</h3><p>Botões, seleção e detalhes.</p></div>
+          <div id="setAccents" class="swatches"></div>
+        </div>
+        <details class="ap-adv" id="apAdvanced">
+          <summary><span class="ap-adv-t"><b>Personalização avançada</b><small>Trocar cada cor do tema, salvar como seu tema e compartilhar o código</small></span><i class="ph-bold ph-caret-down"></i></summary>
+          <div class="ap-sec">
+            <div class="ap-head"><h3>Personalizar cores</h3><p>Troque qualquer cor do tema. O ↺ volta ela ao padrão.</p></div>
+            <div id="setCustom" class="custom-grid"></div>
+          </div>
+          <div class="ap-sec">
+            <div class="ap-head"><h3>Salvar e compartilhar</h3><p>Guarde as cores de agora como um tema seu, ou mande o código para um amigo usar o mesmo.</p></div>
+            <div class="row-btns">
+              <button type="button" class="btn ghost" id="themeSave"><i class="ph-bold ph-floppy-disk"></i> Salvar como meu tema</button>
+              <button type="button" class="btn ghost" id="themeCopy">Copiar código do tema</button>
+              <button type="button" class="btn ghost" id="themePaste">Colar código de tema</button>
+              <span class="spacer"></span>
+              <button type="button" class="btn ghost" id="themeReset">Restaurar tema</button>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section class="pane" data-pane="atalhos" hidden>
+        <p class="pane-desc">Clique num atalho e aperte a combinação nova. <kbd>Esc</kbd> cancela, <kbd>Backspace</kbd> apaga.</p>
+        <div class="sg">
+          <label class="sg-row"><span class="sg-l"><b>Atalhos dentro do jogo</b><small>Microfone e som funcionam com o Lobby minimizado.</small></span><input type="checkbox" class="sw" id="kbGlobal" /></label>
+        </div>
+        <div class="sg">
+          <div class="sg-h sg-hx"><h3>Teclas</h3><button type="button" class="btn ghost sm" id="kbReset">Restaurar padrão</button></div>
+          <div id="kbList" class="kb-list"></div>
+        </div>
+        <p class="hint">O aperte-para-falar fica em Voz e vídeo.</p>
+      </section>
+
+      <section class="pane" data-pane="avisos" hidden>
+        <p class="pane-desc">Avisos no canto da tela, mesmo com o Lobby minimizado. Clique num aviso para abrir a conversa.</p>
+        <div class="sg">
+          <h3 class="sg-h">Avisos no canto da tela</h3>
+          <label class="sg-row"><span class="sg-l"><b>Mensagens novas</b><small>Quando chega mensagem e o Lobby não está na frente.</small></span><input type="checkbox" class="sw" id="nMsg" /></label>
+          <label class="sg-row"><span class="sg-l"><b>Alguém ficou online</b><small>Quando um amigo entra no Lobby.</small></span><input type="checkbox" class="sw" id="nOnline" /></label>
+          <div class="sg-row"><span class="sg-l"><b>Testar</b><small>Mostra um aviso de exemplo no canto da tela.</small></span><button type="button" class="btn ghost sm" id="nTest">Mostrar aviso</button></div>
+        </div>
+      </section>
+
+      <section class="pane" data-pane="voz" hidden>
+        <p class="pane-desc">As mudanças desta aba valem na hora, sem precisar salvar.</p>
+
+        <div class="sg">
+          <h3 class="sg-h">Entrada e saída</h3>
+          <label class="sg-row"><span class="sg-l"><b>Microfone</b></span><span class="sg-c"><select id="aIn"></select></span></label>
+          <label class="sg-row"><span class="sg-l"><b>Volume do microfone</b></span><span class="sg-c rng"><input type="range" id="aInVol" min="0" max="200" /><b id="aInVolV"></b></span></label>
+          <label class="sg-row"><span class="sg-l"><b>Saída de áudio</b></span><span class="sg-c"><select id="aOut"></select></span></label>
+          <label class="sg-row"><span class="sg-l"><b>Volume dos amigos</b><small>Para um amigo só: botão direito no nome dele.</small></span><span class="sg-c rng"><input type="range" id="aOutVol" min="0" max="100" /><b id="aOutVolV"></b></span></label>
+          <div class="sg-row col">
+            <span class="sg-l"><b>Testar microfone</b><small>Fica verde quando o microfone abre. A linha mostra o ponto de corte.</small></span>
+            <div class="meter"><div id="meterFill"></div><div id="meterMark"></div></div>
+            <div class="sg-inline">
+              <button type="button" class="btn ghost" id="aTest">Começar teste</button>
+              <label class="sw-l"><input type="checkbox" class="sw" id="aMonitor" /> Me ouvir (use fone)</label>
+            </div>
+            <div class="sg-inline">
+              <button type="button" class="btn ghost" id="aRecord"><i class="ph-bold ph-record"></i> Gravar e ouvir (8 s)</button>
+              <button type="button" class="btn ghost" id="aRecordIn"><i class="ph-bold ph-ear"></i> Gravar o que eu ouço (8 s)</button>
+            </div>
+            <small class="rec-hint">Grava a sua voz do jeito que a galera recebe (ou, numa call, o som dos amigos como chega para você) e salva o arquivo na Área de Trabalho.</small>
+          </div>
+        </div>
+
+        <div class="sg">
+          <h3 class="sg-h">Modo de transmissão</h3>
+          <div class="sg-row col">
+            <div class="seg2">
+              <label><input type="radio" name="aMode" value="voice" /> Detecção de voz</label>
+              <label><input type="radio" name="aMode" value="ptt" /> Aperte para falar</label>
+            </div>
+          </div>
+          <div id="aVoiceBox" class="sg-sub">
+            <label class="sg-row"><span class="sg-l"><b>Sensibilidade automática</b><small>O Lobby decide quando seu microfone abre.</small></span><input type="checkbox" class="sw" id="aAuto" /></label>
+            <label class="sg-row"><span class="sg-l"><b>Sensibilidade manual</b></span><span class="sg-c rng"><input type="range" id="aSens" min="-100" max="0" /></span></label>
+          </div>
+          <div id="aPttBox" class="sg-sub">
+            <div class="sg-row"><span class="sg-l"><b>Tecla para falar</b><small>Funciona com a janela do Lobby na frente.</small></span><button type="button" class="btn ghost" id="aPttKey">Escolher tecla</button></div>
+            <label class="sg-row"><span class="sg-l"><b>Soltar depois de</b></span><span class="sg-c rng"><input type="range" id="aPttDelay" min="0" max="1000" step="20" /><b id="aPttDelayV"></b></span></label>
+          </div>
+        </div>
+
+        <div class="sg">
+          <h3 class="sg-h">Perfil de entrada</h3>
+          <div class="vp-list" id="aVoicePreset" role="radiogroup" aria-label="Perfil de entrada">
+            <label class="vp-opt"><input type="radio" name="aVoicePreset" value="isolamento" /><span><b>Isolamento de voz</b><small>Só a sua voz: a IA tira teclado, ventilador e barulho de fundo.</small></span></label>
+            <label class="vp-opt"><input type="radio" name="aVoicePreset" value="estudio" /><span><b>Estúdio</b><small>Som puro: microfone aberto, sem nenhum tratamento.</small></span></label>
+            <label class="vp-opt"><input type="radio" name="aVoicePreset" value="personalizado" /><span><b>Personalizado</b><small>Você escolhe cada ajuste abaixo.</small></span></label>
+          </div>
+          <label class="sg-row vp-fine"><span class="sg-l"><b>Supressão de ruído</b><small>A IA (DeepFilterNet3, o mesmo tipo de IA do Krisp) tira teclado, ventilador e barulho de fundo. A do navegador é mais leve, como no Discord sem Krisp.</small></span>
+            <span class="sg-c"><select id="aNoiseMode">
+              <option value="ia">IA estilo Krisp (recomendada)</option>
+              <option value="navegador">Do navegador</option>
+              <option value="off">Desligada</option>
+            </select></span></label>
+          <label class="sg-row vp-fine"><span class="sg-l"><b>Cancelamento de eco</b></span><input type="checkbox" class="sw" id="aEcho" /></label>
+          <label class="sg-row vp-fine"><span class="sg-l"><b>Ajuste automático de volume</b></span><input type="checkbox" class="sw" id="aAgc" /></label>
+        </div>
+
+        <div class="sg">
+          <h3 class="sg-h">Sons</h3>
+          <label class="sg-row"><span class="sg-l"><b>Sons do app</b><small>Mensagem, entrar e sair da call, mutar.</small></span><input type="checkbox" class="sw" id="aSfxOn" /></label>
+          <label class="sg-row"><span class="sg-l"><b>Estilo dos sons</b></span>
+            <span class="sg-c"><select id="aSfxStyle">
+              <option value="discord">Discord</option>
+              <option value="switch2">Switch2 Sound</option>
+              <option value="lobby">Lobby (originais)</option>
+            </select></span></label>
+          <div class="sg-row"><span class="sg-l"><b>Volume dos sons</b></span><span class="sg-c rng"><input type="range" id="aSfxVol" min="0" max="100" aria-label="Volume dos sons" /><b id="aSfxVolV"></b><button type="button" class="btn ghost sm" id="aSfxTest">Ouvir</button></span></div>
+          <label class="sg-row"><span class="sg-l"><b>Soundboard</b><small>Ouvir os sons que a galera toca.</small></span><input type="checkbox" class="sw" id="aSbOn" /></label>
+          <label class="sg-row"><span class="sg-l"><b>Volume do soundboard</b></span><span class="sg-c rng"><input type="range" id="aSbVol" min="0" max="100" /><b id="aSbVolV"></b></span></label>
+        </div>
+
+        <div class="sg">
+          <h3 class="sg-h">Câmera</h3>
+          <label class="sg-row"><span class="sg-l"><b>Câmera</b></span><span class="sg-c"><select id="aCam"></select></span></label>
+        </div>
+
+        <div class="sg">
+          <h3 class="sg-h">Sala de voz</h3>
+          <label class="sg-row"><span class="sg-l"><b>Esconder a lista de membros</b><small>Na sala de voz a coluna de membros some e a chamada fica maior. O botão de membros no topo mostra a lista de novo.</small></span><input type="checkbox" class="sw" id="aVoiceMem" /></label>
+        </div>
+      </section>
+
+      <footer class="set-save">
+        <span>Você tem alterações que ainda não foram salvas.</span>
+        <button value="cancel" class="btn ghost" formnovalidate>Descartar</button>
+        <button value="ok" class="btn primary">Salvar</button>
+      </footer>
+      </div></div>
+      <div id="cardStudio" class="cs" hidden>
+        <div class="cs-stage">
+          <div class="cs-card" id="csCard"></div>
+          <p class="cs-note"><i class="ph-bold ph-eye"></i> Prévia ao vivo, do jeito que a galera vê</p>
+        </div>
+        <div class="cs-panel">
+          <header class="cs-head">
+            <button type="button" class="icon-btn" id="csBack" title="Voltar ao perfil (Esc)" aria-label="Voltar ao perfil"><i class="ph-bold ph-arrow-left"></i></button>
+            <div class="ns-hgroup"><h3>Editar cartão</h3><p class="ns-desc">Cada mudança aparece na prévia na hora.</p></div>
+          </header>
+          <div class="cs-fields">
+            <div class="field"><span class="field-top">Estilos prontos <span class="count" id="pcPresetName"></span></span>
+              <div class="pc-presets" id="pcPresets"></div>
+            </div>
+            <div class="field"><span class="field-top">Foto e capa</span>
+              <div class="id-list">
+                <div class="id-row">
+                  <span class="id-l"><b>Foto</b><small>Foto ou GIF animado de até 15 MB</small></span>
+                  <span class="id-c"><button type="button" class="btn ghost sm danger-txt" data-proxy="avatarRemove">Remover</button><label class="btn ghost sm" for="avatarFile">Trocar foto</label></span>
+                </div>
+                <div class="id-row">
+                  <span class="id-l"><b>Capa</b><small>Foto ou GIF animado de até 15 MB</small></span>
+                  <span class="id-c"><button type="button" class="btn ghost sm danger-txt" data-proxy="setBannerRemove">Remover</button><label class="btn ghost sm" for="setBannerFile">Trocar capa</label></span>
+                </div>
+              </div>
+            </div>
+            <div id="csNameSlot" class="cs-name-slot"></div>
+                                    <div class="field"><span class="field-top">Blinkies <span class="count" id="pcBlinkCount">0/3</span></span>
+              <div class="pc-blink-picked" id="pcBlinkPicked"></div>
+              <div class="pc-blinks" id="pcBlinks"></div>
+            </div>
+            <div class="field"><span class="field-top">Fonte do cartão</span>
+              <div class="chips-mini pc-fonts" id="pcFonts"></div>
+            </div>
+            <div class="field"><span class="field-top">Cores do texto</span>
+              <div class="pc-colors">
+                <div class="pc-color"><span>Texto</span><label class="swatch-pick" title="Cor do texto"><input type="color" id="pcInkPick" /><span>+</span></label><button type="button" class="link" id="pcInkReset">Automática</button></div>
+                <div class="pc-color"><span>Títulos</span><label class="swatch-pick" title="Cor dos títulos"><input type="color" id="pcTitlePick" /><span>+</span></label><button type="button" class="link" id="pcTitleReset">Automática</button></div>
+              </div>
+            </div>
+                        <div class="field"><span class="field-top">Estampa</span>
+              <div class="chips-mini" id="pcPatterns"></div>
+            </div>
+                      </div>
+          <footer class="cs-foot">
+            <button type="button" class="btn ghost" id="csDone">Voltar ao perfil</button>
+            <button value="ok" class="btn primary">Salvar</button>
+          </footer>
+        </div>
+      </div>
+      <div class="set-close"><button value="cancel" formnovalidate title="Fechar (Esc)"><i class="ph-bold ph-x"></i></button></div>
+    </form>
+  </dialog>
+
+  <script src="/theme.js"></script>
+  <script src="/ui-dialog.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+  <script src="/music.js"></script>
+</body>
+</html>

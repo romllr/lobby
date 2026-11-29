@@ -1,0 +1,17 @@
+# dependencias e builds
+node_modules/
+dist/
+dist-novo/
+*.log
+
+# dados e configuracao de quem roda (senha, mensagens, uploads)
+config.json
+data/
+*.db
+.env
+.env.*
+
+# coisas locais
+.claude/
+_backup*/
+skills-lock.json

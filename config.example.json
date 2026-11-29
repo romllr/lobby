@@ -1,0 +1,8 @@
+{
+  "nomeDoServidor": "Lobby",
+  "senha": "troque-esta-senha",
+  "porta": 3000,
+  "discordClientId": "",
+  "discordClientSecret": "",
+  "amigosDiscordPermitidos": []
+}
