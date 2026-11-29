@@ -3529,3 +3529,46 @@ dialog.kb-dlg { width: min(560px, calc(100vw - 32px)); }
 .att-grid[data-n="2"] img.att { aspect-ratio: 4 / 5; }
 .att-grid > img.att { grid-column: auto !important; grid-row: auto !important; }
 .msg > .att-grid { grid-column: 2; }
+
+/* =====================================================================
+   RESPIRO E ALINHAMENTO (2026-11-29)
+   ===================================================================== */
+/* 1. Conversas e Eventos alinhados com os canais (mesmo circulo de 32 px, texto na mesma linha) */
+#channels .ev-row { min-height: 46px; margin: 4px 16px 2px; padding: 6px 12px 6px 8px; gap: 12px; font: 500 15px var(--font); }
+#channels .ev-row > i { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--text) 6%, transparent); font-size: 16px; }
+#channels .ev-row:first-child { margin-top: 12px; }
+/* 2. nome do servidor com mais espaco (convidar continua no menu do nome) */
+.server-head #inviteBtn { display: none !important; }
+.server-head #serverName { font-size: 17px; }
+/* 3. painel do usuario: mesma margem da barra e mesma altura do bloco da caixa de texto */
+html .me-panel { min-height: 88px; padding: 0 16px; gap: 8px; box-sizing: border-box; }
+html .me-panel .me-id { gap: 10px; }
+/* 4. uma fonte so: horario, titulos e status do cartao na fonte do app */
+html .msg .meta time { font: 400 12px/22px var(--font) !important; color: var(--faint); letter-spacing: 0; }
+.lc-meta, .lbp .lc-meta { font: 500 12.5px/1.4 var(--font) !important; }
+.lc-h, .ucard.lbc .lc-h, .ucard.lbp .lc-h { font: 600 12px var(--font) !important; color: var(--muted) !important; }
+.lc-h::before { content: none !important; }
+.lc-h::first-letter { text-transform: uppercase; }
+.lc-games b { font: 600 12px var(--font) !important; }
+.lc-now small { font: 600 11.5px var(--font) !important; }
+.set-ver { font: 400 12px/1.5 var(--font) !important; color: var(--faint); }
+/* 5. lista de membros: mesmo respiro do topo das outras colunas */
+html .members { padding-top: 12px; }
+html .mgroup { padding-bottom: 10px !important; }
+html .mgroup:first-child { padding-top: 22px !important; }
+/* 6. novidades com ar ate a borda */
+html .topbar { padding-right: 32px; }
+.upd-pill { margin-left: 8px; }
+/* 7. seta dos submenus no lado direito */
+.ctx-menu > button.has-sub { position: relative; padding-right: 28px !important; }
+.ctx-menu > button.has-sub::after { content: "›"; position: absolute; right: 10px; top: 50%; transform: translateY(-52%); font: 400 18px var(--font); color: var(--faint); }
+/* 10. cartao com o mesmo ar embaixo e dos lados */
+.ucard.lbc .lc-body { padding-bottom: 20px; }
+.lc-note { min-height: 34px; }
+/* 11. menu das configuracoes: titulos com ar em cima */
+html .set-cat { padding: 22px 12px 6px; }
+html .set-side-in > .set-cat:first-child { padding-top: 6px; }
+/* 12. secoes de Voz e video bem separadas */
+#settings .pane[data-pane="voz"] .sg.fold { margin-bottom: 14px; }
+/* 13. controles da call na mesma linha de base do painel da barra lateral */
+html .voice-view .controls { padding: 12px 14px 20px; }

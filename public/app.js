@@ -1850,8 +1850,8 @@ function openChannelMenu(e, c) {
       const lbl = mu > 0 ? `Silenciado até ${new Date(mu).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "Silenciado";
       m.append(el("div", "ctx-label", lbl));
       btn("Ativar notificações", "ph-bold ph-bell-ringing", () => { close(); setNotifMode(c.id, "all"); toast("Notificações ligadas"); });
-    } else btn("Silenciar canal", "ph-bold ph-caret-right", () => muteMenu(), "has-sub");
-    btn("Notificações", "ph-bold ph-caret-right", () => notifMenu(), "has-sub");
+    } else btn("Silenciar canal", "ph-bold ph-bell-slash", () => muteMenu(), "has-sub");
+    btn("Notificações", "ph-bold ph-bell", () => notifMenu(), "has-sub");
     if (can("manageChannels") && !c.discord && !c.dm) {
       sep();
       btn("Editar canal", "ph-bold ph-gear", () => { close(); openChannelEdit(c); });
@@ -2818,7 +2818,7 @@ const Notes = {
 };
 function lcNote(uid) {
   const sec = lcSection("nota");
-  const ta = Object.assign(el("textarea", "lc-note"), { placeholder: "Clique para escrever uma nota (só você vê)", maxLength: 256, rows: 1, value: Notes.get(uid) });
+  const ta = Object.assign(el("textarea", "lc-note"), { placeholder: "Adicionar uma nota", title: "Só você vê esta nota", maxLength: 256, rows: 1, value: Notes.get(uid) });
   const fit = () => { ta.style.height = "auto"; ta.style.height = Math.min(120, ta.scrollHeight) + "px"; };
   ta.oninput = () => { Notes.set(uid, ta.value); fit(); };
   ta.onclick = ta.onkeydown = ta.onpointerdown = (e) => e.stopPropagation();
