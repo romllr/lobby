@@ -3621,17 +3621,73 @@ html .composer textarea { font-size: 14.5px; line-height: 20px; }
 .link-card b { font-size: 13.5px; line-height: 1.35; }
 .link-card span { font-size: 12px; }
 
-/* Voz e video: caixas que abrem e fecham juntinhas e com o titulo centralizado */
-#settings .pane[data-pane="voz"] .sg.fold { margin-bottom: 0; }
-#settings .pane[data-pane="voz"] .sg.fold + .sg.fold { margin-top: -12px; }
-#settings .pane[data-pane="voz"] .sg.fold > h3.sg-h { min-height: 56px; padding: 0 24px !important; box-sizing: border-box; }
-#settings .pane[data-pane="voz"] .sg.fold:not(.closed) > h3.sg-h { margin-bottom: 0; border-bottom: 1px solid var(--line); }
-#settings .pane[data-pane="voz"] .sg.fold > h3.sg-h::after { flex: none; margin-right: 2px; transform: rotate(45deg) translate(-2px, -2px); }
-#settings .pane[data-pane="voz"] .sg.fold.closed > h3.sg-h::after { transform: rotate(-45deg); }
 
-/* Conversas: cabecalho e busca com a mesma margem de 16px, sem encostar na borda */
-.dm-pop .pp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 12px 12px 8px 16px; border: 0; }
-.dm-pop .pp-head b { font: 600 15px/1.3 var(--font); }
-.dm-pop .dm-q { width: auto; height: 36px; margin: 0 16px 8px; padding: 0 12px; box-sizing: border-box; font-size: 14px; }
-.dm-pop .dm-list { padding: 0 8px 12px; }
-.dm-pop .dm-list > :not(.dm-item):not(.dm-sec) { padding: 20px 16px; text-align: center; font-size: 13.5px; color: var(--faint); }
+/* =====================================================================
+   SISTEMA DE CAIXAS (2026-11-30): um respiro so para todo o app.
+   Toda caixa nova usa estes tokens em vez de medidas proprias.
+   ===================================================================== */
+:root {
+  --box-pad: 16px;      /* margem interna das caixas flutuantes (titulo, busca, texto) */
+  --box-pad-lg: 24px;   /* margem interna dos cartoes das configuracoes */
+  --box-gap: 12px;      /* entre caixas vizinhas */
+  --box-r: 12px;        /* canto das caixas */
+  --item-r: 6px;        /* canto dos itens de lista e menu */
+  --item-h: 36px;       /* altura dos itens de menu */
+  --head-h: 56px;       /* altura dos titulos de caixa */
+}
+/* 1. caixas flutuantes: titulo, busca e lista com a mesma margem */
+html :is(.pop-panel, .dm-pop, .mic-pop, .sb-pop, .emoji-pop, .react-pop, .mention-pop, .thumb-pop) { border-radius: var(--box-r); }
+html :is(.pop-panel, .dm-pop) > .pp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; margin: 0; padding: 8px 8px 4px var(--box-pad); border: 0; box-sizing: border-box; }
+html :is(.pop-panel, .dm-pop) > .pp-head b { font: 600 15px/1.3 var(--font); }
+html :is(.pop-panel, .dm-pop) > :is(input, .text-in, .dm-q, .pp-search) { width: auto; height: 36px; margin: 4px var(--box-pad) 8px; padding: 0 12px; box-sizing: border-box; font-size: 14px; }
+html :is(.pop-panel, .dm-pop) > :is(.pp-body, .dm-list) { padding: 0 8px 8px; }
+html :is(.pop-panel, .dm-pop) :is(.pp-body, .dm-list) > :not(button):not(a):not(.dm-sec):not([class*="item"]):not([class*="row"]) { padding: 20px var(--box-pad); text-align: center; font-size: 13.5px; color: var(--faint); }
+html :is(.sb-pop, .emoji-pop, .mic-pop, .react-pop, .mention-pop) { padding: var(--box-gap); }
+/* 2. menus: itens da mesma altura e margem */
+html :is(.ctx-menu, .srv-menu, .st-menu) { padding: 6px; border-radius: 10px; }
+html :is(.ctx-menu, .srv-menu, .st-menu) > button { min-height: var(--item-h); padding: 0 10px; border-radius: var(--item-r); gap: 10px; box-sizing: border-box; }
+html :is(.ctx-menu, .srv-menu, .st-menu) .sep { margin: 4px 8px; }
+/* 3. configuracoes: cartoes com a mesma margem, titulo e linhas alinhados na mesma coluna */
+html .settings.full .pane { gap: var(--box-gap); }
+html .settings .sg > h3.sg-h, html .settings .sg > .sg-h { min-height: var(--head-h); padding: 16px var(--box-pad-lg) 8px !important; box-sizing: border-box; font-size: 15px; }
+html .settings .sg-hx { min-height: var(--head-h); padding: 12px 16px 8px var(--box-pad-lg) !important; box-sizing: border-box; }
+html .settings .sg-row { padding: 12px var(--box-pad-lg); }
+html .settings .sg-row.col { padding: 16px var(--box-pad-lg) 20px; }
+html .settings.full .ns-card, html .settings.full .ap-pane > .ap-sec, html .settings.full .ap-pane > .ap-adv { padding: var(--box-pad-lg); border-radius: var(--box-r); }
+html .settings .sg { border-radius: var(--box-r); }
+/* caixas que abrem e fecham (Voz e video): titulo centralizado e caixas juntinhas */
+html #settings .pane .sg.fold { margin: 0 !important; }
+html #settings .pane .sg.fold > .sg-h { display: flex; align-items: center; justify-content: space-between; min-height: var(--head-h); padding: 0 var(--box-pad-lg) !important; margin: 0 !important; }
+html #settings .pane .sg.fold:not(.closed) > .sg-h { border-bottom: 1px solid var(--line); }
+html #settings .pane .sg.fold > .sg-h::after { flex: none; margin-right: 2px; transform: rotate(45deg) translate(-2px, -2px); }
+html #settings .pane .sg.fold.closed > .sg-h::after { transform: rotate(-45deg); }
+
+/* =====================================================================
+   PERFIL NO JEITO DO DISCORD (2026-11-30): secoes separadas por linha a esquerda, previa fixa a direita
+   ===================================================================== */
+html .pf-grid.dc { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; align-items: start; }
+html .pf-grid.dc .pf-form { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+html .pf-grid.dc .pf-sec { display: flex; flex-direction: column; gap: 8px; padding: 24px 0; border-bottom: 1px solid var(--line); }
+html .pf-grid.dc .pf-sec:first-child { padding-top: 0; }
+html .pf-grid.dc .pf-sec:last-child { border-bottom: 0; }
+html .pf-grid.dc .pf-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 4px; font: 600 15px/1.3 var(--font); color: var(--text); }
+html .pf-grid.dc .pf-h .count, html .pf-grid.dc .pf-h .link { font: 500 12.5px var(--font); color: var(--faint); }
+html .pf-grid.dc .pf-h .link { color: var(--link, var(--accent)); background: none; border: 0; padding: 0; cursor: pointer; }
+html .pf-grid.dc .pf-hint { margin: 0; font-size: 13px; line-height: 1.45; color: var(--faint); }
+html .pf-grid.dc .pf-btns { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+html .pf-grid.dc .pf-btns .btn { height: 36px; padding: 0 16px; font-size: 14px; }
+html .pf-grid.dc .text-in, html .pf-grid.dc #setName { width: 100%; height: 40px; padding: 0 12px; box-sizing: border-box; font-size: 15px; }
+html .pf-grid.dc textarea.text-in { height: auto; min-height: 96px; padding: 10px 40px 10px 12px; line-height: 1.45; resize: vertical; }
+html .pf-grid.dc #nsCard { gap: 12px; }
+html .pf-grid.dc #nsCard .ns-preview { margin: 4px 0; }
+html .pf-grid.dc .pf-preview { position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 980px) { html .pf-grid.dc { grid-template-columns: 1fr; } html .pf-grid.dc .pf-preview { position: static; order: -1; } }
+
+/* foto de perfil em video curto */
+.avatar.vid { position: relative; overflow: hidden; background-size: cover; background-position: center; }
+.avatar.vid > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .avatar.vid:not(:hover) > video { visibility: hidden; } }
+
+/* jogos favoritos sairam do perfil */
+.lc-games { display: none !important; }
+html .pf-grid.dc #nsCard .ns-preview { padding: 0; background: none; border: 0; }

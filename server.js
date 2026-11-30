@@ -203,6 +203,23 @@ function saveImage(dataUrl, maxBytes = MAX_IMAGE_BYTES, gifBytes = maxBytes) {
   return "/uploads/" + name;
 }
 
+// foto de perfil em video curto (mp4/webm ate 8 MB): salva o video e, com o mesmo nome, a imagem parada dele (.webp)
+// a imagem parada vai onde video nao funciona (notificacoes, Discord, cor da call)
+const MAX_VIDEO_AVATAR = 8 * 1024 * 1024;
+function saveVideoAvatar(dataUrl, posterUrl) {
+  const m = /^data:video\/(mp4|webm);base64,(.+)$/.exec(String(dataUrl || ""));
+  const p = /^data:image\/(webp|png|jpeg);base64,(.+)$/.exec(String(posterUrl || ""));
+  if (!m || !p) return null;
+  const buf = Buffer.from(m[2], "base64"), pb = Buffer.from(p[2], "base64");
+  if (buf.length > MAX_VIDEO_AVATAR || pb.length > 2 * 1024 * 1024) return null;
+  const hash = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 32);
+  const file = path.join(UPLOAD_DIR, hash + "." + m[1]);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
+  fs.writeFileSync(path.join(UPLOAD_DIR, hash + ".webp"), pb);
+  return "/uploads/" + hash + "." + m[1];
+}
+const stillAvatar = (u) => (typeof u === "string" ? u.replace(/\.(mp4|webm)$/, ".webp") : u);
+
 // cartao do perfil: bio, jogo favorito, fundo, estampa e mini mural (ate 6 imagens)
 const PATTERNS = ["none", "dots", "stripes", "checks", "hearts", "stars", "grid"];
 // blinkies do cartao (arquivos em public/blinkies, lista em index.json)
@@ -929,7 +946,7 @@ io.on("connection", (socket) => {
   });
 
   // mudar apelido, cor e foto (PNG/JPG/WEBP ou GIF animado)
-  socket.on("profile", ({ name, color, avatar, style, banner, perfil } = {}, ack) => {
+  socket.on("profile", ({ name, color, avatar, avatarPoster, style, banner, perfil } = {}, ack) => {
     if (perfil !== undefined) me.perfil = cleanPerfil(perfil, me.perfil);
     if (banner === null) me.banner = null;
     else if (typeof banner === "string" && banner.startsWith("data:")) {
@@ -942,7 +959,7 @@ io.on("connection", (socket) => {
     if (style !== undefined) me.style = cleanStyle(style);
     if (avatar === null) me.avatar = s ? s.avatar : null;
     else if (typeof avatar === "string" && avatar.startsWith("data:")) {
-      const url = saveImage(avatar, 6 * 1024 * 1024, MAX_GIF_BYTES);
+      const url = avatar.startsWith("data:video/") ? saveVideoAvatar(avatar, avatarPoster) : saveImage(avatar, 6 * 1024 * 1024, MAX_GIF_BYTES);
       if (url) me.avatar = url;
     }
     db.profiles[uid] = { ...(db.profiles[uid] || {}), ...publicProfile() };
@@ -1343,7 +1360,7 @@ io.on("connection", (socket) => {
       }
       if (!body && !file) return reply({ ok: false });
       try {
-        const msg = await bridge.send({ channelId, uid: me.uid, name: me.name, avatarUrl: absoluteUrl(me.avatar), text: body, file });
+        const msg = await bridge.send({ channelId, uid: me.uid, name: me.name, avatarUrl: absoluteUrl(stillAvatar(me.avatar)), text: body, file });
         if (msg) io.emit("message", msg);
         reply({ ok: true });
       } catch (e) {

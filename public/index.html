@@ -542,113 +542,98 @@
         <h2 class="set-title" id="setTitle">Perfil</h2>
 
       <section class="pane" data-pane="perfil">
-        <div class="pf-grid">
+        <div class="pf-grid dc">
         <div class="pf-form">
-        <section class="ns-card">
-          <div class="ns-hgroup"><span class="ns-title">Foto e capa</span><p class="ns-desc">A capa fica no topo do seu cartão. Sem capa, o cartão usa as cores do seu nome.</p></div>
-          <div class="id-list">
-            <div class="id-row">
-              <span class="id-l"><b>Foto</b><small>Foto ou GIF animado de até 15 MB</small></span>
-              <span class="id-c">
-                <button type="button" id="avatarRemove" class="btn ghost sm danger-txt">Remover</button>
-                <label class="btn ghost sm">Trocar foto<input id="avatarFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden /></label>
-              </span>
+          <div class="pf-sec">
+            <label class="pf-h" for="setName">Nome de exibição</label>
+            <input id="setName" class="text-in" maxlength="32" autocomplete="off" />
+          </div>
+          <div class="pf-sec">
+            <label class="pf-h" for="pcSub">Status <span class="count" id="pcSubCount">0/60</span></label>
+            <input id="pcSub" maxlength="60" class="text-in" placeholder="O que você está fazendo?" autocomplete="off" />
+          </div>
+          <div class="pf-sec">
+            <span class="pf-h">Avatar</span>
+            <div class="pf-btns">
+              <label class="btn primary sm">Mudar avatar<input id="avatarFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label>
+              <button type="button" id="avatarRemove" class="btn ghost sm">Remover avatar</button>
             </div>
-            <div class="id-row">
-              <span class="id-l"><b>Capa</b><small>Foto ou GIF animado de até 15 MB</small></span>
-              <span class="id-c">
-                <button type="button" id="setBannerRemove" class="btn ghost sm danger-txt">Remover</button>
-                <label class="btn ghost sm">Trocar capa<input id="setBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden /></label>
-              </span>
+            <p class="pf-hint">Foto, GIF de até 15 MB ou vídeo curto (MP4 ou WebM, até 15 segundos e 6 MB).</p>
+          </div>
+          <div class="pf-sec">
+            <span class="pf-h">Capa</span>
+            <div class="pf-btns">
+              <label class="btn primary sm">Mudar capa<input id="setBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden /></label>
+              <button type="button" id="setBannerRemove" class="btn ghost sm">Remover capa</button>
+            </div>
+            <p class="pf-hint">Foto ou GIF de até 15 MB. Sem capa, o perfil usa a cor abaixo.</p>
+          </div>
+          <div class="pf-sec">
+            <span class="pf-h">Cor do perfil <button type="button" class="link" id="pcBgReset">Usar a do tema</button></span>
+            <div class="ns-row">
+              <div id="pcBgs" class="swatches"></div>
+              <label class="swatch-pick" title="Outra cor"><input type="color" id="pcBgPick" /><span>+</span></label>
             </div>
           </div>
-        </section>
-        <section class="ns-card pf-fields">
-          <label class="field"><span class="field-top">Apelido</span>
-            <input id="setName" maxlength="32" autocomplete="off" />
-          </label>
-          <label class="field"><span class="field-top">Frase de status <span class="count" id="pcSubCount">0/60</span></span>
-            <input id="pcSub" maxlength="60" class="text-in" placeholder="Aparece num balão ao lado da sua foto" autocomplete="off" />
-          </label>
-          <label class="field"><span class="field-top">Sobre mim <span class="count" id="pcBioCount">0/190</span></span>
-              <div class="pc-bio">
-                <textarea id="pcBio" maxlength="190" rows="4" class="text-in" placeholder="Conta um pouco de você. Dá para usar os emojis do servidor."></textarea>
-                <button type="button" class="icon-btn" id="pcBioEmoji" title="Emojis do servidor" aria-label="Emojis do servidor"><i class="ph-bold ph-smiley"></i></button>
+          <div class="pf-sec">
+            <label class="pf-h" for="pcBio">Sobre mim <span class="count" id="pcBioCount">0/190</span></label>
+            <p class="pf-hint">Dá para usar os emojis do servidor.</p>
+            <div class="pc-bio">
+              <textarea id="pcBio" maxlength="190" rows="4" class="text-in"></textarea>
+              <button type="button" class="icon-btn" id="pcBioEmoji" title="Emojis do servidor" aria-label="Emojis do servidor"><i class="ph-bold ph-smiley"></i></button>
+            </div>
+          </div>
+          <div class="pf-sec" id="nsCard">
+            <div class="pf-h">Estilo do nome
+              <div class="seg-mini" id="nsMode">
+                <label><input type="radio" name="nsMode" value="cor" /><span>Cor única</span></label>
+                <label><input type="radio" name="nsMode" value="grad" /><span>Degradê</span></label>
               </div>
-            </label>
-          <div class="field"><span class="field-top">Top 5 jogos <span class="count">o primeiro é o favorito</span></span>
-              <div class="pc-games" id="pcGames"></div>
             </div>
-          <div class="field"><span class="field-top">Fotos <span class="count">até 6, imagens ou GIFs</span></span>
-              <div id="pcMural" class="pc-mural"></div>
+            <div class="ns-preview"><div id="nsPrevAvatar"></div><span class="preview-name" id="setPreview"></span></div>
+            <div id="nsColorBox" class="ns-row">
+              <div id="setColors" class="swatches"></div>
+              <label class="swatch-pick" title="Outra cor"><input type="color" id="setCustomColor" /><span>+</span></label>
             </div>
-          <div class="field"><span class="field-top">Cor do cartão <button type="button" class="link" id="pcBgReset">Usar a do tema</button></span>
-              <div class="ns-row">
-                <div id="pcBgs" class="swatches"></div>
-                <label class="swatch-pick" title="Outra cor"><input type="color" id="pcBgPick" /><span>+</span></label>
+            <div id="nsGradBox" class="ns-row col">
+              <div class="ns-presets" id="nsPresets"></div>
+              <div class="ns-stops">
+                <span class="ns-sub">Suas cores</span>
+                <label class="swatch-pick filled"><input type="color" id="nsC1" title="Cor 1" /></label>
+                <label class="swatch-pick filled"><input type="color" id="nsC2" title="Cor 2" /></label>
+                <label class="swatch-pick filled" id="nsC3wrap"><input type="color" id="nsC3" title="Cor 3" /></label>
+                <button type="button" class="chip-btn" id="nsUse3Btn">+ 3ª cor</button>
               </div>
             </div>
-        </section>
-        <section class="ns-card" id="nsCard">
-          <div class="ns-head">
-            <div class="ns-hgroup"><span class="ns-title">Aparência do nome</span><p class="ns-desc">Como seu nome aparece no chat, na lista e no cartão.</p></div>
-            <div class="seg-mini" id="nsMode">
-              <label><input type="radio" name="nsMode" value="cor" /><span>Cor única</span></label>
-              <label><input type="radio" name="nsMode" value="grad" /><span>Degradê</span></label>
+            <div class="ns-row anim">
+              <span class="ns-sub">Animação</span>
+              <div class="chips-mini" id="nsAnim">
+                <label><input type="radio" name="nsAnim" value="none" /><span>Nenhuma</span></label>
+                <label><input type="radio" name="nsAnim" value="shimmer" /><span>Brilho</span></label>
+                <label><input type="radio" name="nsAnim" value="rainbow" /><span>Arco-íris</span></label>
+                <label><input type="radio" name="nsAnim" value="glow" /><span>Neon</span></label>
+                <label><input type="radio" name="nsAnim" value="wave" /><span>Onda</span></label>
+                <label><input type="radio" name="nsAnim" value="breathe" /><span>Respirar</span></label>
+              </div>
             </div>
           </div>
-
-          <div class="ns-preview"><div id="nsPrevAvatar"></div><span class="preview-name" id="setPreview"></span></div>
-
-          <div id="nsColorBox" class="ns-row">
-            <div id="setColors" class="swatches"></div>
-            <label class="swatch-pick" title="Outra cor"><input type="color" id="setCustomColor" /><span>+</span></label>
+          <div class="pf-sec">
+            <span class="pf-h">Fotos <span class="count">até 6, imagens ou GIFs</span></span>
+            <div id="pcMural" class="pc-mural"></div>
           </div>
-
-          <div id="nsGradBox" class="ns-row col">
-            <div class="ns-presets" id="nsPresets"></div>
-            <div class="ns-stops">
-              <span class="ns-sub">Suas cores</span>
-              <label class="swatch-pick filled"><input type="color" id="nsC1" title="Cor 1" /></label>
-              <label class="swatch-pick filled"><input type="color" id="nsC2" title="Cor 2" /></label>
-              <label class="swatch-pick filled" id="nsC3wrap"><input type="color" id="nsC3" title="Cor 3" /></label>
-              <button type="button" class="chip-btn" id="nsUse3Btn">+ 3ª cor</button>
-            </div>
-          </div>
-
-          <div class="ns-row anim">
-            <span class="ns-sub">Animação</span>
-            <div class="chips-mini" id="nsAnim">
-              <label><input type="radio" name="nsAnim" value="none" /><span>Nenhuma</span></label>
-              <label><input type="radio" name="nsAnim" value="shimmer" /><span>Brilho</span></label>
-              <label><input type="radio" name="nsAnim" value="rainbow" /><span>Arco-íris</span></label>
-              <label><input type="radio" name="nsAnim" value="glow" /><span>Neon</span></label>
-              <label><input type="radio" name="nsAnim" value="wave" /><span>Onda</span></label>
-              <label><input type="radio" name="nsAnim" value="breathe" /><span>Respirar</span></label>
-            </div>
-          </div>
-        </section>
         </div>
         <aside class="pf-preview">
-          <span class="pf-label">Prévia do cartão</span>
+          <span class="pf-h">Prévia</span>
           <div id="pfCard" class="pf-card"></div>
-          <p class="pf-note">Do jeito que a galera vê quando clica no seu nome.</p>
         </aside>
         </div>
         <div class="pf-legacy" hidden>
-          <div class="id-hero">
-            <div class="banner-edit" id="setBannerPreview"><span>Sem capa: usa as cores do seu nome</span></div>
-            <div class="id-av"><div id="setAvatar" class="avatar"></div></div>
-          </div>
-        <section class="ns-card pc-entry">
-          <div class="pc-entry-text">
-            <div class="ns-hgroup"><span class="ns-title">Cartão do perfil</span><p class="ns-desc">O que aparece quando alguém clica no seu nome: sobre mim, jogo favorito, fundo, estampa e fotos.</p></div>
-            <button type="button" class="btn primary" id="pcOpenStudio"><i class="ph-bold ph-pencil-simple"></i> Editar cartão</button>
-          </div>
-          <button type="button" class="pc-thumb" id="pcThumb" title="Abrir o editor do cartão" aria-label="Abrir o editor do cartão"></button>
-        </section>
-        <section class="ns-card" id="nsCard">        </div>
-
+          <div class="banner-edit" id="setBannerPreview"></div>
+          <div id="setAvatar" class="avatar"></div>
+          <div class="pc-games" id="pcGames"></div>
+          <button type="button" id="pcOpenStudio"></button>
+          <button type="button" id="pcThumb"></button>
+        </div>
       </section>
 
       <section class="pane ap-pane" data-pane="tema" hidden>

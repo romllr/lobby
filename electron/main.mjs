@@ -662,13 +662,13 @@ ipcMain.handle("profile:get", () => {
   };
 });
 
-const PROFILE_KEYS = ["nome", "cor", "avatar", "tema", "audio", "usarDiscord", "estilo", "capa", "meusTemas", "perfil", "versaoVista", "notifCanais", "silenciarAte", "ocultarSilenciados", "favoritos"];
+const PROFILE_KEYS = ["nome", "cor", "avatar", "avatarPoster", "tema", "audio", "usarDiscord", "estilo", "capa", "meusTemas", "perfil", "versaoVista", "notifCanais", "silenciarAte", "ocultarSilenciados", "favoritos"];
 ipcMain.handle("steam:run", (_e, appid) => { const n = Number(appid); if (Number.isInteger(n) && n > 0) shell.openExternal(`steam://run/${n}`); });
 ipcMain.handle("idle:seconds", () => { try { return powerMonitor.getSystemIdleTime(); } catch { return 0; } });
 ipcMain.handle("profile:set", (_e, patch = {}) => {
   const p = loadPrefs();
   for (const k of PROFILE_KEYS) if (k in patch) p.profile[k] = patch[k];
-  if (typeof p.profile.avatar === "string" && p.profile.avatar.length > 8 * 1024 * 1024) delete p.profile.avatar;
+  if (typeof p.profile.avatar === "string" && p.profile.avatar.length > 12 * 1024 * 1024) { delete p.profile.avatar; delete p.profile.avatarPoster; }
   savePrefs(p);
 });
 

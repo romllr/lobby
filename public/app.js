@@ -417,6 +417,7 @@ function cornerNotify(n) {
   const cs = getComputedStyle(document.documentElement);
   const col = (k) => cs.getPropertyValue(k).trim();
   const payload = { ...n, colors: { bg: col("--bg1"), text: col("--text"), muted: col("--muted"), line: col("--line"), accent: col("--accent") } };
+  if (payload.avatar) payload.avatar = stillAv(payload.avatar);
   if (payload.avatar && payload.avatar.startsWith("/")) payload.avatar = location.origin + payload.avatar;
   if (window.lobbyDesktop?.notify) return window.lobbyDesktop.notify(payload);
   // no navegador: aviso do sistema
@@ -2386,9 +2387,20 @@ function stillOf(url) {
   }
   return gifStill.get(url);
 }
+// foto de perfil em video curto: o video toca mudo em loop por cima da imagem parada
+const isVideoAv = (url) => /\.(mp4|webm)(\?|$)/i.test(String(url || "")) || /^data:video\//.test(String(url || ""));
+const stillAv = (url) => (url && /\.(mp4|webm)(\?|$)/i.test(url) ? url.replace(/\.(mp4|webm)(\?|$)/i, ".webp$2") : url);
 function avatarEl(u, size = "") {
   const a = el("div", "avatar" + (size ? " " + size : ""));
-  if (u.avatar && isGif(u.avatar)) {
+  if (u.avatar && isVideoAv(u.avatar)) {
+    a.classList.add("vid");
+    const poster = u.avatarPoster || stillAv(u.avatar);
+    if (poster && !/^data:video/.test(poster)) a.style.backgroundImage = `url("${poster}")`;
+    const v = el("video");
+    Object.assign(v, { src: u.avatar, muted: true, loop: true, autoplay: true, playsInline: true });
+    v.setAttribute("muted", ""); v.setAttribute("aria-hidden", "true");
+    a.append(v);
+  } else if (u.avatar && isGif(u.avatar)) {
     a.classList.add("gif");
     a.style.setProperty("--av-anim", `url("${u.avatar}")`);
     stillOf(u.avatar).then((still) => { if (still) a.style.backgroundImage = `url("${still}")`; else a.classList.add("gif-live"); });
@@ -3646,7 +3658,7 @@ function syncProfile() {
   if (p.nome) payload.name = p.nome;
   const mark = (d) => d.length + ":" + d.slice(-48);
   const fresh = (key, data, has) => !(has && store.get(key) === mark(data));
-  if (p.avatar && fresh("sincFoto", p.avatar, S.me?.avatar)) payload.avatar = p.avatar;
+  if (p.avatar && fresh("sincFoto", p.avatar, S.me?.avatar)) { payload.avatar = p.avatar; if (isVideoAv(p.avatar)) payload.avatarPoster = p.avatarPoster || null; }
   if (p.capa && fresh("sincCapa", p.capa, S.me?.banner)) payload.banner = p.capa;
   if (p.perfil) payload.perfil = p.perfil;
   S.socket.emit("profile", payload);
@@ -4111,6 +4123,13 @@ $("#avatarFile").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   e.target.value = "";
   if (!f) return;
+  if (/^video\/(mp4|webm)$/.test(f.type)) {
+    const got = await readAvatarVideo(f);
+    if (!got) return;
+    draft.avatar = got.video; draft.avatarPoster = got.poster;
+    return renderSettings();
+  }
+  draft.avatarPoster = null;
   // foto parada: a pessoa ajusta a posicao e o zoom. GIF fica intacto para continuar animado.
   const data = await readImageFile(f, CROP.avatar);
   if (!data) return;
@@ -4130,7 +4149,28 @@ function squareAvatar(dataUrl) {
     img.src = dataUrl;
   });
 }
-$("#avatarRemove").onclick = () => { draft.avatar = null; renderSettings(); };
+$("#avatarRemove").onclick = () => { draft.avatar = null; draft.avatarPoster = null; renderSettings(); };
+// foto de perfil em video curto: ate 6 MB e 15 segundos; a imagem parada sai do primeiro quadro (centro quadrado)
+const MAX_AVATAR_VIDEO = 6 * 1024 * 1024;
+async function readAvatarVideo(f) {
+  if (f.size > MAX_AVATAR_VIDEO) { toast("Vídeo grande demais: o limite é 6 MB."); return null; }
+  const url = URL.createObjectURL(f);
+  try {
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
+    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
+    if (v.duration > 15.5) { toast("Vídeo longo demais: use até 15 segundos."); return null; }
+    v.currentTime = Math.min(0.1, v.duration / 2 || 0);
+    await new Promise((res) => { v.onseeked = res; setTimeout(res, 1500); });
+    const s = Math.min(v.videoWidth, v.videoHeight), c = document.createElement("canvas");
+    c.width = c.height = 256;
+    c.getContext("2d").drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, 256, 256);
+    const poster = c.toDataURL("image/webp", 0.9);
+    const video = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(null); r.readAsDataURL(f); });
+    return video ? { video, poster } : null;
+  } catch { toast("Não deu para abrir esse vídeo. Use MP4 ou WebM."); return null; }
+  finally { URL.revokeObjectURL(url); }
+}
 
 $("#settings").addEventListener("close", async () => {
   stopMicTest();
@@ -4139,12 +4179,12 @@ $("#settings").addEventListener("close", async () => {
   const nome = $("#setName").value.trim() || S.me.name;
   const estilo = draftStyle();
   const patch = { nome, cor: draft.cor, tema: draft.tema, estilo, perfil: draft.perfil };
-  if (draft.avatar !== undefined) patch.avatar = draft.avatar;
+  if (draft.avatar !== undefined) { patch.avatar = draft.avatar; patch.avatarPoster = draft.avatarPoster || null; }
   if (draft.banner !== undefined) patch.capa = draft.banner;
   await Profile.save(patch);
   T.apply(draft.tema);
   const payload = { name: nome, color: draft.cor, style: estilo, perfil: draft.perfil };
-  if (draft.avatar !== undefined) payload.avatar = draft.avatar;
+  if (draft.avatar !== undefined) { payload.avatar = draft.avatar; if (draft.avatarPoster) payload.avatarPoster = draft.avatarPoster; }
   if (draft.banner !== undefined) payload.banner = draft.banner;
   S.socket.emit("profile", payload);
   draft = null;
@@ -6819,7 +6859,7 @@ $("#cMicMore").onclick = async (e) => {
 const tintCache = new Map();
 function tintTile(t, u) {
   const prof = S.profiles?.[u.uid] || {};
-  const src = u.avatar || prof.avatar;
+  const src = stillAv(u.avatar || prof.avatar);
   const fallback = T.color(u.color || prof.color);
   t.style.setProperty("--tile-tint", fallback);
   if (!src) return;
