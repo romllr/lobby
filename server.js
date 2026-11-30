@@ -922,7 +922,9 @@ io.on("connection", (socket) => {
   };
   // dona do servidor: quem abre pelo proprio PC (nao veio pelo tunel)
   const h = socket.handshake;
-  const fromThisPc = !h.headers["cf-connecting-ip"] && /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(h.address);
+  // no VPS (endereco fixo) todo mundo chega pelo Caddy, que esta na mesma maquina: ninguem "abre pelo proprio PC";
+  // a dona continua dona pela identidade dela (db.ownerUid)
+  const fromThisPc = !process.env.PUBLIC_URL && !h.headers["cf-connecting-ip"] && /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(h.address);
   const local = fromThisPc && !opts.standIn; // servidor substituto: quem segura nao vira dono
   if (local && !db.ownerUid) { db.ownerUid = uid; saveDb(); }
   me.owner = local || uid === db.ownerUid;
@@ -1163,6 +1165,8 @@ io.on("connection", (socket) => {
   // app desktop: pode segurar o servidor se o dono sair
   socket.on("can-host", () => {
     if (fromThisPc) return; // quem esta hospedando agora nao entra na fila
+    // servidor no VPS (ligado 24 h): ninguem vira substituto nem guarda copia do servidor no PC
+    if (process.env.PUBLIC_URL) return;
     hostable.set(socket.id, { uid, name: me.name, at: hostable.get(socket.id)?.at || Date.now() });
     broadcastSuccession();
   });

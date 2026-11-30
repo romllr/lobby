@@ -424,7 +424,8 @@ async function resolveCode(codigo, lastUrl, { quick = false } = {}) {
   } catch {
     return { erro: "Sem internet, ou o serviço de avisos está fora do ar." };
   }
-  if (!latest || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(latest)) {
+  // link do tunel (muda a cada vez) ou endereco fixo de um servidor no VPS; de qualquer jeito o codigo e conferido no proprio servidor
+  if (!latest || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(latest)) {
     return { erro: "Servidor desligado. Peça para o dono abrir o Lobby e ligar o servidor." };
   }
   // o link novo pode levar alguns segundos para funcionar depois de ligado
@@ -478,11 +479,13 @@ async function fetchIcon(base, rel, max = 3 * 1024 * 1024) {
   } catch { return null; }
 }
 
+// o servidor da dona agora mora num VPS (config.servidorRemoto): o app dela entra la como cliente
+const remoteHome = () => { const u = loadConfig().servidorRemoto; return /^https:\/\/[a-z0-9.-]+$/i.test(u || "") ? u : null; };
 function hostInfo() {
   const c = loadConfig();
   return {
     icone: myServerIcon(), capa: myServerBanner(), usos: c.usos || 0,
-    nome: c.nomeDoServidor, senha: c.senha, codigo: c.codigo, hosting: !!srv, link: srv?.link || null,
+    nome: c.nomeDoServidor, senha: c.senha, codigo: c.codigo, hosting: !!srv || !!remoteHome(), link: srv?.link || remoteHome() || null, remoto: !!remoteHome(),
     usadoEm: c.usadoEm || 0, kitty: { youtube: !!c.youtubeKey, spotify: !!(c.spotifyClientId && c.spotifyClientSecret) },
     discord: c.discordBot?.token ? { guildName: c.discordBot.guildName || "", on: !!srv?.bridge?.on } : null,
   };
@@ -556,6 +559,7 @@ async function ensureAppId() {
 
 ipcMain.handle("host:start", async () => {
   if (srv) return { ok: true, ...hostInfo() };
+  if (remoteHome()) return { ok: true, ...hostInfo() }; // servidor no VPS: nada para ligar aqui
   loadConfig();
   await ensureAppId();
   await reclaimFromStandIn().catch((e) => send("host:log", "Não deu para pegar os dados do substituto: " + e.message));
@@ -583,6 +587,14 @@ ipcMain.handle("host:start", async () => {
 });
 
 function openMine() {
+  const remote = remoteHome();
+  if (remote && !srv) {
+    markVisit();
+    const codigo = loadConfig().codigo;
+    navPush({ kind: "server", key: codigo });
+    openPage(codigo, remote, { codigo, host: false, url: remote });
+    return true;
+  }
   if (!srv) return false;
   markVisit();
   const cfg = loadConfig();
@@ -620,6 +632,7 @@ ipcMain.handle("servers:open", (_e, key) => {
 
 async function openServer(s) {
   if (s.codigo && s.codigo === loadConfig().codigo) {
+    if (!srv && remoteHome()) { openMine(); return { ok: true }; }
     if (!srv) return { ok: false, erro: "Esse é o seu servidor. Use 'Ligar e entrar'." };
     openMine();
     return { ok: true };
