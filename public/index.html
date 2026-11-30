@@ -356,45 +356,52 @@
         <nav class="tabs vertical">
           <button type="button" data-pane="geral" class="on">Visão geral</button>
           <button type="button" data-pane="cargos">Cargos</button>
+        </nav>
+        <div class="set-cat">Moderação</div>
+        <nav class="tabs vertical">
           <button type="button" data-pane="bans">Banimentos</button>
         </nav>
       </div></aside>
       <div class="set-main" tabindex="-1" autofocus><div class="set-main-in">
         <h2 class="set-title" id="srvSetTitle">Visão geral</h2>
-        <section class="pane" data-pane="geral">
-          <section class="ns-card">
-          <div class="field">Nome do servidor
-            <div class="row-btns">
-              <input id="srvNameInput" maxlength="40" class="text-in" style="flex:1" />
-              <button type="button" class="btn primary" id="srvNameSave" hidden>Salvar nome</button>
-            </div>
-          </div>
-          <div class="field">Avisos da Steam <span class="hint">O bot posta neste canal as atualizações dos jogos que a galera joga e as promoções desses jogos.</span>
-            <select id="srvSteamChannel" class="text-in"></select>
-          </div>
-          <div class="field">Capa do servidor <span class="hint">Aparece atrás do nome, no topo da barra lateral.</span>
-            <div class="banner-edit" id="srvBannerPreview"><span>Sem capa</span></div>
-            <div class="row-btns">
-              <label class="btn ghost" style="padding:8px 14px">Trocar capa
-                <input id="srvBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden />
+        <section class="pane sv-dc" data-pane="geral">
+          <div class="sv-top">
+            <div class="sv-icon">
+              <label class="sv-icon-wrap" title="Mudar ícone">
+                <div id="srvIconPreview" class="server-icon-lg">L</div>
+                <span class="sv-icon-hover">Mudar<br>ícone</span>
+                <input id="srvIconFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
               </label>
-              <button type="button" id="srvBannerRemove" class="link">Remover capa</button>
-              <span class="hint">Foto (você ajusta a posição e o zoom) ou GIF animado de até 15 MB.</span>
+              <button type="button" id="srvIconRemove" class="link sv-rm">Remover</button>
             </div>
-          </div>
-          <div class="field">Foto do servidor
-            <div class="avatar-edit">
-              <div id="srvIconPreview" class="server-icon-lg">L</div>
-              <div class="btns">
-                <label class="btn ghost" style="padding:8px 14px">Trocar foto
-                  <input id="srvIconFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
-                </label>
-                <button type="button" id="srvIconRemove" class="link">Remover foto</button>
-                <span class="hint">Foto (você ajusta a posição e o zoom) ou GIF animado de até 15 MB. Aparece para todo mundo.</span>
+            <div class="sv-icon-txt">
+              <p>Recomendamos uma imagem de pelo menos 512×512 para o servidor. Pode ser GIF animado de até 15 MB.</p>
+              <label class="btn ghost sv-up" for="srvIconFile">Enviar imagem</label>
+            </div>
+            <div class="sv-name">
+              <label class="sv-h" for="srvNameInput">Nome do servidor</label>
+              <div class="row-btns">
+                <input id="srvNameInput" maxlength="40" class="text-in" style="flex:1" />
+                <button type="button" class="btn primary" id="srvNameSave" hidden>Salvar nome</button>
               </div>
             </div>
           </div>
-          </section>
+          <div class="sv-sec">
+            <label class="sv-h" for="srvSteamChannel">Canal de avisos da Steam</label>
+            <p class="sv-note">O bot posta neste canal as atualizações dos jogos que a galera joga e as promoções desses jogos.</p>
+            <select id="srvSteamChannel" class="text-in"></select>
+          </div>
+          <div class="sv-sec sv-banner">
+            <div class="sv-btxt">
+              <span class="sv-h">Capa do servidor</span>
+              <p class="sv-note">Aparece atrás do nome, no topo da lista de canais, e no cartão grande da tela inicial. Foto, GIF de até 15 MB, ou um vídeo: você escolhe um trecho curto e ele vira GIF.</p>
+              <div class="row-btns">
+                <label class="btn primary">Enviar capa<input id="srvBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label>
+                <button type="button" id="srvBannerRemove" class="link">Remover capa</button>
+              </div>
+            </div>
+            <div class="banner-edit sv-bprev" id="srvBannerPreview"><span>Sem capa</span></div>
+          </div>
         </section>
         <section class="pane" data-pane="bans" hidden>
           <p class="pane-desc">Quem está aqui não consegue entrar no servidor. Para banir, clique com o botão direito no nome da pessoa.</p>

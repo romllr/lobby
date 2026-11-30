@@ -3067,69 +3067,352 @@ function openServerSettings() {
   renderServerIcon();
   $("#serverSettings").showModal();
 }
-function renderRoleEditor() {
-  const box = $("#roleList");
-  box.innerHTML = "";
-  const roles = S.roles?.roles || [];
-  if (!roles.length) box.append(el("p", "hint", "Nenhum cargo ainda. Crie um e dê para os amigos clicando no nome deles."));
-  roles.forEach((r, i) => {
-    const row = el("div", "role-row");
-    const color = el("input");
-    color.type = "color";
-    color.value = r.color || "#a6adc8";
-    color.title = "Cor do nick";
-    color.onchange = () => S.socket.emit("role-update", { id: r.id, color: color.value });
-    const name = el("input");
-    name.value = r.name;
-    name.maxLength = 32;
-    name.onchange = () => S.socket.emit("role-update", { id: r.id, name: name.value });
-    const noColor = el("button", "icon-btn sm", "⊘");
-    noColor.title = "Sem cor (usa a cor da pessoa)";
-    noColor.onclick = () => S.socket.emit("role-update", { id: r.id, color: null });
-    const flags = el("div", "role-flags");
-    const mk = (label, key, tip) => {
-      const l = el("label", "check");
-      l.title = tip;
-      const c = el("input");
-      c.type = "checkbox";
-      c.checked = !!r[key];
-      c.onchange = () => S.socket.emit("role-update", { id: r.id, [key]: c.checked });
-      l.append(c, document.createTextNode(label));
-      return l;
+// =====================================================================
+// CARGOS COMO NO DISCORD (2026-11-30): lista com membros e busca; editor com a lista a esquerda
+// e as abas Exibicao, Permissoes e Membros, com a barra de "alteracoes nao salvas"
+// =====================================================================
+const ROLE_COLORS = ["#1abc9c", "#2ecc71", "#3498db", "#9b59b6", "#e91e63", "#f1c40f", "#e67e22", "#e74c3c", "#95a5a6", "#607d8b",
+  "#11806a", "#1f8b4c", "#206694", "#71368a", "#ad1457", "#c27c0e", "#a84300", "#992d22", "#979c9f", "#546e7a"];
+const RoleUI = { editing: null, tab: "exibicao", draft: null, base: "", q: "", pq: "", mq: "" };
+const roleMembers = (id) => Object.entries(S.roles?.members || {}).filter(([, ids]) => ids.includes(id)).map(([uid]) => uid);
+const roleEditable = (i) => !!(S.me?.owner || S.me?.uid === S.roles?.owner || (can("manageRoles") && topPosOf(S.me?.uid) < i));
+const roleSnap = (d) => JSON.stringify([d.name, d.color || null, !!d.hoist, d.perms || {}]);
+function roleShield(color) {
+  const s = el("span", "rl-shield");
+  s.innerHTML = '<i class="ph-fill ph-shield-chevron"></i>';
+  s.style.color = color || "var(--muted)";
+  return s;
+}
+function roleDirty() { return !!(RoleUI.draft && roleSnap(RoleUI.draft) !== RoleUI.base); }
+function roleStartEdit(id) {
+  const r = (S.roles?.roles || []).find((x) => x.id === id);
+  if (!r) { RoleUI.editing = null; return renderRoleEditor(); }
+  RoleUI.editing = id;
+  RoleUI.draft = { name: r.name, color: r.color || null, hoist: !!r.hoist, perms: { ...(r.perms || {}), ...(r.admin ? { admin: true } : {}) } };
+  RoleUI.base = roleSnap(RoleUI.draft);
+  renderRoleEditor();
+}
+async function roleLeaveEdit(to) {
+  if (roleDirty() && !(await LobbyUI.confirm("As alterações deste cargo ainda não foram salvas.", { title: "Sair sem salvar?", ok: "Sair sem salvar", danger: true }))) return false;
+  RoleUI.draft = null;
+  if (to === undefined) { RoleUI.editing = null; renderRoleEditor(); } else roleStartEdit(to);
+  return true;
+}
+function roleSave() {
+  const d = RoleUI.draft, id = RoleUI.editing;
+  if (!d || !id) return;
+  const perms = Object.fromEntries(PERM_LABELS.map(([k]) => [k, !!d.perms[k]]));
+  S.socket.emit("role-update", { id, name: (d.name || "").trim() || "novo cargo", color: d.color, hoist: d.hoist, admin: !!d.perms.admin, perms });
+  RoleUI.base = roleSnap(d);
+  toast("Cargo salvo!");
+  renderRoleEditor();
+}
+// arrastar para reordenar (o servidor troca de um em um)
+function roleDragList(list, rows) {
+  let dragId = null;
+  rows.forEach(([row, r]) => {
+    row.draggable = true;
+    row.ondragstart = (e) => { dragId = r.id; row.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; };
+    row.ondragend = () => { row.classList.remove("drag"); list.querySelectorAll(".drop").forEach((x) => x.classList.remove("drop")); };
+    row.ondragover = (e) => { if (!dragId || dragId === r.id) return; e.preventDefault(); row.classList.add("drop"); };
+    row.ondragleave = () => row.classList.remove("drop");
+    row.ondrop = (e) => {
+      e.preventDefault();
+      row.classList.remove("drop");
+      const roles = S.roles.roles, from = roles.findIndex((x) => x.id === dragId), to = roles.findIndex((x) => x.id === r.id);
+      if (from < 0 || to < 0 || from === to) return;
+      const dir = to < from ? -1 : 1;
+      for (let k = 0; k < Math.abs(to - from); k++) S.socket.emit("role-move", { id: dragId, dir });
+      dragId = null;
     };
-    flags.append(mk("Separar na lista de membros", "hoist", "Aparece num grupo próprio na lista de membros"));
-    const permBox = el("div", "perm-grid");
-    for (const [key, label, tip] of PERM_LABELS) {
-      const l = el("label", "check");
-      l.title = tip;
-      const c = el("input");
-      c.type = "checkbox";
-      c.checked = !!(r.perms?.[key] || (key === "admin" && r.admin));
-      c.onchange = () => S.socket.emit("role-update", { id: r.id, perms: { [key]: c.checked }, ...(key === "admin" ? { admin: c.checked } : {}) });
-      const txt = el("span");
-      txt.append(el("b", null, label), el("small", null, tip));
-      l.append(c, txt);
-      permBox.append(l);
-    }
-    const up = el("button", "icon-btn sm", "↑");
-    up.title = "Subir (cargo mais alto manda na cor)";
-    up.disabled = i === 0;
-    up.onclick = () => S.socket.emit("role-move", { id: r.id, dir: -1 });
-    const down = el("button", "icon-btn sm", "↓");
-    down.title = "Descer";
-    down.disabled = i === roles.length - 1;
-    down.onclick = () => S.socket.emit("role-move", { id: r.id, dir: 1 });
-    const del = el("button", "icon-btn sm danger", "🗑");
-    del.title = "Apagar cargo";
-    del.onclick = async () => (await LobbyUI.confirm(`Apagar o cargo "${r.name}"?`, { ok: "Apagar", danger: true })) && S.socket.emit("role-delete", r.id);
-    const count = Object.values(S.roles.members || {}).filter((ids) => ids.includes(r.id)).length;
-    const head = el("div", "role-head");
-    head.append(color, name, noColor, up, down, del);
-    row.append(head, flags, permBox, el("span", "hint", `${count} ${count === 1 ? "pessoa" : "pessoas"}`));
-    box.append(row);
   });
 }
-$("#roleCreate").onclick = () => S.socket.emit("role-create", { name: "novo cargo", color: T.color(T.ACCENTS[(S.roles?.roles?.length || 0) % T.ACCENTS.length]) });
+function renderRoleEditor() {
+  const box = $("#roleList");
+  if (!box) return;
+  const pane = box.closest(".pane");
+  pane.classList.add("roles-dc");
+  $("#roleCreate").hidden = true;
+  pane.querySelector(".pane-desc")?.setAttribute("hidden", "");
+  box.innerHTML = "";
+  const roles = S.roles?.roles || [];
+  const create = () => S.socket.emit("role-create", { name: "novo cargo", color: ROLE_COLORS[roles.length % ROLE_COLORS.length] }, (role) => role?.id && setTimeout(() => roleStartEdit(role.id), 150));
+  if (RoleUI.editing && !roles.some((r) => r.id === RoleUI.editing)) { RoleUI.editing = null; RoleUI.draft = null; }
+  // ---------- lista (visao geral) ----------
+  if (!RoleUI.editing) {
+    $("#srvSetTitle").textContent = "Cargos";
+    box.append(el("p", "rl-desc", "Use cargos para organizar a galera e dar permissões. O cargo mais alto com cor pinta o nome da pessoa."));
+    const bar = el("div", "rl-bar");
+    const q = Object.assign(el("input", "text-in rl-q"), { placeholder: "Procurar cargos", value: RoleUI.q });
+    q.oninput = () => { RoleUI.q = q.value; drawRows(); };
+    const add = el("button", "btn primary");
+    add.type = "button";
+    add.textContent = "Criar cargo";
+    add.disabled = !can("manageRoles");
+    add.onclick = create;
+    bar.append(q, add);
+    box.append(bar);
+    const head = el("div", "rl-head");
+    head.append(el("span", null, `Cargos — ${roles.length}`), el("span", null, "Membros"));
+    const list = el("div", "rl-list");
+    box.append(head, list);
+    function drawRows() {
+      list.innerHTML = "";
+      const n = RoleUI.q.trim().toLowerCase();
+      const shown = roles.map((r, i) => [r, i]).filter(([r]) => !n || r.name.toLowerCase().includes(n));
+      if (!roles.length) list.append(el("p", "rl-empty", "Nenhum cargo ainda. Crie o primeiro e dê para a galera."));
+      else if (!shown.length) list.append(el("p", "rl-empty", "Nenhum cargo com esse nome."));
+      const rows = [];
+      for (const [r, i] of shown) {
+        const row = el("div", "rl-row" + (roleEditable(i) ? "" : " locked"));
+        const grip = el("span", "rl-grip");
+        grip.innerHTML = '<i class="ph-bold ph-dots-six-vertical"></i>';
+        const nm = el("span", "rl-name");
+        nm.append(roleShield(r.color), el("b", null, r.name));
+        const cnt = el("span", "rl-count");
+        cnt.innerHTML = `<i class="ph-fill ph-user"></i> ${roleMembers(r.id).length}`;
+        const edit = el("button", "icon-btn rl-act");
+        edit.type = "button";
+        edit.title = roleEditable(i) ? "Editar cargo" : "Este cargo está acima do seu";
+        edit.innerHTML = roleEditable(i) ? '<i class="ph-bold ph-pencil-simple"></i>' : '<i class="ph-bold ph-lock-simple"></i>';
+        row.append(grip, nm, cnt, edit);
+        if (roleEditable(i)) { row.onclick = () => roleStartEdit(r.id); rows.push([row, r]); } else row.title = "Este cargo está acima do seu";
+        list.append(row);
+      }
+      if (!n) roleDragList(list, rows);
+    }
+    drawRows();
+    return;
+  }
+  // ---------- editor ----------
+  const idx = roles.findIndex((r) => r.id === RoleUI.editing);
+  const r = roles[idx];
+  const d = RoleUI.draft;
+  $("#srvSetTitle").textContent = "Cargos";
+  const wrap = el("div", "re-wrap");
+  // coluna da esquerda: voltar, +, lista
+  const side = el("aside", "re-side");
+  const top = el("div", "re-top");
+  const back = el("button", "re-back");
+  back.type = "button";
+  back.innerHTML = '<i class="ph-bold ph-arrow-left"></i> Voltar';
+  back.onclick = () => roleLeaveEdit();
+  const plus = el("button", "icon-btn");
+  plus.type = "button";
+  plus.title = "Criar cargo";
+  plus.innerHTML = '<i class="ph-bold ph-plus"></i>';
+  plus.onclick = async () => { if (await roleLeaveEdit(RoleUI.editing)) create(); };
+  top.append(back, plus);
+  const sl = el("div", "re-list");
+  const rows = [];
+  roles.forEach((x, i) => {
+    const b = el("button", "re-item" + (x.id === r.id ? " on" : "") + (roleEditable(i) ? "" : " locked"));
+    b.type = "button";
+    b.append(roleShield(x.color), el("span", null, x.name));
+    if (roleEditable(i)) { b.onclick = () => x.id !== r.id && roleLeaveEdit(x.id); rows.push([b, x]); }
+    else b.disabled = true;
+    sl.append(b);
+  });
+  roleDragList(sl, rows);
+  side.append(top, sl);
+  // direita: titulo, abas
+  const main = el("div", "re-main");
+  const th = el("div", "re-title");
+  th.append(el("h3", null, `Editar cargo — ${d.name || r.name}`));
+  const more = el("button", "icon-btn");
+  more.type = "button";
+  more.title = "Mais opções";
+  more.innerHTML = '<i class="ph-bold ph-dots-three"></i>';
+  more.onclick = (e) => {
+    document.querySelector(".ctx-menu")?.remove();
+    const m = el("div", "ctx-menu");
+    const del = el("button", "danger");
+    del.type = "button";
+    del.append(el("span", null, "Apagar cargo"), Object.assign(el("i", "ph-bold ph-trash"), {}));
+    del.onclick = async () => { m.remove(); if (await LobbyUI.confirm(`Apagar o cargo "${r.name}"? Quem tem esse cargo perde as permissões dele.`, { title: "Apagar cargo", ok: "Apagar", danger: true })) { RoleUI.editing = null; RoleUI.draft = null; S.socket.emit("role-delete", r.id); } };
+    m.append(del);
+    document.body.append(m);
+    const rc = e.currentTarget.getBoundingClientRect();
+    m.style.left = rc.right - m.offsetWidth + "px";
+    m.style.top = rc.bottom + 6 + "px";
+    setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
+  };
+  th.append(more);
+  const tabs = el("div", "re-tabs");
+  const nMem = roleMembers(r.id).length;
+  for (const [k, label] of [["exibicao", "Exibição"], ["permissoes", "Permissões"], ["membros", `Membros (${nMem})`]]) {
+    const t = el("button", "re-tab" + (RoleUI.tab === k ? " on" : ""), label);
+    t.type = "button";
+    t.onclick = () => { RoleUI.tab = k; renderRoleEditor(); };
+    tabs.append(t);
+  }
+  const body = el("div", "re-body");
+  main.append(th, tabs, body);
+  wrap.append(side, main);
+  box.append(wrap);
+  const changed = () => { renderDirty(); th.querySelector("h3").textContent = `Editar cargo — ${d.name || r.name}`; };
+  if (RoleUI.tab === "exibicao") {
+    const s1 = el("div", "re-sec");
+    s1.append(el("label", "re-h", "Nome do cargo"));
+    const nm = Object.assign(el("input", "text-in"), { value: d.name, maxLength: 32 });
+    nm.oninput = () => { d.name = nm.value; changed(); };
+    s1.append(nm);
+    const s2 = el("div", "re-sec");
+    s2.append(el("span", "re-h", "Cor do cargo"), el("p", "re-note", "Os membros usam a cor do cargo mais alto que eles têm."));
+    const sw = el("div", "re-colors");
+    const paint = () => {
+      sw.innerHTML = "";
+      const def = el("button", "re-big def" + (!d.color ? " on" : ""));
+      def.type = "button"; def.title = "Padrão (a cor que cada pessoa escolheu)";
+      def.onclick = () => { d.color = null; paint(); changed(); };
+      const custom = el("label", "re-big custom" + (d.color && !ROLE_COLORS.includes(d.color) ? " on" : ""));
+      custom.title = "Outra cor";
+      custom.style.background = d.color && !ROLE_COLORS.includes(d.color) ? d.color : "";
+      custom.innerHTML = '<i class="ph-bold ph-eyedropper"></i>';
+      const pick = Object.assign(el("input"), { type: "color", value: d.color || "#99aab5" });
+      pick.oninput = () => { d.color = pick.value; paint(); changed(); };
+      custom.append(pick);
+      const grid = el("div", "re-grid");
+      for (const c of ROLE_COLORS) {
+        const b = el("button", "re-sw" + (d.color === c ? " on" : ""));
+        b.type = "button"; b.style.background = c; b.title = c;
+        b.onclick = () => { d.color = c; paint(); changed(); };
+        grid.append(b);
+      }
+      sw.append(def, custom, grid);
+    };
+    paint();
+    s2.append(sw);
+    const s3 = el("div", "re-sec");
+    const tg = el("label", "re-toggle");
+    const tx = el("span");
+    tx.append(el("b", null, "Mostrar os membros deste cargo separados na lista"), el("small", null, "Quem tem o cargo aparece num grupo próprio na lista de membros."));
+    const c = Object.assign(el("input", "sw"), { type: "checkbox", checked: d.hoist });
+    c.onchange = () => { d.hoist = c.checked; changed(); };
+    tg.append(tx, c);
+    s3.append(tg);
+    body.append(s1, s2, s3);
+  } else if (RoleUI.tab === "permissoes") {
+    const bar = el("div", "re-pbar");
+    const q = Object.assign(el("input", "text-in"), { placeholder: "Procurar permissões", value: RoleUI.pq });
+    const clear = el("button", "link", "Limpar permissões");
+    clear.type = "button";
+    clear.onclick = () => { d.perms = {}; renderRoleEditor(); renderDirty(); };
+    bar.append(q, clear);
+    const sec = el("div", "re-perms");
+    const draw = () => {
+      sec.innerHTML = "";
+      sec.append(el("p", "re-h2", "Permissões gerais do servidor"));
+      const n = RoleUI.pq.trim().toLowerCase();
+      for (const [key, label, tip] of PERM_LABELS) {
+        if (n && !(label + " " + tip).toLowerCase().includes(n)) continue;
+        const row = el("label", "re-toggle perm");
+        const tx = el("span");
+        tx.append(el("b", null, label), el("small", null, tip));
+        const c = Object.assign(el("input", "sw"), { type: "checkbox", checked: !!d.perms[key] });
+        c.onchange = () => { d.perms[key] = c.checked; renderDirty(); };
+        row.append(tx, c);
+        sec.append(row);
+      }
+    };
+    q.oninput = () => { RoleUI.pq = q.value; draw(); };
+    draw();
+    body.append(bar, sec);
+  } else {
+    const ids = new Set(roleMembers(r.id));
+    const people = Object.entries(S.profiles || {}).filter(([uid]) => !String(uid).startsWith("bot:") && uid !== "kitty").map(([uid, p]) => ({ uid, p }));
+    const bar = el("div", "re-pbar");
+    const q = Object.assign(el("input", "text-in"), { placeholder: "Procurar membros", value: RoleUI.mq });
+    const add = el("button", "btn primary", "Adicionar membros");
+    add.type = "button";
+    add.onclick = () => roleAddMembers(r, people.filter((x) => !ids.has(x.uid)));
+    bar.append(q, add);
+    const list = el("div", "re-mlist");
+    const draw = () => {
+      list.innerHTML = "";
+      const n = RoleUI.mq.trim().toLowerCase();
+      const mem = people.filter((x) => ids.has(x.uid) && (!n || (x.p.name || "").toLowerCase().includes(n)));
+      if (!mem.length) list.append(el("p", "rl-empty", ids.size ? "Ninguém com esse nome." : "Ninguém tem este cargo ainda. Clique em Adicionar membros."));
+      for (const { uid, p } of mem) {
+        const row = el("div", "re-mrow");
+        const t = el("span", "re-mname");
+        t.append(avatarEl(p, "xs"), el("b", null, p.name || "?"));
+        const rm = el("button", "icon-btn", "");
+        rm.type = "button";
+        rm.title = "Tirar o cargo";
+        rm.innerHTML = '<i class="ph-bold ph-x"></i>';
+        rm.disabled = !(uid === S.me?.uid || canActOn(uid));
+        rm.onclick = () => S.socket.emit("member-role", { uid, roleId: r.id, on: false });
+        row.append(t, rm);
+        list.append(row);
+      }
+    };
+    q.oninput = () => { RoleUI.mq = q.value; draw(); };
+    draw();
+    body.append(bar, list);
+  }
+  renderDirty();
+}
+// barra de baixo: "Cuidado, voce tem alteracoes nao salvas!"
+function renderDirty() {
+  const pane = $("#roleList")?.closest(".pane");
+  if (!pane) return;
+  let bar = pane.querySelector(".re-dirty");
+  if (!roleDirty()) { bar?.remove(); return; }
+  if (bar) return;
+  bar = el("div", "re-dirty");
+  const reset = el("button", "link", "Desfazer");
+  reset.type = "button";
+  reset.onclick = () => roleStartEdit(RoleUI.editing);
+  const save = el("button", "btn primary", "Salvar alterações");
+  save.type = "button";
+  save.onclick = roleSave;
+  bar.append(el("span", null, "Cuidado: você tem alterações não salvas!"), reset, save);
+  pane.append(bar);
+}
+// janelinha "Adicionar membros": marca quem vai ganhar o cargo
+function roleAddMembers(r, people) {
+  const d = el("dialog", "dialog re-add");
+  const f = el("form");
+  f.method = "dialog";
+  f.append(el("h3", null, "Adicionar membros"), el("p", "re-note", `Quem vai ganhar o cargo ${r.name}`));
+  const q = Object.assign(el("input", "text-in"), { placeholder: "Procurar membros" });
+  const list = el("div", "re-alist");
+  const chosen = new Set();
+  const draw = () => {
+    list.innerHTML = "";
+    const n = q.value.trim().toLowerCase();
+    const shown = people.filter((x) => !n || (x.p.name || "").toLowerCase().includes(n));
+    if (!shown.length) list.append(el("p", "rl-empty", people.length ? "Ninguém com esse nome." : "Todo mundo já tem este cargo."));
+    for (const { uid, p } of shown) {
+      const row = el("label", "re-arow");
+      const c = Object.assign(el("input"), { type: "checkbox", checked: chosen.has(uid), disabled: !(uid === S.me?.uid || canActOn(uid)) });
+      c.onchange = () => (c.checked ? chosen.add(uid) : chosen.delete(uid));
+      row.append(c, avatarEl(p, "xs"), el("b", null, p.name || "?"));
+      list.append(row);
+    }
+  };
+  q.oninput = draw;
+  draw();
+  const acts = el("div", "row");
+  const cancel = el("button", "btn ghost", "Cancelar");
+  cancel.value = "cancel";
+  const ok = el("button", "btn primary", "Adicionar");
+  ok.value = "ok";
+  acts.append(el("span", "spacer"), cancel, ok);
+  f.append(q, list, acts);
+  d.append(f);
+  document.body.append(d);
+  d.addEventListener("close", () => {
+    if (d.returnValue === "ok") for (const uid of chosen) S.socket.emit("member-role", { uid, roleId: r.id, on: true });
+    d.remove();
+  });
+  d.showModal();
+  q.focus();
+}
+// trocar de aba nas configuracoes do servidor com o cargo sem salvar: pergunta antes
+document.querySelectorAll("#serverSettings .tabs button").forEach((b) => b.addEventListener("click", () => { if (b.dataset.pane !== "cargos" && RoleUI.editing && !roleDirty()) { RoleUI.editing = null; } }));
+$("#serverSettings").addEventListener("close", () => { RoleUI.editing = null; RoleUI.draft = null; });
 $("#serverSettingsBtn").onclick = openServerSettings;
 
 function renderMe() {
