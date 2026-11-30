@@ -31,6 +31,7 @@ if (!/^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/.test(config.codigo || "")) {
 const NTFY_TOPIC = "https://ntfy.sh/lobby-" + config.codigo.replace(/-/g, "");
 let PORT = Number(process.env.PORT || config.porta || 3000);
 let inviteLink = null;
+let publishTimer = null; // reaviso do link no ntfy (tunel ou endereco fixo)
 const DATA_DIR = opts.dataDir || path.join(ROOT, "data");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const DB_FILE = path.join(DATA_DIR, "db.json");
@@ -1938,6 +1939,18 @@ if (!db.sounds) {
 startBridgeFromConfig(); // nao trava a abertura do servidor
 let tunnelProc = null;
 if (opts.tunnel) await startTunnel();
+// servidor fixo (VPS atras de HTTPS): o endereco publico vem pronto, sem tunel
+const fixedUrl = (opts.publicUrl || process.env.PUBLIC_URL || "").replace(/\/$/, "");
+if (!opts.tunnel && /^https:\/\//.test(fixedUrl)) {
+  inviteLink = fixedUrl;
+  log("Endereco fixo: " + inviteLink + " · codigo " + config.codigo);
+  opts.onLink?.(inviteLink);
+  if (process.env.ANNOUNCE === "1") {
+    publishLink(inviteLink);
+    publishTimer = setInterval(() => publishLink(inviteLink), 6 * 60 * 60 * 1000);
+    publishTimer.unref?.();
+  }
+}
 
 // ---------- tunel Cloudflare (link publico gratuito) ----------
 async function startTunnel() {
@@ -2009,7 +2022,6 @@ const watchTimer = setInterval(watchLink, 60 * 1000);
 watchTimer.unref?.();
 
 // avisa o link atual no endereco secreto do codigo (ntfy.sh), para o app dos amigos achar sozinho
-let publishTimer = null;
 function publishLink(text) {
   return fetch(NTFY_TOPIC, { method: "POST", body: text, headers: { Title: "lobby" } })
     .then((r) => { if (!r.ok) log("Aviso do link falhou (" + r.status + ")"); })
