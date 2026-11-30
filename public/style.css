@@ -3589,65 +3589,6 @@ html .flavor .fl-pal { flex: none; display: flex; }
 html .flavor .fl-pal i { width: 14px; height: 14px; margin-left: -4px; }
 html .flavor .fl-pal i:nth-child(n+5) { display: none; }
 
-/* =====================================================================
-   TEMA 98 (2026-11-30): janelas do Windows 98 no escuro. So muda a "cara" (relevo, cantos, barras de titulo,
-   selecao azul, rolagem classica); tamanhos, espacos e fontes continuam os do Lobby.
-   ===================================================================== */
-html[data-skin="win98"] {
-  --w-face: #2b2f33; --w-hi: #6a7177; --w-hi2: #454b50; --w-lo: #050607; --w-lo2: #16191b;
-  --w-sel: #1f4f9e; --w-title: linear-gradient(90deg, #0a246a, #3a6ea5);
-  --w-raised: inset 1px 1px 0 var(--w-hi), inset -1px -1px 0 var(--w-lo), inset 2px 2px 0 var(--w-hi2), inset -2px -2px 0 var(--w-lo2);
-  --w-sunken: inset 1px 1px 0 var(--w-lo2), inset -1px -1px 0 var(--w-hi), inset 2px 2px 0 var(--w-lo), inset -2px -2px 0 var(--w-hi2);
-}
-/* cantos retos em tudo (fotos e bolinhas de status continuam redondas) */
-html[data-skin="win98"] *:not(.avatar):not(.avatar *):not([class*="dot"]):not(.sw):not(.fl-pal i):not([class*="swatch"]):not(.swatches *):not(.react):not(input[type="range"]) { border-radius: 0 !important; }
-/* barras de titulo: nome do servidor e topo do canal */
-html[data-skin="win98"] .server-head,
-html[data-skin="win98"] .main > .topbar { background: var(--w-title) !important; color: #fff !important; border: 0 !important; box-shadow: none !important; }
-html[data-skin="win98"] .server-head :is(h2, .chev, i), html[data-skin="win98"] .main > .topbar :is(h3, .hash, .chan-topic, .icon-btn, i) { color: #fff !important; }
-html[data-skin="win98"] .main > .topbar #tbSearchBox { background: var(--g-input, #101214) !important; box-shadow: var(--w-sunken) !important; border: 0 !important; }
-/* colunas como janelas em relevo */
-html[data-skin="win98"] .sidebar, html[data-skin="win98"] .members { background: var(--w-face) !important; box-shadow: var(--w-raised) !important; border: 0 !important; }
-html[data-skin="win98"] .main { box-shadow: var(--w-sunken); }
-/* painel do usuario como a barra de tarefas */
-html[data-skin="win98"] .me-panel { background: var(--w-face) !important; box-shadow: inset 0 1px 0 var(--w-hi), inset 0 2px 0 var(--w-hi2) !important; border: 0 !important; }
-/* canais: selecao azul do Windows */
-html[data-skin="win98"] .chan:hover, html[data-skin="win98"] #channels .ev-row:hover { background: rgba(255, 255, 255, .06) !important; }
-html[data-skin="win98"] .chan.on, html[data-skin="win98"] .chan.active, html[data-skin="win98"] .dm-row.on { background: var(--w-sel) !important; color: #fff !important; box-shadow: none !important; border: 0 !important; }
-html[data-skin="win98"] .chan.on *, html[data-skin="win98"] .chan.active * { color: #fff !important; }
-/* botoes em relevo; apertado afunda */
-html[data-skin="win98"] .btn, html[data-skin="win98"] .chip-btn, html[data-skin="win98"] .seg-mini label span, html[data-skin="win98"] .chips-mini label span {
-  background: var(--w-face) !important; color: var(--text) !important; border: 0 !important; box-shadow: var(--w-raised) !important; }
-html[data-skin="win98"] .btn:active, html[data-skin="win98"] .seg-mini input:checked + span, html[data-skin="win98"] .chips-mini input:checked + span { box-shadow: var(--w-sunken) !important; }
-html[data-skin="win98"] .btn.primary { outline: 1px solid var(--w-lo); outline-offset: 0; font-weight: 700; }
-html[data-skin="win98"] .btn.danger { color: var(--red) !important; }
-/* campos de texto afundados */
-html[data-skin="win98"] :is(.text-in, input[type="text"], input[type="search"], input:not([type]), textarea, select, .composer, .dm-q) {
-  background: var(--g-input, #101214) !important; border: 0 !important; box-shadow: var(--w-sunken) !important; outline: none; }
-html[data-skin="win98"] .composer textarea { box-shadow: none !important; background: transparent !important; }
-/* janelas flutuantes, menus e cartoes em relevo */
-html[data-skin="win98"] :is(.dialog, .ctx-menu, .srv-menu, .st-menu, .pop-panel, .dm-pop, .emoji-pop, .sb-pop, .mic-pop, .react-pop, .mention-pop, .ucard, .ucard-modal > *, .link-card, .steam-card, .flavor, .settings .sg, .settings.full .ns-card, .settings.full .ap-pane > .ap-sec, .settings.full .ap-pane > .ap-adv, .toast) {
-  background: var(--w-face) !important; border: 0 !important; box-shadow: var(--w-raised), 0 8px 24px rgba(0, 0, 0, .45) !important; }
-html[data-skin="win98"] .flavor.sel { outline: 2px dotted #fff; outline-offset: -6px; }
-/* itens de menu: selecao azul */
-html[data-skin="win98"] :is(.ctx-menu, .srv-menu, .st-menu) > button:hover, html[data-skin="win98"] :is(.dm-item, .find-item, .sw-item):hover { background: var(--w-sel) !important; color: #fff !important; }
-/* barra de titulo nas janelinhas e nos paineis */
-html[data-skin="win98"] .dialog { padding-top: 40px !important; position: relative; }
-html[data-skin="win98"] .dialog::before { content: ""; position: absolute; left: 3px; right: 3px; top: 3px; height: 22px; background: var(--w-title); pointer-events: none; }
-html[data-skin="win98"] .dialog.settings.full::before { z-index: 3; }
-html[data-skin="win98"] :is(.pop-panel, .dm-pop) > .pp-head { background: var(--w-title) !important; margin: 3px 3px 8px !important; min-height: 30px !important; padding: 2px 4px 2px 10px !important; }
-html[data-skin="win98"] :is(.pop-panel, .dm-pop) > .pp-head b { color: #fff !important; font-size: 14px !important; }
-/* botao de fechar: quadradinho em relevo */
-html[data-skin="win98"] :is(.pp-x, .set-close button) { background: var(--w-face) !important; box-shadow: var(--w-raised) !important; color: var(--text) !important; width: 24px; height: 22px; }
-/* rolagem classica */
-html[data-skin="win98"] ::-webkit-scrollbar { width: 16px; height: 16px; }
-html[data-skin="win98"] ::-webkit-scrollbar-track { background: repeating-conic-gradient(#25292d 0 25%, #1a1d20 0 50%) 0 0 / 2px 2px !important; border: 0 !important; }
-html[data-skin="win98"] ::-webkit-scrollbar-thumb { background: var(--w-face) !important; box-shadow: var(--w-raised) !important; border: 0 !important; border-radius: 0 !important; min-height: 24px; }
-html[data-skin="win98"] ::-webkit-scrollbar-button:single-button { display: block; height: 16px; width: 16px; background: var(--w-face); box-shadow: var(--w-raised); }
-html[data-skin="win98"] ::-webkit-scrollbar-corner { background: var(--w-face); }
-html[data-skin="win98"] .settings.full .set-close { position: absolute !important; top: -37px !important; right: 2px !important; z-index: 4; margin: 0 !important; }
-html[data-skin="win98"] .settings.full .set-close button { width: 22px !important; height: 18px !important; min-height: 0 !important; padding: 0 !important; display: grid; place-items: center; font-size: 12px; }
-html[data-skin="win98"] .tabs.vertical button.on, html[data-skin="win98"] .set-side button.on { background: var(--w-sel) !important; color: #fff !important; box-shadow: none !important; }
 
 /* =====================================================================
    BARRA DE SERVIDORES DENTRO DO SERVIDOR (2026-11-30), como no Discord
@@ -3787,3 +3728,12 @@ html .roles-dc .rl-desc { background: none !important; border: 0 !important; pad
 /* painel "tocando agora" da KittyBot saiu da tela (2026-11-30). O player do YouTube continua nele, fora da vista,
    porque o som sai de la; a musica segue com os comandos /pausar, /pular, /parar e o volume das configuracoes */
 #kittyPanel { position: fixed !important; left: -10000px !important; top: 0 !important; width: 320px !important; height: 180px !important; opacity: 0 !important; pointer-events: none !important; }
+
+/* call: "Desativar vídeo" (só para mim) e o submenu "Mover para" */
+.tile.vid-hidden video { visibility: hidden !important; }
+.tile.vid-hidden::after { content: "Vídeo desativado"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px 10px; border-radius: 6px; background: rgba(0,0,0,.55); color: #fff; font: 600 13px var(--font); pointer-events: none; }
+.ctx-move { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 500 14px var(--font); text-align: left; cursor: pointer; }
+.ctx-move:hover { background: var(--accent); color: var(--accent-ink); }
+/* info da transmissao no quadro (como o "Ao vivo" do Discord) */
+.tile .ss-info { position: absolute; right: 8px; top: 8px; z-index: 3; padding: 3px 8px; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font: 600 11.5px var(--font); pointer-events: auto; opacity: .85; }
+.tile .ss-info.low { background: rgba(242,63,67,.85); }

@@ -1636,11 +1636,11 @@ io.on("connection", (socket) => {
   // ---------- moderacao (menu do botao direito) ----------
   const socketsOf = (target) => [...online.entries()].filter(([, u]) => u.uid === target).map(([id]) => id);
   const targetName = (t) => db.profiles[t]?.name || "alguém";
-  socket.on("mod", async ({ action, target, minutes, nick } = {}, ack) => {
+  socket.on("mod", async ({ action, target, minutes, nick, channelId } = {}, ack) => {
     const reply = (x) => typeof ack === "function" && ack(x);
     if (!target || !db.profiles[target]) return reply({ ok: false, erro: "Pessoa não encontrada." });
     const self = target === uid;
-    const need = { nick: self ? null : "manageNicknames", kick: "kick", ban: "ban", mute: "mute", unmute: "mute", timeout: "mute", untimeout: "mute", unban: "ban" }[action];
+    const need = { nick: self ? null : "manageNicknames", kick: "kick", ban: "ban", mute: "mute", unmute: "mute", timeout: "mute", untimeout: "mute", unban: "ban", vdisconnect: "mute", vmove: "mute" }[action];
     if (need === undefined) return reply({ ok: false });
     if (need && !can(need)) return reply({ ok: false, erro: "Você não tem permissão para isso." });
     if (!self && action !== "unban" && !canActOn(uid, target, me.owner)) return reply({ ok: false, erro: "Você só pode fazer isso com quem está abaixo do seu cargo (e nunca com a dona do servidor)." });
@@ -1667,6 +1667,18 @@ io.on("connection", (socket) => {
       say(action === "ban" ? `🔨 ${targetName(target)} foi banida(o) por ${me.name}.` : `👢 ${targetName(target)} foi expulsa(o) por ${me.name}.`);
       io.emit("roles", rolesPayload());
       return reply({ ok: true });
+    }
+    // tirar da call ou mover para outra sala de voz (como "Desconectar" e "Mover para" do Discord)
+    if (action === "vdisconnect" || action === "vmove") {
+      const ch = action === "vmove" ? chById(channelId) : null;
+      if (action === "vmove" && (!ch || ch.type !== "voice")) return reply({ ok: false, erro: "Sala de voz não encontrada." });
+      let n = 0;
+      for (const [id, v] of voice) {
+        if (online.get(id)?.uid !== target || (ch && v.channelId === ch.id)) continue;
+        io.sockets.sockets.get(id)?.emit(action === "vmove" ? "voice-moved" : "voice-kicked", { by: me.name, channelId: ch?.id || null, canal: ch?.name || null });
+        n++;
+      }
+      return reply(n ? { ok: true } : { ok: false, erro: "A pessoa não está em nenhuma call." });
     }
     if (action === "unban") { delete db.bans[target]; saveDb(); io.emit("roles", rolesPayload()); return reply({ ok: true }); }
     if (action === "mute" || action === "unmute") {

@@ -482,8 +482,8 @@ body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
             <div class="pfb"><label class="btn primary">Mudar avatar<input id="pAvatarFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label><button class="btn" id="pAvatarDel">Remover avatar</button></div>
             <p class="pfn">Foto, GIF de até 15 MB ou vídeo curto (MP4 ou WebM, até 15 segundos e 6 MB).</p></div>
           <div class="pfs"><span class="pfh">Capa</span>
-            <div class="pfb"><label class="btn primary">Mudar capa<input id="pBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden /></label><button class="btn" id="pBannerDel">Remover capa</button></div>
-            <p class="pfn">Foto ou GIF de até 15 MB.</p></div>
+            <div class="pfb"><label class="btn primary">Mudar capa<input id="pBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label><button class="btn" id="pBannerDel">Remover capa</button></div>
+            <p class="pfn">Foto, GIF de até 15 MB ou vídeo (os primeiros segundos viram GIF).</p></div>
           <div class="pfs"><label class="pfh" for="pBio">Sobre mim <small id="pBioN">0/190</small></label><textarea id="pBio" maxlength="190" rows="4"></textarea></div>
           <div class="pfs pfsave"><button class="btn primary" id="pSave">Salvar perfil</button><span class="msg" id="pMsg"></span></div>
           <p class="pfn">Vale para todos os servidores: muda na próxima vez que você entrar em cada um. Cores do nome, tema e fotos ficam nas configurações dentro do servidor.</p>
@@ -571,6 +571,7 @@ body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
 
 <script src="../public/theme.js"></script>
 <script src="../public/ui-dialog.js"></script>
+<script src="../public/vendor/gif/gif-encoder.js"></script>
 <script>
 const D0 = window.lobbyDesktop;
 // entrar no proprio servidor: a tela some suave antes de trocar
@@ -1450,10 +1451,39 @@ $("#pBannerFile").addEventListener("change", async (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f || !pf) return;
   setMsg("#pMsg", "");
-  if (f.type === "image/gif") { if (f.size > 15 * 1024 * 1024) return setMsg("#pMsg", "GIF grande demais: o limite é 15 MB.", true); pf.capa = await readData(f); }
+  if (/^video\//.test(f.type)) { const g = await videoBannerGif(f); if (!g) return; pf.capa = g; }
+  else if (f.type === "image/gif") { if (f.size > 15 * 1024 * 1024) return setMsg("#pMsg", "GIF grande demais: o limite é 15 MB.", true); pf.capa = await readData(f); }
   else pf.capa = await cropCenter(f, 3, 1200);
   paintProfile();
 });
+// capa em video: os primeiros 4 segundos viram GIF (3:1). Para escolher outro trecho, use as configuracoes dentro do servidor.
+async function videoBannerGif(f) {
+  const url = URL.createObjectURL(f);
+  try {
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
+    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
+    const dur = Math.min(4, v.duration || 4);
+    for (const [w, fps] of [[600, 12], [480, 10], [360, 8]]) {
+      const h = Math.round(w / 3), c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      const sc = Math.max(w / v.videoWidth, h / v.videoHeight), sw = w / sc, sh = h / sc, sx = (v.videoWidth - sw) / 2, sy = (v.videoHeight - sh) / 2;
+      const n = Math.max(2, Math.round(dur * fps)), frames = [];
+      for (let i = 0; i < n; i++) {
+        setMsg("#pMsg", `Transformando o vídeo em GIF… ${Math.round((i / n) * 100)}%`);
+        v.currentTime = i / fps;
+        await new Promise((r) => { const ok = () => { v.removeEventListener("seeked", ok); r(); }; v.addEventListener("seeked", ok); setTimeout(ok, 1500); });
+        g.drawImage(v, sx, sy, sw, sh, 0, 0, w, h);
+        frames.push(g.getImageData(0, 0, w, h).data);
+      }
+      const bytes = await window.LobbyGif.encode(frames, w, h, { delay: Math.round(100 / fps) });
+      if (bytes.length <= 14.5 * 1024 * 1024) { setMsg("#pMsg", ""); return await readData(new Blob([bytes], { type: "image/gif" })); }
+    }
+    setMsg("#pMsg", "O GIF ficou grande demais. Tente um vídeo mais curto.", true);
+    return null;
+  } catch { setMsg("#pMsg", "Não deu para abrir esse vídeo. Use MP4 ou WebM.", true); return null; }
+  finally { URL.revokeObjectURL(url); }
+}
 $("#pAvatarDel").onclick = () => { if (!pf) return; pf.avatar = null; pf.avatarPoster = null; paintProfile(); };
 $("#pBannerDel").onclick = () => { if (!pf) return; pf.capa = null; paintProfile(); };
 $("#pSave").onclick = async () => {

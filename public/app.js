@@ -40,6 +40,7 @@ const S = {
   profiles: {},
 };
 const V = {
+  hideCam: new Set(), // cameras que eu escolhi nao ver (Desativar video)
   channel: null,
   mic: null, // MediaStream de audio
   cam: null,
@@ -401,6 +402,8 @@ function connect() {
   socket.on("sounds", (list) => { S.sounds = list || []; });
   socket.on("sb-play", onSoundboardPlay);
   socket.on("mod-notice", (t) => toast(t));
+  socket.on("voice-kicked", (d) => { if (!V.channel) return; leaveVoice(); toast(`${d.by} te desconectou da call.`); });
+  socket.on("voice-moved", (d) => { if (!d.channelId) return; if (V.channel) { cleanupVoice(false); } joinVoice(d.channelId); toast(`${d.by} te moveu para ${d.canal || "outra sala"}.`); });
   socket.on("kicked", (d) => { leaveVoice(); LobbyUI.alert(`${d.by} te expulsou de ${d.server}. Você pode voltar depois com o convite.`, "Você foi expulso(a)").then(() => (window.lobbyDesktop ? window.lobbyDesktop.voltar() : location.reload())); });
   socket.on("banned", (d) => { leaveVoice(); LobbyUI.alert(`${d.by} te baniu de ${d.server}.`, "Você foi banido(a)").then(() => (window.lobbyDesktop ? window.lobbyDesktop.voltar() : location.reload())); });
   socket.on("music-toast", (t) => toast(String(t).replace(/\*\*/g, "")));
@@ -820,6 +823,8 @@ function videoToGif(file, aspect) {
     const clampStart = () => { const max = Math.max(0, (v.duration || 0) - len()); start.max = String(max); if (Number(start.value) > max) start.value = String(max); $("#clipStartTx").textContent = fmt(Number(start.value)); };
     v.src = url;
     v.loop = false;
+    $(".clip-view").style.aspectRatio = String(aspect);
+    $("#clipDialog h3").textContent = aspect > 2 ? "Escolher o trecho da capa do perfil" : "Escolher o trecho da capa";
     status.textContent = "";
     okBtn.disabled = false;
     v.onloadedmetadata = () => { clampStart(); v.currentTime = 0; v.play().catch(() => {}); };
@@ -890,7 +895,8 @@ $("#setBannerFile").addEventListener("change", async (ev) => {
   const f = ev.target.files[0];
   ev.target.value = "";
   if (!f) return;
-  const data = await readImageFile(f, CROP.banner);
+  // video: escolhe um trecho curto e ele vira GIF na proporcao da capa (3:1)
+  const data = /^video\//.test(f.type) ? await videoToGif(f, 3) : await readImageFile(f, CROP.banner);
   if (!data) return;
   draft.banner = data;
   renderProfileBanner();
@@ -3600,6 +3606,12 @@ function openUserMenu(e, uid, fallback = {}) {
     rng.oninput = () => { lab.textContent = `Volume: ${rng.value}%`; saveAudio({ users: { ...audioCfg().users, [uid]: Number(rng.value) } }); applyOutputAll(); };
     box.append(lab, rng);
     m.append(box);
+    // desativar o video dessa pessoa so para mim
+    const hasCam = (S.voice[V.channel] || []).some((u) => u.uid === uid && u.cam);
+    if (hasCam) item('<i class="ph-bold ph-video-camera-slash"></i>', V.hideCam.has(uid) ? "Ativar vídeo" : "Desativar vídeo", () => {
+      V.hideCam.has(uid) ? V.hideCam.delete(uid) : V.hideCam.add(uid);
+      renderStage();
+    });
     const localMuted = (audioCfg().users[uid] ?? 100) === 0;
     item(localMuted ? '<i class="ph-bold ph-speaker-high"></i>' : '<i class="ph-bold ph-speaker-slash"></i>', localMuted ? "Ouvir de novo" : "Silenciar (só para você)", () => {
       saveAudio({ users: { ...audioCfg().users, [uid]: localMuted ? 100 : 0 } });
@@ -3653,6 +3665,26 @@ function openUserMenu(e, uid, fallback = {}) {
         const choice = await pickTimeout(p.name);
         if (choice) mod("timeout", { minutes: choice }, "Castigo aplicado.");
       });
+    }
+    // na call: mover para outra sala ou desconectar
+    const inVoiceCh = Object.entries(S.voice || {}).find(([, list]) => (list || []).some((u) => u.uid === uid))?.[0];
+    if (inVoiceCh && can("mute")) {
+      sep();
+      const others = S.channels.filter((c) => c.type === "voice" && c.id !== inVoiceCh);
+      if (others.length) {
+        const sub = el("div", "ctx-sub");
+        sub.append(el("div", "ctx-label", "Mover para"));
+        for (const c of others) {
+          const b = el("button", "ctx-move");
+          b.type = "button";
+          b.innerHTML = '<i class="ph-bold ph-speaker-high"></i>';
+          b.append(el("span", null, c.name));
+          b.onclick = () => { m.remove(); mod("vmove", { channelId: c.id }, `${p.name} foi para ${c.name}.`); };
+          sub.append(b);
+        }
+        m.append(sub);
+      }
+      item('<i class="ph-bold ph-phone-disconnect"></i>', "Desconectar da call", () => mod("vdisconnect", {}, `${p.name} saiu da call.`), "danger");
     }
     if (can("kick") || can("ban")) sep();
     if (can("kick")) item('<i class="ph-bold ph-sign-out"></i>', `Expulsar ${p.name}`, async () => {
@@ -4888,8 +4920,12 @@ function preferScreenCodec(pc, sender) {
     const caps = RTCRtpSender.getCapabilities?.("video")?.codecs;
     if (!tx?.setCodecPreferences || !caps) return;
     const fm = (c) => c.sdpFmtpLine || "";
-    const rank = (c) => (/h264/i.test(c.mimeType) ? (/profile-level-id=64/.test(fm(c)) ? 0 : /packetization-mode=1/.test(fm(c)) ? 1 : 2)
-      : /vp9/i.test(c.mimeType) ? 3 : /av1/i.test(c.mimeType) ? 4 : /vp8/i.test(c.mimeType) ? 5 : 9);
+    // tela com texto (15/30 FPS): VP9 fica bem mais nitido que o H.264 quando a internet aperta (nao quadricula);
+    // 60 FPS (jogo): H.264 na placa de video, que aguenta o movimento sem pesar o PC
+    const h264 = (c) => (/profile-level-id=64/.test(fm(c)) ? 0 : /packetization-mode=1/.test(fm(c)) ? 1 : 2);
+    const motion = shareCfg().fps >= 60;
+    const rank = (c) => (/h264/i.test(c.mimeType) ? (motion ? 0 : 4) + h264(c)
+      : /vp9/i.test(c.mimeType) ? (motion ? 3 : 0) : /av1/i.test(c.mimeType) ? 7 : /vp8/i.test(c.mimeType) ? 8 : 9);
     tx.setCodecPreferences([...caps].sort((a, b) => rank(a) - rank(b)));
   } catch (e) { console.warn("codec da tela", e); }
 }
@@ -5665,10 +5701,13 @@ function tileFor(w) {
     t.dataset.speak = w.u.id;
     t.onclick = () => { focusKey = focusKey === w.key ? null : w.key; renderStage(); };
     t.ondblclick = () => toggleLiveFullscreen();
-    if (!w.isMe) t.oncontextmenu = (e) => { e.preventDefault(); openUserVolume(e, w.u); };
+    // botao direito num quadro da call: o mesmo menu do Discord (perfil, volume, desativar video, mover, desconectar...)
+    if (!w.isMe) t.oncontextmenu = (e) => { e.preventDefault(); openUserMenu(e, w.u.uid, w.u); };
+    t.dataset.uid = w.u.uid || "";
     tiles.set(w.key, t);
   }
   t.classList.toggle("screen", w.kind === "screen");
+  t.classList.toggle("vid-hidden", w.kind === "cam" && !w.isMe && V.hideCam.has(w.u.uid));
   t.classList.toggle("mirror", w.isMe && w.kind === "cam");
   t.dataset.key = w.key;
   t._stream = w.stream || null;
@@ -7634,3 +7673,41 @@ async function navRestoreChannel() {
   const want = (await D.navPending?.().catch(() => null)) || (await D.navCanal().catch(() => null));
   if (want && want !== S.current && S.channels.some((c) => c.id === want && c.type !== "voice")) openChannel(want);
 }
+
+// =====================================================================
+// INFO DA TRANSMISSAO (2026-11-30): resolucao, FPS e velocidade no quadro, e aviso quando a internet limita
+// =====================================================================
+const ShareStats = { prev: new Map(), warned: 0, limited: 0 };
+setInterval(async () => {
+  if (!V.channel) return;
+  const reports = [];
+  for (const p of V.peers.values()) { try { reports.push(await p.pc.getStats()); } catch {} }
+  // quem assiste: info de cada tela recebida
+  for (const t of document.querySelectorAll(".tile.screen")) {
+    const tr = t._stream?.getVideoTracks?.()[0];
+    let box = t.querySelector(".ss-info");
+    if (!tr || t.classList.contains("self-share")) { box?.remove(); continue; }
+    let st = null;
+    for (const r of reports) r.forEach((x) => { if (x.type === "inbound-rtp" && x.kind === "video" && x.trackIdentifier === tr.id) st = x; });
+    if (!st) continue;
+    const prev = ShareStats.prev.get(tr.id);
+    ShareStats.prev.set(tr.id, { b: st.bytesReceived, t: st.timestamp });
+    if (!prev) continue;
+    const kbps = ((st.bytesReceived - prev.b) * 8) / Math.max(1, st.timestamp - prev.t);
+    if (!box) { box = el("div", "ss-info"); t.append(box); }
+    const h = st.frameHeight || 0;
+    box.textContent = `${h ? h + "p" : "?"} · ${Math.round(st.framesPerSecond || 0)} FPS · ${(kbps / 1000).toFixed(1).replace(".", ",")} Mbps`;
+    box.classList.toggle("low", kbps < 1500);
+    box.title = kbps < 1500 ? "Chegando pouca internet: a imagem fica borrada. Pode ser a internet de quem transmite (upload) ou a sua." : "Qualidade da transmissão chegando para você";
+  }
+  // quem transmite: a internet esta limitando?
+  if (V.screen) {
+    let lim = false;
+    for (const r of reports) r.forEach((x) => { if (x.type === "outbound-rtp" && x.kind === "video" && x.qualityLimitationReason === "bandwidth") lim = true; });
+    ShareStats.limited = lim ? ShareStats.limited + 1 : 0;
+    if (ShareStats.limited >= 3 && Date.now() - ShareStats.warned > 5 * 60e3) {
+      ShareStats.warned = Date.now();
+      toast("Sua internet (upload) não está dando conta da transmissão: a imagem chega borrada para quem assiste. Baixar para 720p ou 15 FPS deixa mais nítido.");
+    }
+  }
+}, 2000);

@@ -15,13 +15,9 @@
       rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#f5c2e7", mauve: "#cba6f7", red: "#f38ba8", maroon: "#eba0ac", peach: "#fab387", yellow: "#f9e2af", green: "#a6e3a1", teal: "#94e2d5", sky: "#89dceb", sapphire: "#74c7ec", blue: "#89b4fa", lavender: "#b4befe",
       text: "#ede5d4", subtext1: "#a09890", subtext0: "#a09890", overlay0: "#8c847c", surface1: "#423c39", surface0: "#423c39",
       base: "#35312e", mantle: "#312d2b", crust: "#2b2725" },
-    win98: { label: "98", kind: "janelas clássicas", skin: "win98", dark: true, nv: true, fam: "win98", acc: "#5b9be6", g: {"deep": "#141618", "side": "#25292d", "main": "#1b1e21", "surf": "#363b40", "input": "#101214", "text": "#e8e8e8", "muted": "#b3b7bb", "faint": "#8f9499", "acc": "#5b9be6", "ink": "#0b0d0f", "strong": "#ffffff", "shadow": "rgba(0,0,0,.5)", "lc": "#5b9be6", "lp": "10%"},
-      rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#f5c2e7", mauve: "#cba6f7", red: "#f38ba8", maroon: "#eba0ac", peach: "#fab387", yellow: "#f9e2af", green: "#a6e3a1", teal: "#94e2d5", sky: "#89dceb", sapphire: "#74c7ec", blue: "#89b4fa", lavender: "#b4befe",
-      text: "#e8e8e8", subtext1: "#b3b7bb", subtext0: "#b3b7bb", overlay0: "#8f9499", surface1: "#363b40", surface0: "#363b40",
-      base: "#1b1e21", mantle: "#25292d", crust: "#141618" },
   };
   // temas antigos salvos no perfil viram o novo mais parecido
-  const OLD = { mocha: "lobby", latte: "lobby", mix: "lobby", mixDay: "lobby", y2k: "lobby", y2kNight: "lobby", w98: "win98", w98Night: "win98", heart: "brasa", heartNight: "brasa", carvao: "saturno", musgo: "lobby", neblina: "lobby", ambar: "brasa" };
+  const OLD = { mocha: "lobby", latte: "lobby", mix: "lobby", mixDay: "lobby", y2k: "lobby", y2kNight: "lobby", w98: "lobby", w98Night: "lobby", win98: "lobby", heart: "brasa", heartNight: "brasa", carvao: "saturno", musgo: "lobby", neblina: "lobby", ambar: "brasa" };
   const DEF = "lobby";
   const pick = (f) => (P[f] ? f : OLD[f] || DEF);
   const ACCENTS = ["rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"];
