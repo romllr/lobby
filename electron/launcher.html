@@ -176,6 +176,123 @@
 
   @media (max-width: 980px) { .shell { grid-template-columns: .9fr 1fr; } .side { padding:36px 30px 22px; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; } }
+
+/* =====================================================================
+   ENTRADA + TELA INICIAL NOVA (2026-11-30)
+   ===================================================================== */
+.side.entry { justify-content: center; align-items: center; padding: 40px 48px; }
+.en-in { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(340px, 100%); text-align: center; }
+.en-av { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; overflow: hidden; font: 700 38px "Bricolage Grotesque", system-ui; color: var(--accent-ink); background: var(--accent); margin-bottom: 8px; box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 14%, transparent); }
+.en-av video, .hav video, .pc-av video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.en-in h1 { margin: 0 0 12px; font: 800 34px/1.1 "Bricolage Grotesque", system-ui; color: var(--text); }
+.en-in .eyebrow { margin: 0; }
+.en-in .btn.wide { height: 48px; font-size: 16px; }
+.link-btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--muted); font-size: 14px; cursor: pointer; padding: 8px; border-radius: 8px; }
+.link-btn:hover { color: var(--text); background: var(--bg3); }
+.shell.leaving-entry { opacity: 0; transform: scale(.985); transition: opacity .25s ease, transform .25s ease; }
+.home { position: fixed; inset: 40px 20px 20px; display: flex; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--bg2); box-shadow: 0 30px 80px rgba(0,0,0,.45); animation: rise .45s var(--ease) both; }
+/* barra de icones */
+.rail { width: 76px; flex: none; background: var(--bg0); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; overflow-y: auto; }
+.rail::-webkit-scrollbar { width: 0; }
+.rsep { width: 32px; height: 2px; border-radius: 2px; background: var(--bg3); margin: 2px 0; flex: none; }
+.pill { position: relative; width: 48px; height: 48px; flex: none; border: 0; padding: 0; background: none; cursor: pointer; }
+.pill::before { content: ""; position: absolute; left: -14px; top: 50%; width: 4px; height: 0; border-radius: 0 4px 4px 0; background: var(--text); transform: translateY(-50%); transition: height .15s var(--ease); }
+.pill:hover::before { height: 20px; }
+.pill.on::before { height: 36px; }
+.pic { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--bg3); color: var(--text); font: 700 18px Figtree, system-ui; transition: border-radius .15s var(--ease), background .15s; position: relative; }
+.pill:hover .pic, .pill.on .pic { border-radius: 16px; }
+.pill.home-pill .pic, .pill.mine .pic { background-color: var(--accent); color: var(--accent-ink); }
+.pill.home-pill .pic i { font-size: 22px; }
+.pill.add .pic { color: var(--green); font-size: 20px; }
+.pill.add:hover .pic { background: var(--green); color: var(--bg0); }
+.pill.busy .pic { opacity: .5; }
+.st { position: absolute; right: -2px; bottom: -2px; width: 14px; height: 14px; border-radius: 50%; background: var(--faint); border: 3px solid var(--bg0); }
+.st.on { background: var(--green); }
+/* coluna do menu */
+.hcol { width: 248px; flex: none; background: var(--bg1); display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.hpad { flex: 1; overflow-y: auto; padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
+.hh { margin: 16px 8px 6px; font-size: 12px; font-weight: 600; color: var(--faint); }
+.hh:first-child { margin-top: 4px; }
+.hit { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 15px; text-align: left; cursor: pointer; }
+.hit:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+.hit.on { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.hit > i, .hit > img { width: 20px; height: 20px; flex: none; font-size: 18px; text-align: center; border-radius: 50%; }
+.hit span { display: flex; flex-direction: column; min-width: 0; }
+.hit small { font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hit small.on { color: var(--green); }
+.hme { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--bg0); }
+.hav { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; overflow: hidden; font-weight: 700; color: var(--accent-ink); }
+.hme-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hme-t b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hme-t small { font-size: 12px; color: var(--faint); }
+.hico { width: 34px; height: 34px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 17px; display: grid; place-items: center; }
+.hico:hover { background: var(--bg3); color: var(--text); }
+/* area principal */
+.hmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.htop { height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 24px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 15px; }
+.htop i { color: var(--muted); font-size: 18px; }
+.hpage { flex: 1; min-height: 0; overflow-y: auto; }
+.hc { width: min(1040px, calc(100% - 48px)); margin: 24px auto; display: flex; flex-direction: column; gap: 12px; }
+/* cartao grande: capa do servidor que voce mais usa */
+.hero { position: relative; min-height: 300px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); display: flex; align-items: flex-end; gap: 16px; padding: 24px;
+  background: radial-gradient(120% 140% at 80% 30%, color-mix(in srgb, var(--accent) 22%, var(--bg1)), var(--bg1) 70%) center / cover no-repeat; }
+.hero.has-cover { background-size: cover; background-position: center; }
+.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, rgba(0,0,0,.72)); pointer-events: none; }
+.hero > * { position: relative; z-index: 1; }
+.h-tag { position: absolute; top: 16px; left: 16px; z-index: 1; padding: 4px 10px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); font-size: 12.5px; font-weight: 700; }
+.h-info { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 16px; }
+.h-ic { position: relative; width: 80px; height: 80px; flex: none; border-radius: 20px; display: grid; place-items: center; background-color: var(--accent); color: var(--accent-ink); font: 700 30px Figtree, system-ui; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.h-ic .st { width: 18px; height: 18px; border-width: 4px; border-color: var(--bg1); }
+.h-tx { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px; }
+.h-tx b { font: 800 30px/1.1 "Bricolage Grotesque", system-ui; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 10px rgba(0,0,0,.4); }
+.h-tx small { font-size: 14px; color: #e6e8f2; }
+.s-act { display: flex; align-items: center; gap: 8px; flex: none; }
+.hero .s-act .btn { height: 40px; display: inline-flex; align-items: center; gap: 8px; }
+.hero .more { background: rgba(0,0,0,.35); color: #fff; }
+.hh2 { margin: 12px 2px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+/* os outros servidores */
+.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.scard { border-radius: 14px; overflow: hidden; background: var(--bg1); border: 1px solid var(--line); transition: border-color .15s; }
+.scard:hover { border-color: var(--line2); }
+.sc-cover { height: 72px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--bg1)), var(--bg1)) center / cover no-repeat; }
+.sc-row { display: flex; align-items: center; gap: 12px; padding: 0 12px 12px; margin-top: -20px; }
+.sc-ic { position: relative; width: 48px; height: 48px; flex: none; border-radius: 14px; display: grid; place-items: center; background-color: var(--bg3); color: var(--text); font: 700 18px Figtree, system-ui; box-shadow: 0 0 0 4px var(--bg1); }
+.scard.mine .sc-ic { background-color: var(--accent); color: var(--accent-ink); }
+.sc-ic .st { border-color: var(--bg1); }
+.sc-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-top: 22px; }
+.sc-tx b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-tx small { font-size: 12.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-row .s-act { padding-top: 22px; }
+.sc-row .s-act .btn { height: 32px; padding: 0 12px; font-size: 13.5px; }
+.sc-row .more { width: 32px; height: 32px; }
+.hc .join-row { margin-top: 12px; }
+.hc .join-row input { height: 42px; }
+.hc .msg { margin: 0; min-height: 0; }
+.hc .msg:empty { display: none; }
+/* Meu perfil */
+.pfp-in { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; padding: 28px 32px; max-width: 1000px; }
+.pfp-form { display: flex; flex-direction: column; }
+.pfs { display: flex; flex-direction: column; gap: 8px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.pfs:first-child { padding-top: 0; }
+.pfh { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 15px; color: var(--text); }
+.pfh small { font-weight: 500; font-size: 12.5px; color: var(--faint); }
+.pfs input, .pfs textarea { width: 100%; }
+.pfs textarea { resize: vertical; min-height: 96px; font: inherit; color: var(--text); background: var(--bg0); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.pfb { display: flex; gap: 12px; flex-wrap: wrap; }
+.pfb .btn { height: 36px; display: inline-flex; align-items: center; cursor: pointer; }
+.pfn { margin: 0; font-size: 13px; color: var(--faint); line-height: 1.45; }
+.pfsave { flex-direction: row; align-items: center; gap: 12px; border-bottom: 0; }
+.pfsave .msg { margin: 0; }
+.pfp-prev { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 0; align-self: start; }
+.pcard { border-radius: 14px; overflow: hidden; background: var(--bg1); border: 1px solid var(--line); position: relative; }
+.pc-cover { height: 100px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 40%, var(--bg1)), color-mix(in srgb, var(--accent) 10%, var(--bg0))); }
+.pc-av { position: absolute; left: 16px; top: 56px; width: 80px; height: 80px; border-radius: 50%; display: grid; place-items: center; overflow: hidden; font: 700 30px Figtree, system-ui; color: var(--accent-ink); box-shadow: 0 0 0 6px var(--bg1); }
+.pc-body { padding: 48px 16px 18px; display: flex; flex-direction: column; gap: 4px; }
+.pc-body b { font: 700 20px/1.2 "Bricolage Grotesque", system-ui; color: var(--text); }
+.pc-sub { font-size: 13.5px; color: var(--muted); }
+.pc-h { margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--faint); }
+.pc-body p { margin: 0; font-size: 14px; color: var(--text); line-height: 1.45; white-space: pre-wrap; }
+@media (max-width: 900px) { .pfp-in { grid-template-columns: 1fr; } .pfp-prev { position: static; } }
 </style>
 <style>
 /* ---------- tela de carregamento ---------- */
@@ -232,43 +349,69 @@ body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
     <div class="tag"><b>chat</b> · <b>voz</b> · <b>câmera</b> · <b>tela</b> — com a sua galera</div>
   </section>
 
-  <!-- servidores -->
-  <section class="side">
-    <p class="eyebrow" id="hello">Bem-vindo(a)!</p>
-    <h1>Seus <b>servidores</b></h1>
-
-    <!-- 1) o meu servidor: ligar e chamar os amigos -->
-    <p class="sec"><i class="ph-bold ph-house-simple"></i> Seu servidor</p>
-    <div class="mine-card" id="mineBox"></div>
-
-    <!-- 2) entrar no servidor de outra pessoa -->
-    <p class="sec"><i class="ph-bold ph-sign-in"></i> Entrar no servidor de um amigo</p>
-    <div class="join">
-      <div class="join-row">
-        <input id="addInput" placeholder="Cole o código ou o link do seu amigo" autocomplete="off" aria-label="Código ou link do servidor" />
-        <button class="btn" id="addBtn">Entrar</button>
-      </div>
-    </div>
-    <p class="msg" id="aMsg"></p>
-
-    <!-- 3) onde eu ja entrei -->
-    <p class="sec" id="recentTitle" hidden><i class="ph-bold ph-clock-counter-clockwise"></i> Servidores dos amigos</p>
-    <div class="list" id="list"></div>
-    <p class="msg" id="listMsg"></p>
-
-    <div class="foot">
-      <div class="cfg-wrap">
-        <button class="foot-btn" id="cfgMenuBtn" aria-haspopup="menu" aria-expanded="false"><i class="ph-bold ph-gear"></i> Configurações</button>
-        <div class="cfg-pop" id="cfgPop" role="menu" hidden>
-          <button id="gamesBtn" role="menuitem"><i class="ph-bold ph-game-controller"></i><span><b>Atividade de jogo</b></span></button>
-          <button id="dcOpen" role="menuitem"><i class="ph-fill ph-discord-logo"></i><span><b>Ponte com o Discord</b><small id="dcState">desligada</small></span></button>
-          <button id="kittyOpen" role="menuitem"><img src="../public/kittybot.svg" alt="" /><span><b>KittyBot com Spotify</b><small id="kittyState">desligado</small></span></button>
-          <button id="cfgBtn" role="menuitem"><i class="ph-bold ph-folder-open"></i><span><b>Abrir pasta do app</b></span></button>
-        </div>
-      </div>
+  <!-- entrada: por enquanto so "Entrar"; o login com conta vai morar aqui -->
+  <section class="side entry">
+    <div class="en-in">
+      <span class="en-av" id="enAv"></span>
+      <p class="eyebrow" id="hello">Bem-vindo(a)!</p>
+      <h1 id="enName">Lobby</h1>
+      <button class="btn primary wide" id="enterBtn">Entrar no Lobby</button>
+      <button class="link-btn" id="enProfile"><i class="ph-bold ph-pencil-simple"></i> Editar perfil</button>
     </div>
   </section>
 </main>
+
+<!-- tela inicial: icones dos servidores, menu e o planeta nascendo no horizonte -->
+<div class="home" id="home" hidden>
+  <nav class="rail" id="rail" aria-label="Servidores"></nav>
+  <aside class="hcol">
+    <div class="hpad">
+      <p class="hh">Início</p>
+      <button class="hit on" data-page="servers"><i class="ph-bold ph-house-simple"></i><span>Seus servidores</span></button>
+      <button class="hit" data-page="perfil"><i class="ph-bold ph-pencil-simple"></i><span>Meu perfil</span></button>
+      <p class="hh">Configurações</p>
+      <button class="hit" id="gamesBtn"><i class="ph-bold ph-game-controller"></i><span>Atividade de jogo</span></button>
+      <button class="hit" id="dcOpen"><i class="ph-fill ph-discord-logo"></i><span>Ponte com o Discord<small id="dcState">desligada</small></span></button>
+      <button class="hit" id="kittyOpen"><img src="../public/kittybot.svg" alt="" /><span>KittyBot<small id="kittyState">desligado</small></span></button>
+      <button class="hit" id="cfgBtn"><i class="ph-bold ph-folder-open"></i><span>Abrir pasta do app</span></button>
+    </div>
+    <div class="hme" id="hme"></div>
+  </aside>
+  <main class="hmain">
+    <div class="htop"><i class="ph-bold ph-house-simple" id="htopI"></i><span id="htopT">Seus servidores</span></div>
+    <section class="hpage" data-page="servers">
+      <div class="hc">
+        <div class="hero" id="hero"></div>
+        <p class="hh2" id="gridTitle">Outros servidores</p>
+        <div class="sgrid" id="sgrid"></div>
+        <div class="join-row">
+          <input id="addInput" placeholder="Cole o código ou o link do seu amigo" autocomplete="off" aria-label="Código ou link do servidor" />
+          <button class="btn primary" id="addBtn">Entrar</button>
+        </div>
+        <p class="msg" id="aMsg"></p>
+        <p class="msg" id="listMsg"></p>
+      </div>
+    </section>
+    <section class="hpage pfp" data-page="perfil" hidden>
+      <div class="pfp-in">
+        <div class="pfp-form">
+          <div class="pfs"><label class="pfh" for="pName">Nome de exibição</label><input id="pName" maxlength="32" autocomplete="off" /></div>
+          <div class="pfs"><label class="pfh" for="pSub">Status <small id="pSubN">0/60</small></label><input id="pSub" maxlength="60" placeholder="O que você está fazendo?" autocomplete="off" /></div>
+          <div class="pfs"><span class="pfh">Avatar</span>
+            <div class="pfb"><label class="btn primary">Mudar avatar<input id="pAvatarFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label><button class="btn" id="pAvatarDel">Remover avatar</button></div>
+            <p class="pfn">Foto, GIF de até 15 MB ou vídeo curto (MP4 ou WebM, até 15 segundos e 6 MB).</p></div>
+          <div class="pfs"><span class="pfh">Capa</span>
+            <div class="pfb"><label class="btn primary">Mudar capa<input id="pBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden /></label><button class="btn" id="pBannerDel">Remover capa</button></div>
+            <p class="pfn">Foto ou GIF de até 15 MB.</p></div>
+          <div class="pfs"><label class="pfh" for="pBio">Sobre mim <small id="pBioN">0/190</small></label><textarea id="pBio" maxlength="190" rows="4"></textarea></div>
+          <div class="pfs pfsave"><button class="btn primary" id="pSave">Salvar perfil</button><span class="msg" id="pMsg"></span></div>
+          <p class="pfn">Vale para todos os servidores: muda na próxima vez que você entrar em cada um. Cores do nome, tema e fotos ficam nas configurações dentro do servidor.</p>
+        </div>
+        <aside class="pfp-prev"><span class="pfh">Prévia</span><div class="pcard" id="pCard"></div></aside>
+      </div>
+    </section>
+  </main>
+</div>
 
 <!-- editar meu servidor -->
 <dialog id="editDlg">
@@ -430,30 +573,29 @@ function row({ mine, name, sub, online, i, tag, icon, key }) {
 }
 const escapeHtml = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-function render() {
+const people = {}; // key -> quantos online (servidores dos amigos)
+function serverItems() {
   const h = state.host;
-  const p = state.profile;
-  $("#hello").textContent = p.nome ? `Oi, ${p.nome}!` : "Bem-vindo(a) ao Lobby!";
-  const list = $("#list");
-  list.innerHTML = "";
-  const mineBox = $("#mineBox");
-  mineBox.innerHTML = "";
-
-  // meu servidor (sempre o primeiro: e o mesmo de sempre, so ligar de novo)
-  const mine = row({
-    mine: true, i: 0, name: h.nome || "Meu servidor", online: h.hosting, icon: h.icone,
-    sub: "Seu servidor · " + (h.hosting ? "no ar" : "desligado"),
-  });
-  const go = document.createElement("button");
-  go.className = "btn primary";
-  go.id = "startBtn";
-  go.textContent = h.hosting ? "Entrar" : "Ligar servidor";
-  go.onclick = () => (state.host.hosting ? D.openHost() : startHost(go));
-  const more = document.createElement("button");
-  more.className = "more";
-  more.innerHTML = '<i class="ph-bold ph-dots-three"></i>';
-  more.title = "Mais opções";
-  more.onclick = () => openMenu(more, [
+  const mine = { key: "mine", mine: true, nome: h.nome || "Meu servidor", icone: h.icone, capa: h.capa, online: !!h.hosting, usos: h.usos || 0, usadoEm: h.usadoEm || 0, codigo: h.codigo };
+  const fr = state.servers.map((s) => { const key = s.codigo || s.url; return { key, nome: s.nome || "Servidor", icone: s.icone, capa: s.capa, online: status[key] === true, checking: status[key] === undefined, usos: s.usos || 0, usadoEm: s.usadoEm || 0, codigo: s.codigo, s }; });
+  return [mine, ...fr];
+}
+// o mais usado (quantas vezes entrou); empate: o mais recente; ninguem ainda: o seu servidor
+const topOf = (items) => [...items].sort((a, b) => b.usos - a.usos || b.usadoEm - a.usadoEm || (b.mine ? 1 : 0) - (a.mine ? 1 : 0))[0];
+function statusLine(it) {
+  if (it.mine) return (it.online ? "no ar" : "desligado") + (it.codigo ? ` · código ${it.codigo}` : "");
+  if (it.checking) return "verificando…";
+  return it.online ? (people[it.key] ? `no ar · ${people[it.key]} online` : "no ar") : "desligado";
+}
+function iconEl(it, cls) {
+  const ic = document.createElement("span");
+  ic.className = cls;
+  if (it.icone) ic.style.background = `center / cover url("${it.icone}")`; else ic.textContent = initialOf(it.nome);
+  return ic;
+}
+function mineMenu(btn) {
+  const h = state.host;
+  openMenu(btn, [
     { label: "Copiar convite", run: async () => { await D.copy(inviteText()); toast("Convite copiado!"); } },
     { label: "Copiar código", run: async () => { await D.copy(h.codigo); toast("Código copiado!"); } },
     { label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(); if (r.ok) toast("Atalho salvo na Área de Trabalho!"); } },
@@ -461,68 +603,114 @@ function render() {
     { label: "Editar nome e senha", run: openEdit },
     ...(h.hosting ? [{ label: "Desligar o servidor", danger: true, run: stopHost }] : []),
   ]);
-  mine.append(go, more);
-  mineBox.append(mine);
-  // convite a vista: e o que o amigo precisa para entrar
-  if (h.codigo) {
-    const inv = document.createElement("div");
-    inv.className = "invite";
-    const t = document.createElement("div");
-    t.className = "inv-t";
-    const lab = document.createElement("small");
-    lab.textContent = h.hosting ? "Código para os amigos entrarem" : "Código do servidor (ligue para valer)";
-    const code = document.createElement("code");
-    code.textContent = h.codigo;
-    t.append(lab, code);
-    const cp = document.createElement("button");
-    cp.className = "btn";
-    cp.id = "inviteCopy";
-    cp.innerHTML = '<i class="ph-bold ph-copy"></i> Copiar convite';
-    cp.onclick = async () => { await D.copy(inviteText()); toast("Convite copiado! Cole para o seu amigo."); };
-    inv.append(t, cp);
-    mineBox.append(inv);
+}
+function friendMenu(btn, it) {
+  const s = it.s;
+  openMenu(btn, [
+    ...(s.codigo ? [{ label: "Copiar código", run: async () => { await D.copy(s.codigo); toast("Código copiado!"); } }] : []),
+    ...(s.codigo ? [{ label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(s.codigo); if (r.ok) toast("Atalho salvo na Área de Trabalho!"); } }] : []),
+    { label: "Tirar da lista", danger: true, run: async () => {
+      if (!(await UI.confirm(`Tirar "${s.nome}" da sua lista? Dá para voltar colando o código de novo.`, { ok: "Tirar", danger: true }))) return;
+      await D.removeServer(it.key);
+      refresh();
+    } },
+  ]);
+}
+async function enterFriend(it, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = "Procurando…"; }
+  setMsg("#listMsg", "");
+  const res = await D.openServer(it.key);
+  if (btn) { btn.disabled = false; btn.textContent = "Entrar"; }
+  if (!res?.ok) { status[it.key] = false; setMsg("#listMsg", `${it.nome}: ${res?.erro || "não deu para entrar."}`, true); render(); }
+}
+// botoes de um servidor (o meu: ligar/entrar + convite; amigo: entrar)
+function actionsFor(it, big) {
+  const box = document.createElement("div");
+  box.className = "s-act";
+  if (it.mine) {
+    if (big && it.codigo) {
+      const cp = document.createElement("button");
+      cp.className = "btn";
+      cp.innerHTML = '<i class="ph-bold ph-copy"></i> Copiar convite';
+      cp.onclick = async () => { await D.copy(inviteText()); toast("Convite copiado! Cole para o seu amigo."); };
+      box.append(cp);
+    }
+    const go = document.createElement("button");
+    go.className = "btn primary";
+    go.id = "startBtn";
+    go.textContent = it.online ? "Entrar" : "Ligar servidor";
+    go.onclick = () => (state.host.hosting ? D.openHost() : startHost(go));
+    box.append(go);
+  } else {
+    const en = document.createElement("button");
+    en.className = "btn" + (it.online ? " primary" : "");
+    en.textContent = "Entrar";
+    en.onclick = () => enterFriend(it, en);
+    box.append(en);
   }
-
-  // servidores dos amigos, do mais recente para o mais antigo
-  const friends = [...state.servers].sort((a, b) => (b.usadoEm || 0) - (a.usadoEm || 0));
-  $("#recentTitle").hidden = !friends.length;
-  friends.forEach((s, idx) => {
-    const key = s.codigo || s.url;
-    const on = status[key];
-    const r = row({
-      i: idx, name: s.nome || "Servidor", online: on === true, icon: s.icone, key,
-      sub: on === undefined ? "Verificando…" : on ? "No ar" : "Desligado",
-    });
-    const enter = document.createElement("button");
-    enter.className = "btn" + (on ? " primary" : "");
-    enter.textContent = "Entrar";
-    enter.onclick = async () => {
-      enter.disabled = true;
-      enter.textContent = "Procurando...";
-      setMsg("#listMsg", "");
-      const res = await D.openServer(key);
-      enter.disabled = false;
-      enter.textContent = "Entrar";
-      if (!res.ok) { status[key] = false; setMsg("#listMsg", `${s.nome}: ${res.erro}`, true); render(); }
-    };
-    const more2 = document.createElement("button");
-    more2.className = "more";
-    more2.innerHTML = '<i class="ph-bold ph-dots-three"></i>';
-    more2.onclick = () => openMenu(more2, [
-      ...(s.codigo ? [{ label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(s.codigo); if (r.ok) toast("Atalho salvo na Área de Trabalho!"); } }] : []),
-      ...(s.codigo ? [{ label: "Copiar código", run: async () => { await D.copy(s.codigo); toast("Código copiado!"); } }] : []),
-      { label: "Tirar da lista", danger: true, run: async () => {
-        if (!(await UI.confirm(`Tirar "${s.nome}" da sua lista? Dá para voltar colando o código de novo.`, { ok: "Tirar", danger: true }))) return;
-        await D.removeServer(key);
-        refresh();
-      } },
-    ]);
-    r.append(enter, more2);
-    list.append(r);
-  });
-
-  // ponte com o Discord (linha discreta)
-  const dc = h.discord;
+  const more = document.createElement("button");
+  more.className = "more";
+  more.title = "Mais opções";
+  more.innerHTML = '<i class="ph-bold ph-dots-three"></i>';
+  more.onclick = () => (it.mine ? mineMenu(more) : friendMenu(more, it));
+  box.append(more);
+  return box;
+}
+function render() {
+  const p = state.profile;
+  $("#hello").textContent = p.nome ? "Bem-vindo(a) de volta" : "Bem-vindo(a) ao Lobby!";
+  $("#enName").textContent = p.nome ? `Oi, ${p.nome}!` : "Lobby";
+  paintMe();
+  const items = serverItems();
+  const top = topOf(items);
+  // cartao grande: a capa do servidor que voce mais usa
+  const hero = $("#hero");
+  hero.innerHTML = "";
+  hero.className = "hero" + (top.capa ? " has-cover" : "");
+  hero.style.backgroundImage = top.capa ? `url("${top.capa}")` : "";
+  const tag = document.createElement("span");
+  tag.className = "h-tag";
+  tag.textContent = top.mine ? (top.usos ? "Seu servidor · o que você mais usa" : "Seu servidor") : "O que você mais usa";
+  const info = document.createElement("div");
+  info.className = "h-info";
+  const ic = iconEl(top, "h-ic");
+  if (top.online !== undefined && !top.checking) { const st = document.createElement("i"); st.className = "st" + (top.online ? " on" : ""); ic.append(st); }
+  const tx = document.createElement("div");
+  tx.className = "h-tx";
+  const b = document.createElement("b"); b.textContent = top.nome;
+  const sm = document.createElement("small"); sm.textContent = statusLine(top);
+  if (top.mine) sm.id = "mineSub";
+  tx.append(b, sm);
+  info.append(ic, tx);
+  hero.append(tag, info, actionsFor(top, true));
+  // os outros servidores
+  const others = items.filter((x) => x !== top).sort((a, b) => (b.mine ? 1 : 0) - (a.mine ? 1 : 0) || b.usos - a.usos || b.usadoEm - a.usadoEm);
+  $("#gridTitle").hidden = !others.length;
+  const grid = $("#sgrid");
+  grid.innerHTML = "";
+  for (const it of others) {
+    const c = document.createElement("div");
+    c.className = "scard" + (it.mine ? " mine" : "");
+    const cv = document.createElement("div");
+    cv.className = "sc-cover";
+    if (it.capa) cv.style.backgroundImage = `url("${it.capa}")`;
+    const row = document.createElement("div");
+    row.className = "sc-row";
+    const ic2 = iconEl(it, "sc-ic");
+    if (!it.checking) { const st = document.createElement("i"); st.className = "st" + (it.online ? " on" : ""); ic2.append(st); }
+    const t2 = document.createElement("div");
+    t2.className = "sc-tx";
+    const b2 = document.createElement("b"); b2.textContent = it.nome;
+    const s2 = document.createElement("small"); s2.textContent = it.mine ? "seu servidor · " + (it.online ? "no ar" : "desligado") : statusLine(it);
+    if (it.mine) s2.id = "mineSub";
+    t2.append(b2, s2);
+    row.append(ic2, t2, actionsFor(it, false));
+    c.append(cv, row);
+    grid.append(c);
+  }
+  renderRail();
+  // ponte com o Discord (linha discreta no menu)
+  const dc = state.host.discord;
   $("#dcState").textContent = !dc ? "desligada" : dc.on ? `ligada · ${dc.guildName}` : `configurada · ${dc.guildName || "servidor"}`;
   $("#dcState").className = dc?.on ? "on" : "";
 }
@@ -530,7 +718,12 @@ function render() {
 async function checkStatuses() {
   for (const s of state.servers) {
     const key = s.codigo || s.url;
-    D.serverStatus(key).then(async (r) => { status[key] = !!r.online; if (r.online) state = await D.get(); render(); }).catch(() => {});
+    D.serverStatus(key).then(async (r) => {
+      status[key] = !!r.online;
+      people[key] = r.pessoas || 0;
+      if (r.online) state = await D.get();
+      render();
+    }).catch(() => {});
   }
 }
 
@@ -595,21 +788,6 @@ $("#addBtn").onclick = async () => {
 };
 $("#addInput").addEventListener("keydown", (e) => e.key === "Enter" && $("#addBtn").click());
 $("#cfgBtn").onclick = () => D.openConfig();
-
-// ---------- menu Configuracoes (rodape): jogos, ponte, KittyBot, pasta ----------
-{
-  const btn = $("#cfgMenuBtn"), pop = $("#cfgPop");
-  const close = () => { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); };
-  btn.onclick = () => {
-    const open = pop.hidden;
-    pop.hidden = !open;
-    btn.setAttribute("aria-expanded", String(open));
-    if (open) pop.querySelector("button")?.focus();
-  };
-  pop.addEventListener("click", (e) => { if (e.target.closest("button")) close(); });
-  document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !e.target.closest(".cfg-wrap")) close(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { close(); btn.focus(); } });
-}
 
 // ---------- Jogos ("Jogando ...") ----------
 let gm = null;
@@ -929,8 +1107,8 @@ const Orb = (() => {
     ctx.globalCompositeOperation = "source-over";
   }
 
-  let raf = 0;
-  function loop(ms) { frame(ms); raf = requestAnimationFrame(loop); }
+  let raf = 0, stopped = false;
+  function loop(ms) { if (stopped) return; frame(ms); raf = requestAnimationFrame(loop); }
   function start() {
     palette();
     resize();
@@ -946,10 +1124,224 @@ const Orb = (() => {
   $("#art").addEventListener("pointerleave", () => { light.tx = -0.45; light.ty = -0.55; });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) cancelAnimationFrame(raf);
-    else if (!reduce) raf = requestAnimationFrame(loop);
+    else if (!reduce && !stopped) raf = requestAnimationFrame(loop);
   });
-  return { start, palette, frame };
+  function stop() { cancelAnimationFrame(raf); raf = 0; stopped = true; }
+  return { start, palette, frame, stop };
 })();
+
+// =====================================================================
+// TELA INICIAL NOVA (2026-11-30): entrada com o planeta -> icones dos servidores, menu e o planeta no horizonte
+// =====================================================================
+const initialOf = (n) => (n || "?").trim()[0]?.toUpperCase() || "?";
+const isVid = (u) => /^data:video\/|\.(mp4|webm)(\?|$)/i.test(String(u || ""));
+// foto (ou video) redonda num elemento
+function paintAvatar(box, p) {
+  box.textContent = "";
+  box.style.background = "";
+  if (p.avatar && isVid(p.avatar)) {
+    const v = document.createElement("video");
+    Object.assign(v, { src: p.avatar, muted: true, loop: true, autoplay: true, playsInline: true });
+    box.append(v);
+  } else if (p.avatar) box.style.background = `center / cover url("${p.avatar}")`;
+  else { box.style.background = (window.LobbyTheme?.color?.(p.cor)) || "var(--accent)"; box.textContent = initialOf(p.nome); }
+}
+function paintMe() {
+  const p = state.profile || {};
+  paintAvatar($("#enAv"), p);
+  const me = $("#hme");
+  me.innerHTML = "";
+  const av = document.createElement("span"); av.className = "hav"; paintAvatar(av, p);
+  const t = document.createElement("span"); t.className = "hme-t";
+  t.innerHTML = `<b>${escapeHtml(p.nome || "Você")}</b><small>online</small>`;
+  const ed = document.createElement("button"); ed.className = "hico"; ed.title = "Editar perfil"; ed.innerHTML = '<i class="ph-bold ph-pencil-simple"></i>';
+  ed.onclick = () => showPage("perfil");
+  me.append(av, t, ed);
+}
+
+// ---------- barra da esquerda: inicio, meu servidor, servidores dos amigos, + ----------
+let railPage = "home";
+function pill({ key, name, icon, online, title, onClick, onMenu, cls = "" }) {
+  const b = document.createElement("button");
+  b.className = "pill " + cls + (railPage === key ? " on" : "");
+  b.title = title || name;
+  const ic = document.createElement("span");
+  ic.className = "pic";
+  if (icon) ic.style.background = `center / cover url("${icon}")`; else ic.textContent = initialOf(name);
+  if (online !== undefined) { const st = document.createElement("i"); st.className = "st" + (online ? " on" : ""); ic.append(st); }
+  b.append(ic);
+  b.onclick = onClick;
+  if (onMenu) b.oncontextmenu = (e) => { e.preventDefault(); onMenu(b); };
+  return b;
+}
+function renderRail() {
+  const rail = $("#rail");
+  rail.innerHTML = "";
+  const h = state.host;
+  const homeB = pill({ key: "home", name: "Início", title: "Início", onClick: () => showPage("servers") });
+  homeB.querySelector(".pic").innerHTML = '<i class="ph-fill ph-house-simple"></i>';
+  homeB.classList.add("home-pill");
+  rail.append(homeB, Object.assign(document.createElement("span"), { className: "rsep" }));
+  rail.append(pill({ key: "mine", cls: "mine", name: h.nome || "Meu servidor", icon: h.icone, online: !!h.hosting,
+    title: (h.nome || "Meu servidor") + (h.hosting ? " · no ar" : " · desligado (clique para ligar)"),
+    onClick: () => (state.host.hosting ? D.openHost() : $("#startBtn")?.click()) }));
+  const friends = [...state.servers].sort((a, b) => (b.usadoEm || 0) - (a.usadoEm || 0));
+  for (const s of friends) {
+    const key = s.codigo || s.url, on = status[key];
+    const menu = (btn) => openMenu(btn, [
+      { label: "Entrar", run: () => btn.click() },
+      ...(s.codigo ? [{ label: "Copiar código", run: async () => { await D.copy(s.codigo); toast("Código copiado!"); } }] : []),
+      ...(s.codigo ? [{ label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(s.codigo); if (r.ok) toast("Atalho salvo na Área de Trabalho!"); } }] : []),
+      { label: "Tirar da lista", danger: true, run: async () => {
+        if (!(await UI.confirm(`Tirar "${s.nome}" da sua lista? Dá para voltar colando o código de novo.`, { ok: "Tirar", danger: true }))) return;
+        await D.removeServer(key);
+        refresh();
+      } },
+    ]);
+    rail.append(pill({ key, name: s.nome || "Servidor", icon: s.icone, online: on === true,
+      title: `${s.nome || "Servidor"} · ${on === undefined ? "verificando" : on ? "no ar" : "desligado"} (botão direito: mais opções)`,
+      onClick: async (e) => {
+        const btn = e.currentTarget;
+        if (btn.classList.contains("busy")) return;
+        btn.classList.add("busy");
+        setMsg("#listMsg", `Procurando ${s.nome || "o servidor"}…`);
+        const res = await D.openServer(key);
+        btn.classList.remove("busy");
+        if (!res?.ok) { status[key] = false; setMsg("#listMsg", `${s.nome}: ${res?.erro || "não deu para entrar."}`, true); render(); }
+        else setMsg("#listMsg", "");
+      },
+      onMenu: menu }));
+  }
+  const add = pill({ key: "add", cls: "add", name: "+", title: "Entrar no servidor de um amigo", onClick: () => { showPage("servers"); $("#addInput").focus(); } });
+  add.querySelector(".pic").innerHTML = '<i class="ph-bold ph-plus"></i>';
+  rail.append(add);
+}
+
+// ---------- paginas: Seus servidores / Meu perfil ----------
+function showPage(page) {
+  railPage = page === "servers" ? "home" : railPage;
+  document.querySelectorAll(".hit[data-page]").forEach((b) => b.classList.toggle("on", b.dataset.page === page));
+  document.querySelectorAll(".hpage").forEach((s) => (s.hidden = s.dataset.page !== page));
+  $("#htopT").textContent = page === "perfil" ? "Meu perfil" : "Seus servidores";
+  $("#htopI").className = "ph-bold " + (page === "perfil" ? "ph-pencil-simple" : "ph-house-simple");
+  if (page === "perfil") openProfile();
+  renderRail();
+}
+document.querySelectorAll(".hit[data-page]").forEach((b) => (b.onclick = () => showPage(b.dataset.page)));
+
+// ---------- entrada -> tela inicial ----------
+function goHome(instant = false) {
+  try { sessionStorage.setItem("lobbyEntrou", "1"); } catch {}
+  const shell = document.querySelector(".shell");
+  const show = () => {
+    shell.hidden = true;
+    Orb.stop();
+    $("#home").hidden = false;
+    document.body.classList.add("at-home");
+    render();
+  };
+  if (instant) return show();
+  shell.classList.add("leaving-entry");
+  setTimeout(show, 260);
+}
+$("#enterBtn").onclick = () => goHome();
+$("#enProfile").onclick = () => { goHome(); setTimeout(() => showPage("perfil"), 300); };
+
+// ---------- Meu perfil (vale para todos os servidores; cada um recebe na proxima entrada) ----------
+let pf = null;
+async function openProfile() {
+  const full = (await D0?.getProfile?.()) || state.profile || {};
+  pf = { nome: full.nome || "", avatar: full.avatar || null, avatarPoster: full.avatarPoster || null, capa: full.capa || null, cor: full.cor, perfil: { ...(full.perfil || {}) } };
+  $("#pName").value = pf.nome;
+  $("#pSub").value = pf.perfil.sub || "";
+  $("#pBio").value = pf.perfil.bio || "";
+  $("#pMsg").textContent = "";
+  paintProfile();
+}
+function paintProfile() {
+  if (!pf) return;
+  $("#pSubN").textContent = `${$("#pSub").value.length}/60`;
+  $("#pBioN").textContent = `${$("#pBio").value.length}/190`;
+  $("#pAvatarDel").hidden = !pf.avatar;
+  $("#pBannerDel").hidden = !pf.capa;
+  const c = $("#pCard");
+  c.innerHTML = "";
+  const cover = document.createElement("div");
+  cover.className = "pc-cover";
+  if (pf.capa) cover.style.background = `center / cover url("${pf.capa}")`;
+  const av = document.createElement("span"); av.className = "pc-av";
+  paintAvatar(av, { ...pf, nome: $("#pName").value || pf.nome });
+  const body = document.createElement("div"); body.className = "pc-body";
+  const nm = $("#pName").value.trim() || "Seu nome";
+  body.innerHTML = `<b>${escapeHtml(nm)}</b>` + ($("#pSub").value.trim() ? `<span class="pc-sub">${escapeHtml($("#pSub").value.trim())}</span>` : "")
+    + ($("#pBio").value.trim() ? `<span class="pc-h">Sobre mim</span><p>${escapeHtml($("#pBio").value.trim())}</p>` : "");
+  c.append(cover, av, body);
+}
+for (const id of ["#pName", "#pSub", "#pBio"]) $(id).addEventListener("input", paintProfile);
+const readData = (f) => new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = () => r(null); fr.readAsDataURL(f); });
+// foto parada: recorta no centro (quadrada para a foto, 3:1 para a capa). GIF e video ficam como estao.
+async function cropCenter(f, aspect, outW) {
+  const url = URL.createObjectURL(f);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const sw = Math.min(img.width, img.height * aspect), sh = sw / aspect;
+    const c = document.createElement("canvas"); c.width = outW; c.height = Math.round(outW / aspect);
+    c.getContext("2d").drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+    return c.toDataURL("image/webp", 0.9);
+  } catch { return null; } finally { URL.revokeObjectURL(url); }
+}
+async function videoAvatar(f) {
+  if (f.size > 6 * 1024 * 1024) { setMsg("#pMsg", "Vídeo grande demais: o limite é 6 MB.", true); return null; }
+  const url = URL.createObjectURL(f);
+  try {
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
+    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
+    if (v.duration > 15.5) { setMsg("#pMsg", "Vídeo longo demais: use até 15 segundos.", true); return null; }
+    v.currentTime = Math.min(0.1, v.duration / 2 || 0);
+    await new Promise((res) => { v.onseeked = res; setTimeout(res, 1500); });
+    const s = Math.min(v.videoWidth, v.videoHeight), c = document.createElement("canvas");
+    c.width = c.height = 256;
+    c.getContext("2d").drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, 256, 256);
+    return { video: await readData(f), poster: c.toDataURL("image/webp", 0.9) };
+  } catch { setMsg("#pMsg", "Não deu para abrir esse vídeo. Use MP4 ou WebM.", true); return null; }
+  finally { URL.revokeObjectURL(url); }
+}
+$("#pAvatarFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || !pf) return;
+  setMsg("#pMsg", "");
+  if (/^video\//.test(f.type)) { const r = await videoAvatar(f); if (!r) return; pf.avatar = r.video; pf.avatarPoster = r.poster; }
+  else if (f.type === "image/gif") { if (f.size > 15 * 1024 * 1024) return setMsg("#pMsg", "GIF grande demais: o limite é 15 MB.", true); pf.avatar = await readData(f); pf.avatarPoster = null; }
+  else { pf.avatar = await cropCenter(f, 1, 512); pf.avatarPoster = null; }
+  paintProfile();
+});
+$("#pBannerFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || !pf) return;
+  setMsg("#pMsg", "");
+  if (f.type === "image/gif") { if (f.size > 15 * 1024 * 1024) return setMsg("#pMsg", "GIF grande demais: o limite é 15 MB.", true); pf.capa = await readData(f); }
+  else pf.capa = await cropCenter(f, 3, 1200);
+  paintProfile();
+});
+$("#pAvatarDel").onclick = () => { if (!pf) return; pf.avatar = null; pf.avatarPoster = null; paintProfile(); };
+$("#pBannerDel").onclick = () => { if (!pf) return; pf.capa = null; paintProfile(); };
+$("#pSave").onclick = async () => {
+  if (!pf) return;
+  const nome = $("#pName").value.trim();
+  if (!nome) return setMsg("#pMsg", "Escreva um nome.", true);
+  const perfil = { ...pf.perfil, sub: $("#pSub").value.trim(), bio: $("#pBio").value.trim() };
+  $("#pSave").disabled = true;
+  try {
+    await D0.setProfile({ nome, avatar: pf.avatar, avatarPoster: pf.avatarPoster, capa: pf.capa, perfil });
+    state = await D.get();
+    render();
+    setMsg("#pMsg", "Salvo! Vale na próxima vez que você entrar em cada servidor.");
+  } catch { setMsg("#pMsg", "Não deu para salvar. Tente de novo.", true); }
+  $("#pSave").disabled = false;
+};
+// voltando de um servidor: vai direto para a tela inicial (a entrada so aparece ao abrir o app)
+try { if (sessionStorage.getItem("lobbyEntrou")) document.fonts.ready.then(() => goHome(true)); } catch {}
 
 document.fonts.ready.then(() => Orb.start());
 refresh().then(checkStatuses);

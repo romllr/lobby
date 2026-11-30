@@ -302,7 +302,7 @@ async function probe(url, codigo) {
     if (!r.ok) return null;
     const j = await r.json();
     if (codigo && j.codigo !== codigo) return null;
-    return { url: new URL(url).origin, nome: j.nome, codigo: j.codigo || null, iconeRel: j.icone || null };
+    return { url: new URL(url).origin, nome: j.nome, codigo: j.codigo || null, iconeRel: j.icone || null, capaRel: j.capa || null, online: Number(j.online) || 0 };
   } catch {
     return null;
   }
@@ -342,7 +342,7 @@ function rememberServer(entry) {
   const p = loadPrefs();
   const key = entry.codigo || entry.url;
   const i = p.servers.findIndex((s) => (s.codigo || s.url) === key);
-  const now = { ...entry, usadoEm: Date.now() };
+  const now = { ...entry, usadoEm: Date.now(), usos: ((i >= 0 && p.servers[i].usos) || 0) + 1 };
   if (i >= 0) p.servers[i] = { ...p.servers[i], ...now };
   else p.servers.push(now);
   savePrefs(p);
@@ -358,14 +358,24 @@ function myServerIcon() {
     return `data:image/${ext};base64,${fs.readFileSync(file).toString("base64")}`;
   } catch { return null; }
 }
-async function fetchIcon(base, rel) {
+function myServerBanner() {
+  try {
+    const db = JSON.parse(fs.readFileSync(path.join(USER, "data", "db.json"), "utf8"));
+    if (!db.serverBanner) return null;
+    const file = path.join(USER, "data", "uploads", path.basename(db.serverBanner));
+    if (fs.statSync(file).size > 16 * 1024 * 1024) return null;
+    const ext = path.extname(file).slice(1).replace("jpg", "jpeg");
+    return `data:image/${ext};base64,${fs.readFileSync(file).toString("base64")}`;
+  } catch { return null; }
+}
+async function fetchIcon(base, rel, max = 3 * 1024 * 1024) {
   if (!rel) return null;
   try {
     const r = await fetch(new URL(rel, base).href, { signal: AbortSignal.timeout(8000) });
     const type = r.headers.get("content-type") || "";
     if (!r.ok || !/^image\/(png|jpeg|gif|webp)/.test(type)) return null;
     const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length > 3 * 1024 * 1024) return null;
+    if (buf.length > max) return null;
     return `data:${type.split(";")[0]};base64,${buf.toString("base64")}`;
   } catch { return null; }
 }
@@ -373,7 +383,7 @@ async function fetchIcon(base, rel) {
 function hostInfo() {
   const c = loadConfig();
   return {
-    icone: myServerIcon(),
+    icone: myServerIcon(), capa: myServerBanner(), usos: c.usos || 0,
     nome: c.nomeDoServidor, senha: c.senha, codigo: c.codigo, hosting: !!srv, link: srv?.link || null,
     usadoEm: c.usadoEm || 0, kitty: { youtube: !!c.youtubeKey, spotify: !!(c.spotifyClientId && c.spotifyClientSecret) },
     discord: c.discordBot?.token ? { guildName: c.discordBot.guildName || "", on: !!srv?.bridge?.on } : null,
@@ -388,11 +398,14 @@ ipcMain.handle("servers:status", async (_e, key) => {
     const r = await resolveCode(s.codigo, s.url, { quick: true });
     if (!r.erro) {
       const icone = r.iconeRel ? await fetchIcon(r.url, r.iconeRel) : null;
+      // capa: so baixa de novo quando mudou
+      const p0 = loadPrefs().servers.find((x) => x.codigo === s.codigo);
+      const capa = !r.capaRel ? null : p0?.capaRel === r.capaRel && p0?.capa ? p0.capa : await fetchIcon(r.url, r.capaRel, 16 * 1024 * 1024);
       const p = loadPrefs();
       const it = p.servers.find((x) => x.codigo === s.codigo);
-      if (it) { it.url = r.url || it.url; it.nome = r.nome || it.nome; it.icone = icone; savePrefs(p); }
+      if (it) { it.url = r.url || it.url; it.nome = r.nome || it.nome; it.icone = icone; it.capa = capa; it.capaRel = r.capaRel || null; savePrefs(p); }
     }
-    return { online: !r.erro, nome: r.nome };
+    return { online: !r.erro, nome: r.nome, pessoas: r.online || 0 };
   }
   return { online: !!(await probe(s.url)) };
 });
@@ -475,6 +488,7 @@ ipcMain.handle("host:open", () => {
   if (!srv) return;
   const cfg = loadConfig();
   cfg.usadoEm = Date.now();
+  cfg.usos = (cfg.usos || 0) + 1;
   writeJson(CONFIG, cfg);
   current = { codigo: loadConfig().codigo, host: true };
   win.loadURL(`http://localhost:${srv.port}`);
