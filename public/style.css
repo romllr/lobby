@@ -3648,3 +3648,26 @@ html[data-skin="win98"] ::-webkit-scrollbar-corner { background: var(--w-face); 
 html[data-skin="win98"] .settings.full .set-close { position: absolute !important; top: -37px !important; right: 2px !important; z-index: 4; margin: 0 !important; }
 html[data-skin="win98"] .settings.full .set-close button { width: 22px !important; height: 18px !important; min-height: 0 !important; padding: 0 !important; display: grid; place-items: center; font-size: 12px; }
 html[data-skin="win98"] .tabs.vertical button.on, html[data-skin="win98"] .set-side button.on { background: var(--w-sel) !important; color: #fff !important; box-shadow: none !important; }
+
+/* =====================================================================
+   BARRA DE SERVIDORES DENTRO DO SERVIDOR (2026-11-30), como no Discord
+   ===================================================================== */
+html.has-nav-rail #app { margin-left: 72px; }
+.nav-rail { position: fixed; left: 0; top: 34px; bottom: 0; width: 72px; z-index: 30; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; overflow-y: auto; background: var(--g-deep, var(--bg0)); }
+.nav-rail::-webkit-scrollbar { width: 0; }
+.nav-sep { width: 32px; height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--text) 12%, transparent); flex: none; }
+.nav-pill { position: relative; width: 48px; height: 48px; flex: none; border: 0; padding: 0; background: none; cursor: pointer; }
+.nav-pill::before { content: ""; position: absolute; left: -12px; top: 50%; width: 4px; height: 0; border-radius: 0 4px 4px 0; background: var(--text); transform: translateY(-50%); transition: height var(--t-fast, 120ms) ease-out; }
+.nav-pill:hover::before { height: 20px; }
+.nav-pill.on::before { height: 40px; }
+.nav-ic { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--bg2); color: var(--g-ink, #11111b); font: 700 18px var(--font); transition: border-radius var(--t-fast, 120ms) ease-out; }
+.nav-pill:hover .nav-ic, .nav-pill.on .nav-ic { border-radius: 16px; }
+.nav-pill.home .nav-ic { background: var(--bg2); color: var(--text); font-size: 22px; }
+.nav-pill.home:hover .nav-ic { background: var(--accent); color: var(--accent-ink); }
+.nav-pill.back .nav-ic { background: transparent; color: var(--muted); font-size: 20px; }
+.nav-pill.back:hover .nav-ic { background: var(--bg2); color: var(--text); }
+.nav-tip { position: fixed; z-index: 2000; padding: 6px 10px; border-radius: 6px; background: #111214; color: #fff; font: 600 14px var(--font); white-space: nowrap; pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+.nav-tip::before { content: ""; position: absolute; left: -5px; top: 50%; width: 10px; height: 10px; background: #111214; transform: translateY(-50%) rotate(45deg); }
+.nav-leave { position: fixed; inset: 0; z-index: 5000; background: var(--bg0); animation: nav-fade 180ms ease-out both; }
+@keyframes nav-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 860px) { html.has-nav-rail #app { margin-left: 0; } .nav-rail { display: none; } }

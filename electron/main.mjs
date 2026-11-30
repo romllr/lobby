@@ -124,8 +124,25 @@ function send(ch, data) {
   if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
   win.webContents.send(ch, data);
 }
+// navegacao como a do Discord: voltar para a tela anterior (botao lateral do mouse, Alt+Esquerda)
+const navHist = []; // [{ kind: "home" } | { kind: "server", key, host }]
+function navPush(e) {
+  const last = navHist[navHist.length - 1];
+  if (last && last.kind === e.kind && last.key === e.key) return;
+  navHist.push(e);
+  if (navHist.length > 30) navHist.shift();
+}
+// hora em que a pessoa saiu de cada servidor: o que chegou depois disso conta como "novo" na tela inicial
+function markVisit() {
+  if (!current?.codigo) return;
+  const p = loadPrefs();
+  (p.vistos ||= {})[current.codigo] = Date.now();
+  savePrefs(p);
+}
 function showLauncher() {
+  markVisit();
   current = null;
+  navPush({ kind: "home" });
   win.loadFile(path.join(HERE, "launcher.html"));
 }
 
@@ -159,6 +176,8 @@ function createWindow() {
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
+  // botao lateral do mouse (voltar): a pagina confere a call antes de sair
+  win.on("app-command", (_e, cmd) => { if (cmd === "browser-backward" && !win.webContents.isDestroyed()) win.webContents.send("nav:back-request"); });
   win.webContents.on("will-navigate", (e, url) => {
     try {
       const cur = new URL(win.webContents.getURL()), next = new URL(url);
@@ -484,15 +503,19 @@ ipcMain.handle("host:start", async () => {
   }
 });
 
-ipcMain.handle("host:open", () => {
-  if (!srv) return;
+function openMine() {
+  if (!srv) return false;
+  markVisit();
   const cfg = loadConfig();
   cfg.usadoEm = Date.now();
   cfg.usos = (cfg.usos || 0) + 1;
   writeJson(CONFIG, cfg);
   current = { codigo: loadConfig().codigo, host: true };
+  navPush({ kind: "server", key: current.codigo, host: true });
   win.loadURL(`http://localhost:${srv.port}`);
-});
+  return true;
+}
+ipcMain.handle("host:open", () => { openMine(); });
 
 ipcMain.handle("host:stop", () => {
   srv?.close();
@@ -532,7 +555,9 @@ async function openServer(s) {
   }
   const icone = found.iconeRel ? await fetchIcon(found.url, found.iconeRel) : null;
   rememberServer({ codigo: found.codigo || s.codigo || null, url: found.url, nome: found.nome || s.nome || "Servidor", icone });
+  markVisit();
   current = { codigo: found.codigo || found.url, host: false, url: found.url };
+  navPush({ kind: "server", key: found.codigo || s.codigo || s.url });
   win.loadURL(found.url);
   checkUpdate(found.url);
   return { ok: true };
@@ -673,10 +698,13 @@ ipcMain.handle("profile:get", () => {
     meusTemas: Array.isArray(profile.meusTemas) ? profile.meusTemas : [],
     perfil: profile.perfil || null,
     versaoVista: profile.versaoVista || null,
+    // o resto do que a pagina salva (antes ficava salvo mas nao voltava ao abrir o app)
+    avatarPoster: profile.avatarPoster || null, status: profile.status || "online",
+    notifCanais: profile.notifCanais || {}, silenciarAte: profile.silenciarAte || {}, ocultarSilenciados: !!profile.ocultarSilenciados, favoritos: profile.favoritos || [],
   };
 });
 
-const PROFILE_KEYS = ["nome", "cor", "avatar", "avatarPoster", "tema", "audio", "usarDiscord", "estilo", "capa", "meusTemas", "perfil", "versaoVista", "notifCanais", "silenciarAte", "ocultarSilenciados", "favoritos"];
+const PROFILE_KEYS = ["nome", "cor", "avatar", "avatarPoster", "tema", "audio", "usarDiscord", "estilo", "capa", "meusTemas", "perfil", "versaoVista", "notifCanais", "silenciarAte", "ocultarSilenciados", "favoritos", "status"];
 ipcMain.handle("steam:run", (_e, appid) => { const n = Number(appid); if (Number.isInteger(n) && n > 0) shell.openExternal(`steam://run/${n}`); });
 ipcMain.handle("idle:seconds", () => { try { return powerMonitor.getSystemIdleTime(); } catch { return 0; } });
 ipcMain.handle("profile:set", (_e, patch = {}) => {
@@ -929,6 +957,97 @@ ipcMain.handle("games:running", async () => {
 
 ipcMain.on("voltar", () => { globalShortcut.unregisterAll(); showLauncher(); });
 
+// ---------- barra de servidores dentro do servidor ----------
+// a pagina do servidor (que pode ser de um amigo) so recebe nome, foto e um id temporario de cada servidor; nunca os codigos
+const navIds = new Map(); // id temporario -> chave do servidor
+function navIdOf(key) {
+  for (const [id, k] of navIds) if (k === key) return id;
+  const id = crypto.randomBytes(8).toString("hex");
+  navIds.set(id, key);
+  return id;
+}
+ipcMain.handle("nav:list", () => {
+  const cfg = loadConfig();
+  const p = loadPrefs();
+  const cur = current?.codigo || null;
+  const mine = { id: navIdOf("mine"), nome: cfg.nomeDoServidor || "Meu servidor", icone: myServerIcon(), online: !!srv, mine: true, atual: !!cur && cur === cfg.codigo };
+  const servers = [...p.servers].sort((a, b) => (b.usadoEm || 0) - (a.usadoEm || 0)).map((x) => {
+    const key = x.codigo || x.url;
+    return { id: navIdOf(key), nome: x.nome || "Servidor", icone: x.icone || null, atual: key === cur };
+  });
+  return { mine, servers, podeVoltar: navHist.length > 1 };
+});
+async function navOpenKey(key) {
+  if (key === "mine" || key === loadConfig().codigo) {
+    return openMine() ? { ok: true } : { ok: false, erro: "Seu servidor está desligado. Ligue na tela inicial." };
+  }
+  const s = loadPrefs().servers.find((x) => (x.codigo || x.url) === key);
+  return s ? openServer(s) : { ok: false, erro: "Servidor não encontrado." };
+}
+ipcMain.handle("nav:open", (_e, id) => {
+  const key = navIds.get(String(id));
+  if (!key) return { ok: false, erro: "Servidor não encontrado." };
+  globalShortcut.unregisterAll();
+  return navOpenKey(key);
+});
+async function navBack() {
+  if (navHist.length < 2) return { ok: false };
+  navHist.pop(); // a tela atual
+  const prev = navHist.pop();
+  globalShortcut.unregisterAll();
+  if (prev.kind === "home") { showLauncher(); return { ok: true }; }
+  const r = await navOpenKey(prev.host ? "mine" : prev.key);
+  if (!r.ok) showLauncher();
+  return r;
+}
+ipcMain.handle("nav:back", () => navBack());
+// ultimo canal aberto em cada servidor (volta nele na proxima vez)
+ipcMain.handle("nav:canal", () => { const cur = current?.codigo; return cur ? loadPrefs().ultimoCanal?.[cur] || null : null; });
+ipcMain.handle("nav:canal-set", (_e, id) => {
+  const cur = current?.codigo;
+  if (!cur || typeof id !== "string" || id.length > 120) return;
+  const p = loadPrefs();
+  (p.ultimoCanal ||= {})[cur] = id;
+  savePrefs(p);
+});
+
+// ---------- resumo de cada servidor para a tela inicial (quem esta em call, mensagens novas, conversas) ----------
+ipcMain.handle("servers:resumo", async () => {
+  const p = loadPrefs(), cfg = loadConfig();
+  const segredo = p.profile.segredo;
+  const vistos = p.vistos || {};
+  const alvos = [];
+  if (srv && cfg.codigo) alvos.push({ key: "mine", scope: cfg.codigo, url: `http://localhost:${srv.port}` });
+  for (const x of p.servers) if (x.url) alvos.push({ key: x.codigo || x.url, scope: x.codigo || x.url, url: x.url });
+  const out = {};
+  await Promise.all(alvos.map(async (a) => {
+    try {
+      const chave = crypto.createHmac("sha256", segredo).update(a.scope).digest("hex");
+      const desde = vistos[a.scope] || Date.now() - 3 * 864e5;
+      const r = await fetch(a.url.replace(/\/$/, "") + "/app/resumo?desde=" + desde, { headers: { "x-lobby-chave": chave }, signal: AbortSignal.timeout(8000) });
+      const j = r.ok ? await r.json() : null;
+      // fotos com o endereco completo daquele servidor (a tela inicial e um arquivo local)
+      const abs = (p) => { if (p?.avatar && p.avatar.startsWith("/")) p.avatar = a.url.replace(/\/$/, "") + p.avatar; };
+      if (j) { for (const v of j.voz || []) v.pessoas.forEach(abs); (j.jogando || []).forEach(abs); for (const d of j.dms || []) abs(d.outro); }
+      out[a.key] = j;
+    } catch { out[a.key] = null; }
+  }));
+  return out;
+});
+// abrir uma conversa privada direto da tela inicial: o app do servidor abre nela ao carregar
+let openOnLoad = null;
+ipcMain.handle("servers:open-dm", async (_e, key, dmId) => {
+  openOnLoad = { key: key === "mine" ? loadConfig().codigo : key, channelId: String(dmId || "") };
+  return navOpenKey(key);
+});
+ipcMain.handle("nav:pending", () => {
+  const cur = current?.codigo;
+  if (!openOnLoad || openOnLoad.key !== cur) return null;
+  const x = openOnLoad.channelId;
+  openOnLoad = null;
+  return x;
+});
+
 // ---------- atalhos globais: "Ctrl+Shift+KeyM" (codigo da pagina) -> "CommandOrControl+Shift+M" (Electron) ----------
 const ACCEL_KEYS = { Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]",
   Minus: "-", Equal: "=", Backquote: "`", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Space: "Space",
@@ -957,7 +1076,8 @@ app.whenReady().then(() => {
   setupPermissions();
   createWindow();
   setupTray();
-  if (process.env.RESENHA_SMOKE) smokeTest(process.env.RESENHA_SMOKE);
+  if (process.env.RESENHA_SMOKE && process.env.RESENHA_NAV) navTest(process.env.RESENHA_SMOKE);
+  else if (process.env.RESENHA_SMOKE) smokeTest(process.env.RESENHA_SMOKE);
 });
 app.on("before-quit", () => { srv?.close(); standIn?.srv.close(); });
 app.on("window-all-closed", () => app.quit());
@@ -1473,3 +1593,79 @@ ipcMain.on("toast:click", (e, data) => {
   win.webContents.send("notify:open", data);
 });
 app.on("before-quit", () => { if (toastWin && !toastWin.isDestroyed()) toastWin.destroy(); });
+
+// teste da navegacao nova (escondido, pasta propria): RESENHA_SMOKE=<pasta> RESENHA_NAV=1 electron .
+async function navTest(dir) {
+  const shot = async (name) => { await win.webContents.capturePage(); await new Promise((r) => setTimeout(r, 450)); fs.writeFileSync(path.join(dir, name), (await win.webContents.capturePage()).toPNG()); };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const run = (code) => win.webContents.executeJavaScript("(async () => { try { return await (async () => { " + code + " })() } catch (e) { return 'ERRO ' + e.message } })()");
+  const check = (label, ok, extra = "") => console.log(`NAV ${ok ? "OK  " : "FALHOU"} ${label}${extra ? " (" + extra + ")" : ""}`);
+  const loaded = () => new Promise((r) => win.webContents.once("did-finish-load", () => setTimeout(r, 1800)));
+  win.webContents.on("console-message", (_e, level, msg) => { if (level >= 3 && !/favicon|AudioContext/.test(msg)) console.log("NAV erro na pagina:", msg.slice(0, 200)); });
+  win.webContents.on("dom-ready", () => win.webContents.insertCSS("*, *::before, *::after { animation: none !important; transition: none !important; }"));
+  try {
+    await loaded();
+    await shot("n1-entrada.png");
+    check("tela de entrada com o botao Entrar", (await run(`return !!document.querySelector("#enterBtn") && !document.querySelector(".shell").hidden`)) === true);
+    await run(`document.querySelector("#enterBtn").click()`);
+    await wait(800);
+    check("Entrar leva para a tela inicial", (await run(`return !document.querySelector("#home").hidden`)) === true);
+    check("painel de baixo com microfone, fone e engrenagem", (await run(`return document.querySelectorAll("#hme .hico").length`)) === 3);
+    const p = loadPrefs(); p.profile.nome = "Teste"; savePrefs(p);
+    await run(`await window.lobbyDesktop.startHost()`);
+    const L1 = loaded();
+    await run(`await window.lobbyDesktop.openHost()`);
+    await L1;
+    await wait(1500);
+    check("barra de servidores dentro do servidor", (await run(`return !!document.querySelector("#navRail .nav-pill.mine.on") && !!document.querySelector("#navRail .nav-pill.home")`)) === true);
+    // outra pessoa entra, joga e manda conversa privada
+    const B = new BrowserWindow({ show: false, webPreferences: { partition: "nav-bia" } });
+    B.webContents.setAudioMuted(true);
+    await B.loadURL(`http://localhost:${srv.port}`);
+    const bjs = (c) => B.webContents.executeJavaScript(c);
+    await bjs(`localStorage.setItem("perfil", JSON.stringify({ chave: "chave-bia-nav-00000000000002" })); localStorage.setItem("lobbySeenNotes", "99"); 0`);
+    await B.loadURL(`http://localhost:${srv.port}`);
+    await wait(1500);
+    await bjs(`(()=>{ if (!document.querySelector("#login").hidden) { document.querySelector("#nameInput").value="Bia"; document.querySelector("#loginForm").requestSubmit(); } })()`);
+    await wait(2000);
+    const meUid = await run(`return S.me.uid`);
+    await run(`openChannel(S.channels.find((c) => c.name === "memes").id)`);
+    await wait(600);
+    const L2 = loaded();
+    await run(`Nav.home()`);
+    await L2;
+    await wait(500);
+    check("Início volta direto para a tela inicial (sem a entrada)", (await run(`return !document.querySelector("#home").hidden`)) === true);
+    await bjs(`S.socket.emit("activity", { name: "Stardew Valley", since: Date.now() }); openDm(${JSON.stringify(meUid)}); S.socket.emit("message", { channelId: S.current, text: "oi! bora jogar?" }); 0`);
+    await wait(1200);
+    await run(`await loadResumos()`);
+    await wait(600);
+    await shot("n2-inicio-dados.png");
+    check("mensagem privada nova no icone do servidor", (await run(`return document.querySelector("#rail .pill.mine .badge")?.textContent || ""`)) === "1");
+    check("conversa privada na coluna", /Bia/.test(await run(`return document.querySelector("#dmList").textContent`)));
+    check("Ativo agora mostra a Bia jogando", /Stardew/.test(await run(`return document.querySelector("#anList").textContent`)));
+    const L3 = loaded();
+    await run(`document.querySelector("#dmList .dmi").click()`);
+    await L3;
+    await wait(1500);
+    check("clicar na conversa abre o servidor nela", (await run(`return String(S.current).startsWith("dm:")`)) === true, await run(`return S.current`));
+    await shot("n3-dm.png");
+    const L4 = loaded();
+    await run(`Nav.back()`);
+    await L4;
+    check("voltar leva para a tela anterior (inicio)", (await run(`return location.protocol === "file:"`)) === true);
+    await run(`document.querySelector("#hsBtn").click()`);
+    await wait(400);
+    check("busca abre com servidores e conversas", (await run(`return document.querySelectorAll(".qs-it").length`)) >= 2);
+    await shot("n4-busca.png");
+    await run(`document.querySelector(".qs-back").remove()`);
+    const L5 = loaded();
+    await run(`document.querySelector("#rail .pill.mine").click()`);
+    await L5;
+    await wait(1500);
+    check("volta no ultimo canal aberto", (await run(`return String(S.current).startsWith("dm:")`)) === true, await run(`return S.current`));
+    await shot("n5-servidor-rail.png");
+    B.destroy();
+  } catch (e) { console.log("NAV ERRO", e.stack); }
+  app.exit(0);
+}

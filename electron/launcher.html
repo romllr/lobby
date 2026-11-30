@@ -293,6 +293,83 @@
 .pc-h { margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--faint); }
 .pc-body p { margin: 0; font-size: 14px; color: var(--text); line-height: 1.45; white-space: pre-wrap; }
 @media (max-width: 900px) { .pfp-in { grid-template-columns: 1fr; } .pfp-prev { position: static; } }
+
+/* =====================================================================
+   TELA INICIAL PARECIDA COM O DISCORD (2026-11-30)
+   ===================================================================== */
+/* balao com o nome ao passar o mouse */
+.rtip { position: fixed; z-index: 2000; padding: 6px 10px; border-radius: 6px; background: #111214; color: #fff; font: 600 14px Figtree, system-ui; white-space: nowrap; pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+.rtip::before { content: ""; position: absolute; left: -5px; top: 50%; width: 10px; height: 10px; background: #111214; transform: translateY(-50%) rotate(45deg); }
+/* mensagem nova: barrinha branca curta; mencao/conversa: bolinha vermelha com o numero */
+.pill.unread:not(.on):not(:hover)::before { height: 8px; }
+.pic .badge { position: absolute; right: -4px; bottom: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #f23f43; color: #fff; font: 700 11px/18px Figtree, system-ui; text-align: center; box-shadow: 0 0 0 3px var(--bg0); z-index: 2; }
+/* busca no topo da coluna */
+.hsearch { height: 52px; flex: none; display: flex; align-items: center; padding: 0 10px; border-bottom: 1px solid var(--line); }
+.hs-btn { width: 100%; height: 30px; border: 0; border-radius: 6px; background: var(--bg0); color: var(--faint); font: 500 13px Figtree, system-ui; text-align: left; padding: 0 8px; cursor: pointer; }
+.hs-btn:hover { color: var(--muted); }
+/* conversas privadas */
+.dmlist { display: flex; flex-direction: column; gap: 2px; }
+.dm-empty { margin: 4px 10px; font-size: 12.5px; color: var(--faint); line-height: 1.45; }
+.dmi { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); text-align: left; cursor: pointer; }
+.dmi:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+.dmi.busy { opacity: .5; }
+.dav { position: relative; width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; font: 700 13px Figtree, system-ui; color: #11111b; }
+.dmi-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dmi-t b { font-size: 14.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dmi-t small { font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dmi.unread .dmi-t b { color: var(--text); font-weight: 700; }
+.dmi em { font-style: normal; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #f23f43; color: #fff; font: 700 11px/18px Figtree, system-ui; text-align: center; }
+/* bolinha de status */
+.hst { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--bg0); background: var(--faint); }
+.hst.on { background: var(--green); }
+.hst.away { background: #f0b232; }
+.hst.inv { background: var(--faint); }
+/* painel de baixo */
+.hme { gap: 4px; padding: 8px; }
+.hme-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.hme-who:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.hav { position: relative; overflow: visible; }
+.hav video { border-radius: 50%; }
+.hico.off { color: #f23f43; }
+.hico.on { background: var(--bg3); color: var(--text); }
+.hcol { position: relative; }
+.cfg-pop2 { position: absolute; left: 8px; right: 8px; bottom: 60px; z-index: 30; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 10px; background: var(--bg0); border: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0,0,0,.45); }
+/* "Ativo agora" */
+.hsplit { display: flex; flex-direction: row-reverse; }
+.hsplit > .hc { flex: 1; min-width: 0; overflow-y: auto; margin: 0; padding: 24px; width: auto; }
+.active-now { width: 340px; flex: none; border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.active-now h3 { margin: 8px 0 4px; font: 700 20px/1.2 "Bricolage Grotesque", system-ui; color: var(--text); }
+#anList { display: flex; flex-direction: column; gap: 8px; }
+.an-empty { display: flex; flex-direction: column; gap: 6px; text-align: center; padding: 16px 8px; }
+.an-empty b { font-size: 15px; color: var(--text); }
+.an-empty span { font-size: 13px; color: var(--faint); line-height: 1.45; }
+.an-card { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg1); color: inherit; text-align: left; cursor: pointer; }
+.an-card:hover { border-color: var(--line2); background: color-mix(in srgb, var(--text) 4%, var(--bg1)); }
+.an-avs { display: flex; flex: none; }
+.an-av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font: 700 13px Figtree, system-ui; color: #11111b; box-shadow: 0 0 0 3px var(--bg1); }
+.an-av + .an-av { margin-left: -10px; }
+.an-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.an-t b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-t small { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-t em { font-style: normal; font-size: 12px; color: var(--faint); }
+@media (max-width: 1180px) { .active-now { display: none; } }
+/* busca (janela) */
+.qs-back { position: fixed; inset: 0; z-index: 70; display: grid; place-items: start center; padding-top: 14vh; background: rgba(0,0,0,.6); }
+.qs-box { width: min(560px, calc(100vw - 32px)); padding: 20px; border-radius: 12px; background: var(--bg1); border: 1px solid var(--line); box-shadow: 0 24px 64px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 12px; }
+.qs-box h3 { margin: 0; font-size: 18px; color: var(--text); }
+.qs-box input { height: 44px; font-size: 15px; }
+.qs-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; }
+.qs-it { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.qs-it.sel { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.qs-it b { font-size: 14.5px; font-weight: 500; }
+.qs-it small { margin-left: auto; font-size: 12.5px; color: var(--faint); }
+
+/* cartao grande e busca cabem em janela menor */
+.hs-btn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero { flex-wrap: wrap; row-gap: 16px; }
+.h-info { flex: 1 1 300px; }
+.h-tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero .s-act { margin-left: auto; }
 </style>
 <style>
 /* ---------- tela de carregamento ---------- */
@@ -365,11 +442,14 @@ body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
 <div class="home" id="home" hidden>
   <nav class="rail" id="rail" aria-label="Servidores"></nav>
   <aside class="hcol">
+    <div class="hsearch"><button class="hs-btn" id="hsBtn"><span>Encontrar ou começar uma conversa</span></button></div>
     <div class="hpad">
-      <p class="hh">Início</p>
       <button class="hit on" data-page="servers"><i class="ph-bold ph-house-simple"></i><span>Seus servidores</span></button>
       <button class="hit" data-page="perfil"><i class="ph-bold ph-pencil-simple"></i><span>Meu perfil</span></button>
-      <p class="hh">Configurações</p>
+      <p class="hh">Mensagens diretas</p>
+      <div class="dmlist" id="dmList"></div>
+    </div>
+    <div class="cfg-pop2" id="cfgPop" role="menu" hidden>
       <button class="hit" id="gamesBtn"><i class="ph-bold ph-game-controller"></i><span>Atividade de jogo</span></button>
       <button class="hit" id="dcOpen"><i class="ph-fill ph-discord-logo"></i><span>Ponte com o Discord<small id="dcState">desligada</small></span></button>
       <button class="hit" id="kittyOpen"><img src="../public/kittybot.svg" alt="" /><span>KittyBot<small id="kittyState">desligado</small></span></button>
@@ -379,7 +459,8 @@ body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
   </aside>
   <main class="hmain">
     <div class="htop"><i class="ph-bold ph-house-simple" id="htopI"></i><span id="htopT">Seus servidores</span></div>
-    <section class="hpage" data-page="servers">
+    <section class="hpage hsplit" data-page="servers">
+      <aside class="active-now" id="activeNow"><h3>Ativo agora</h3><div id="anList"></div></aside>
       <div class="hc">
         <div class="hero" id="hero"></div>
         <p class="hh2" id="gridTitle">Outros servidores</p>
@@ -590,7 +671,8 @@ function statusLine(it) {
 function iconEl(it, cls) {
   const ic = document.createElement("span");
   ic.className = cls;
-  if (it.icone) ic.style.background = `center / cover url("${it.icone}")`; else ic.textContent = initialOf(it.nome);
+  if (it.icone) ic.style.background = `center / cover url("${it.icone}")`;
+  else { ic.textContent = initialOf(it.nome); if (!it.mine) { ic.style.backgroundColor = srvColor(it.nome); ic.style.color = "#11111b"; } }
   return ic;
 }
 function mineMenu(btn) {
@@ -727,6 +809,14 @@ async function checkStatuses() {
   }
 }
 
+async function loadResumos() {
+  if (!D.resumo) return;
+  try { resumos = (await D.resumo()) || {}; } catch { return; }
+  render();
+  renderDms();
+  renderActive();
+}
+setInterval(() => { if (!$("#home").hidden && !document.hidden) loadResumos(); }, 60e3);
 async function refresh() {
   state = await D.get();
   try { window.LobbyTheme?.apply(state.profile?.tema || {}); } catch {}
@@ -1146,44 +1236,84 @@ function paintAvatar(box, p) {
   } else if (p.avatar) box.style.background = `center / cover url("${p.avatar}")`;
   else { box.style.background = (window.LobbyTheme?.color?.(p.cor)) || "var(--accent)"; box.textContent = initialOf(p.nome); }
 }
+// painel de baixo como o do Discord: foto com o status, nome, microfone, fone e engrenagem
+let fullProfile = null;
+async function loadFullProfile() { try { fullProfile = (await D0?.getProfile?.()) || null; } catch { fullProfile = null; } paintMe(); }
+const STATUS = { online: ["Online", "on"], away: ["Ausente", "away"], invisible: ["Invisível", "inv"] };
 function paintMe() {
   const p = state.profile || {};
   paintAvatar($("#enAv"), p);
   const me = $("#hme");
   me.innerHTML = "";
+  const st = fullProfile?.status || "online";
+  const audio = fullProfile?.audio || {};
+  const who = document.createElement("button");
+  who.className = "hme-who";
+  who.title = "Mudar status";
   const av = document.createElement("span"); av.className = "hav"; paintAvatar(av, p);
+  const dot = document.createElement("i"); dot.className = "hst " + STATUS[st][1]; av.append(dot);
   const t = document.createElement("span"); t.className = "hme-t";
-  t.innerHTML = `<b>${escapeHtml(p.nome || "Você")}</b><small>online</small>`;
-  const ed = document.createElement("button"); ed.className = "hico"; ed.title = "Editar perfil"; ed.innerHTML = '<i class="ph-bold ph-pencil-simple"></i>';
-  ed.onclick = () => showPage("perfil");
-  me.append(av, t, ed);
+  t.innerHTML = `<b>${escapeHtml(p.nome || "Você")}</b><small>${STATUS[st][0]}</small>`;
+  who.append(av, t);
+  who.onclick = () => openMenu(who, Object.entries(STATUS).map(([k, [label]]) => ({ label: (k === st ? "✓ " : "") + label, run: () => saveMe({ status: k }) })));
+  const mk = (icon, title, on, run) => { const b = document.createElement("button"); b.className = "hico" + (on ? " off" : ""); b.title = title; b.innerHTML = `<i class="ph-bold ${icon}"></i>`; b.onclick = run; return b; };
+  // como no Discord: com o som desligado o microfone tambem fica mudo; clicar no microfone liga os dois de volta
+  const mudo = !!(audio.micMudo || audio.surdo);
+  const mic = mk(mudo ? "ph-microphone-slash" : "ph-microphone", mudo ? "Desmutar microfone" : "Mutar microfone", mudo,
+    () => saveMe({ audio: audio.surdo ? { ...audio, surdo: false, micMudo: false } : { ...audio, micMudo: !audio.micMudo } }));
+  const fone = mk(audio.surdo ? "ph-speaker-slash" : "ph-headphones", audio.surdo ? "Ligar o som" : "Desligar o som", !!audio.surdo,
+    () => saveMe({ audio: { ...audio, surdo: !audio.surdo } }));
+  const gear = mk("ph-gear", "Configurações", false, (e) => toggleCfg(e.currentTarget));
+  me.append(who, mic, fone, gear);
 }
+async function saveMe(patch) {
+  try { await D0.setProfile(patch); } catch {}
+  fullProfile = { ...(fullProfile || {}), ...patch };
+  paintMe();
+}
+function toggleCfg(btn) {
+  const pop = $("#cfgPop");
+  const open = pop.hidden;
+  pop.hidden = !open;
+  btn.classList.toggle("on", open);
+  if (open) setTimeout(() => document.addEventListener("pointerdown", function off(e) {
+    if (pop.contains(e.target) || e.target.closest(".hico")) { if (pop.contains(e.target)) { pop.hidden = true; btn.classList.remove("on"); document.removeEventListener("pointerdown", off); } return; }
+    pop.hidden = true; btn.classList.remove("on"); document.removeEventListener("pointerdown", off);
+  }), 0);
+}
+
 
 // ---------- barra da esquerda: inicio, meu servidor, servidores dos amigos, + ----------
 let railPage = "home";
-function pill({ key, name, icon, online, title, onClick, onMenu, cls = "" }) {
+function pill({ key, name, icon, online, title, onClick, onMenu, cls = "", tip }) {
   const b = document.createElement("button");
-  b.className = "pill " + cls + (railPage === key ? " on" : "");
-  b.title = title || name;
+  const sum = resumos[key];
+  const unread = sum && sum.novas > 0;
+  const badge = sum ? (sum.mencoes || 0) + (sum.dms || []).reduce((n, d) => n + (d.naoLidas || 0), 0) : 0;
+  b.className = "pill " + cls + (railPage === key ? " on" : "") + (unread ? " unread" : "");
   const ic = document.createElement("span");
   ic.className = "pic";
-  if (icon) ic.style.background = `center / cover url("${icon}")`; else ic.textContent = initialOf(name);
+  if (icon) ic.style.background = `center / cover url("${icon}")`;
+  else { ic.textContent = initialOf(name); if (!/home-pill|add/.test(cls)) ic.style.background = srvColor(name); ic.style.color = "#11111b"; }
+  if (badge) { const bd = document.createElement("b"); bd.className = "badge"; bd.textContent = badge > 99 ? "99+" : String(badge); ic.append(bd); }
+  b.onmouseenter = () => showTip(b, tip || name);
+  b.onmouseleave = hideTip;
   if (online !== undefined) { const st = document.createElement("i"); st.className = "st" + (online ? " on" : ""); ic.append(st); }
   b.append(ic);
-  b.onclick = onClick;
-  if (onMenu) b.oncontextmenu = (e) => { e.preventDefault(); onMenu(b); };
+  b.onclick = (e) => { hideTip(); onClick(e); };
+  if (onMenu) b.oncontextmenu = (e) => { e.preventDefault(); hideTip(); onMenu(b); };
   return b;
 }
 function renderRail() {
   const rail = $("#rail");
   rail.innerHTML = "";
   const h = state.host;
-  const homeB = pill({ key: "home", name: "Início", title: "Início", onClick: () => showPage("servers") });
+  const homeB = pill({ key: "home", name: "Início", tip: "Início", onClick: () => showPage("servers") });
   homeB.querySelector(".pic").innerHTML = '<i class="ph-fill ph-house-simple"></i>';
   homeB.classList.add("home-pill");
   rail.append(homeB, Object.assign(document.createElement("span"), { className: "rsep" }));
   rail.append(pill({ key: "mine", cls: "mine", name: h.nome || "Meu servidor", icon: h.icone, online: !!h.hosting,
-    title: (h.nome || "Meu servidor") + (h.hosting ? " · no ar" : " · desligado (clique para ligar)"),
+    tip: (h.nome || "Meu servidor") + (h.hosting ? "" : " · desligado (clique para ligar)"),
     onClick: () => (state.host.hosting ? D.openHost() : $("#startBtn")?.click()) }));
   const friends = [...state.servers].sort((a, b) => (b.usadoEm || 0) - (a.usadoEm || 0));
   for (const s of friends) {
@@ -1199,7 +1329,7 @@ function renderRail() {
       } },
     ]);
     rail.append(pill({ key, name: s.nome || "Servidor", icon: s.icone, online: on === true,
-      title: `${s.nome || "Servidor"} · ${on === undefined ? "verificando" : on ? "no ar" : "desligado"} (botão direito: mais opções)`,
+      tip: `${s.nome || "Servidor"}${on === false ? " · desligado" : ""}`,
       onClick: async (e) => {
         const btn = e.currentTarget;
         if (btn.classList.contains("busy")) return;
@@ -1212,7 +1342,7 @@ function renderRail() {
       },
       onMenu: menu }));
   }
-  const add = pill({ key: "add", cls: "add", name: "+", title: "Entrar no servidor de um amigo", onClick: () => { showPage("servers"); $("#addInput").focus(); } });
+  const add = pill({ key: "add", cls: "add", name: "+", tip: "Entrar no servidor de um amigo", onClick: () => { showPage("servers"); $("#addInput").focus(); } });
   add.querySelector(".pic").innerHTML = '<i class="ph-bold ph-plus"></i>';
   rail.append(add);
 }
@@ -1343,8 +1473,164 @@ $("#pSave").onclick = async () => {
 // voltando de um servidor: vai direto para a tela inicial (a entrada so aparece ao abrir o app)
 try { if (sessionStorage.getItem("lobbyEntrou")) document.fonts.ready.then(() => goHome(true)); } catch {}
 
+// =====================================================================
+// TELA INICIAL MAIS PARECIDA COM O DISCORD (2026-11-30): balao com o nome, mensagens novas nos icones,
+// "Ativo agora" na direita, conversas privadas e busca na coluna
+// =====================================================================
+let resumos = {}; // chave do servidor ("mine" = o meu) -> resumo que o servidor mandou
+// cor fixa para cada servidor sem foto (a mesma dentro do app)
+function srvColor(name) {
+  const cores = ["#cba6f7", "#f5c2e7", "#89b4fa", "#a6e3a1", "#fab387", "#94e2d5", "#f9e2af", "#eba0ac", "#b4befe", "#74c7ec"];
+  let h = 0;
+  for (const ch of String(name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return cores[h % cores.length];
+}
+let tipEl = null;
+function showTip(btn, text) {
+  hideTip();
+  if (!text) return;
+  tipEl = document.createElement("div");
+  tipEl.className = "rtip";
+  tipEl.textContent = text;
+  document.body.append(tipEl);
+  const r = btn.getBoundingClientRect();
+  tipEl.style.left = r.right + 12 + "px";
+  tipEl.style.top = r.top + r.height / 2 - tipEl.offsetHeight / 2 + "px";
+}
+function hideTip() { tipEl?.remove(); tipEl = null; }
+const nomeDe = (key) => (key === "mine" ? state.host.nome || "Meu servidor" : state.servers.find((s) => (s.codigo || s.url) === key)?.nome || "Servidor");
+const smallAv = (p, cls = "dav") => {
+  const a = document.createElement("span");
+  a.className = cls;
+  if (p.avatar && !isVid(p.avatar)) a.style.background = `center / cover url("${p.avatar}")`;
+  else if (p.avatar) { a.style.background = `center / cover url("${String(p.avatar).replace(/\.(mp4|webm)$/i, ".webp")}")`; }
+  else { a.style.background = (window.LobbyTheme?.color?.(p.color)) || srvColor(p.name); a.textContent = initialOf(p.name); }
+  return a;
+};
+// avatar que veio do servidor: caminho relativo vira endereco completo daquele servidor
+function absAv(key, p) {
+  if (!p?.avatar || /^(data:|https?:)/.test(p.avatar)) return p;
+  const base = key === "mine" ? null : state.servers.find((s) => (s.codigo || s.url) === key)?.url;
+  return { ...p, avatar: base ? base.replace(/\/$/, "") + p.avatar : null };
+}
+// ---------- conversas privadas de todos os servidores ----------
+function allDms() {
+  const out = [];
+  for (const [key, r] of Object.entries(resumos)) for (const d of r?.dms || []) out.push({ ...d, key, outro: absAv(key, d.outro) });
+  return out.sort((a, b) => (b.ultima?.at || 0) - (a.ultima?.at || 0));
+}
+function renderDms() {
+  const box = $("#dmList");
+  if (!box) return;
+  box.innerHTML = "";
+  const list = allDms();
+  if (!list.length) { box.append(Object.assign(document.createElement("p"), { className: "dm-empty", textContent: "Suas conversas privadas dos servidores aparecem aqui." })); return; }
+  for (const d of list.slice(0, 30)) {
+    const b = document.createElement("button");
+    b.className = "dmi" + (d.naoLidas ? " unread" : "");
+    const av = smallAv(d.outro);
+    if (d.outro.online) av.append(Object.assign(document.createElement("i"), { className: "hst on" }));
+    const t = document.createElement("span");
+    t.className = "dmi-t";
+    t.innerHTML = `<b>${escapeHtml(d.outro.name)}</b><small>${escapeHtml(nomeDe(d.key))} · ${d.ultima?.minha ? "Você: " : ""}${escapeHtml(d.ultima?.text || "")}</small>`;
+    b.append(av, t);
+    if (d.naoLidas) b.append(Object.assign(document.createElement("em"), { textContent: d.naoLidas > 9 ? "9+" : String(d.naoLidas) }));
+    b.onclick = () => openDmFrom(d.key, d.id, b);
+    box.append(b);
+  }
+}
+async function openDmFrom(key, dmId, btn) {
+  if (btn) btn.classList.add("busy");
+  const r = await D.openDm?.(key, dmId);
+  if (btn) btn.classList.remove("busy");
+  if (r && !r.ok) toast(r.erro || "Não deu para abrir essa conversa.");
+}
+// ---------- "Ativo agora": quem esta em call e jogando, em todos os servidores ----------
+function renderActive() {
+  const box = $("#anList");
+  if (!box) return;
+  box.innerHTML = "";
+  const cards = [];
+  for (const [key, r] of Object.entries(resumos)) {
+    if (!r) continue;
+    for (const v of r.voz || []) cards.push({ key, kind: "voz", title: v.pessoas.map((p) => p.name).slice(0, 3).join(", ") + (v.pessoas.length > 3 ? ` e mais ${v.pessoas.length - 3}` : ""), sub: `Em call · ${v.canal}`, server: nomeDe(key), people: v.pessoas.map((p) => absAv(key, p)) });
+    for (const j of r.jogando || []) cards.push({ key, kind: "jogo", title: j.name, sub: (j.ouvindo ? "Ouvindo " : "Jogando ") + j.jogo, server: nomeDe(key), people: [absAv(key, j)] });
+  }
+  if (!cards.length) {
+    box.innerHTML = '<div class="an-empty"><b>Está tudo quieto por enquanto…</b><span>Quando alguém entrar numa call ou abrir um jogo, aparece aqui.</span></div>';
+    return;
+  }
+  for (const c of cards.slice(0, 12)) {
+    const el = document.createElement("button");
+    el.className = "an-card";
+    const avs = document.createElement("span");
+    avs.className = "an-avs";
+    for (const p of c.people.slice(0, 3)) avs.append(smallAv(p, "an-av"));
+    const t = document.createElement("span");
+    t.className = "an-t";
+    t.innerHTML = `<b>${escapeHtml(c.title)}</b><small>${escapeHtml(c.sub)}</small><em>${escapeHtml(c.server)}</em>`;
+    el.append(avs, t);
+    el.title = c.kind === "voz" ? "Entrar no servidor" : "Abrir o servidor";
+    el.onclick = () => (c.key === "mine" ? (state.host.hosting ? D.openHost() : $("#startBtn")?.click()) : D.openServer(c.key).then((r) => { if (!r?.ok) toast(r?.erro || "Não deu para entrar."); }));
+    box.append(el);
+  }
+}
+// ---------- busca: "Encontrar ou começar uma conversa" (servidores e conversas) ----------
+$("#hsBtn").onclick = () => {
+  document.querySelector(".qs-back")?.remove();
+  const back = document.createElement("div");
+  back.className = "qs-back";
+  const box = document.createElement("div");
+  box.className = "qs-box";
+  const inp = Object.assign(document.createElement("input"), { placeholder: "Para onde você quer ir?", autocomplete: "off" });
+  const list = document.createElement("div");
+  list.className = "qs-list";
+  box.append(Object.assign(document.createElement("h3"), { textContent: "Encontrar ou começar uma conversa" }), inp, list);
+  back.append(box);
+  document.body.append(back);
+  const close = () => back.remove();
+  back.onclick = (e) => { if (e.target === back) close(); };
+  const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  let items = [], sel = 0;
+  const all = () => {
+    const out = [];
+    out.push({ label: state.host.nome || "Meu servidor", sub: "Seu servidor", go: () => (state.host.hosting ? D.openHost() : $("#startBtn")?.click()), av: { name: state.host.nome, avatar: state.host.icone } });
+    for (const s of state.servers) out.push({ label: s.nome || "Servidor", sub: "Servidor", go: () => D.openServer(s.codigo || s.url), av: { name: s.nome, avatar: s.icone } });
+    for (const d of allDms()) out.push({ label: d.outro.name, sub: "Conversa · " + nomeDe(d.key), go: () => openDmFrom(d.key, d.id), av: d.outro });
+    return out;
+  };
+  const draw = () => {
+    const q = norm(inp.value.trim());
+    items = all().filter((it) => !q || norm(it.label).includes(q) || norm(it.sub).includes(q)).slice(0, 10);
+    sel = Math.min(sel, Math.max(0, items.length - 1));
+    list.innerHTML = "";
+    if (!items.length) { list.append(Object.assign(document.createElement("p"), { className: "dm-empty", textContent: "Nada com esse nome." })); return; }
+    items.forEach((it, i) => {
+      const b = document.createElement("button");
+      b.className = "qs-it" + (i === sel ? " sel" : "");
+      b.append(smallAv(it.av), Object.assign(document.createElement("b"), { textContent: it.label }), Object.assign(document.createElement("small"), { textContent: it.sub }));
+      b.onclick = () => { close(); it.go(); };
+      b.onmouseenter = () => { sel = i; list.querySelectorAll(".qs-it").forEach((x, k) => x.classList.toggle("sel", k === sel)); };
+      list.append(b);
+    });
+  };
+  inp.oninput = () => { sel = 0; draw(); };
+  inp.onkeydown = (e) => {
+    if (e.key === "Escape") return close();
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % Math.max(1, items.length); draw(); }
+    if (e.key === "Enter" && items[sel]) { close(); items[sel].go(); }
+  };
+  draw();
+  inp.focus();
+};
+// Ctrl+K abre a busca (como no Discord)
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !$("#home").hidden) { e.preventDefault(); $("#hsBtn").click(); } });
+// voltar: botao lateral do mouse e Alt+Esquerda (na tela inicial nao tem call, pode ir direto)
+D0?.onNavBack?.(() => D0.navBack?.());
+document.addEventListener("keydown", (e) => { if (e.altKey && e.key === "ArrowLeft" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) { e.preventDefault(); D0?.navBack?.(); } });
+loadFullProfile();
 document.fonts.ready.then(() => Orb.start());
-refresh().then(checkStatuses);
+refresh().then(checkStatuses).then(() => setTimeout(loadResumos, 1500));
 setInterval(() => { if (!document.hidden) checkStatuses(); }, 30000);
 </script>
 </body>

@@ -696,6 +696,53 @@ app.get("/app/backup", (req, res) => {
   res.json(backupPayload());
 });
 
+// resumo para a tela inicial do app (so para quem ja e membro, provando com a chave dele, que vai no cabecalho):
+// quem esta em call e jogando, mensagens novas e mencoes desde a ultima visita, e as conversas privadas
+app.get("/app/resumo", (req, res) => {
+  const k = String(req.get("x-lobby-chave") || "");
+  if (k.length < 16) return res.sendStatus(403);
+  const uid = "u:" + crypto.createHash("sha256").update(k).digest("hex").slice(0, 20);
+  if (!db.profiles?.[uid] || db.bans?.[uid]) return res.sendStatus(403);
+  const desde = Math.max(0, Number(req.query.desde) || 0);
+  const pub = (u) => ({ uid: u.uid, name: u.name, avatar: u.avatar || null, color: u.color || null });
+  const seen = new Set();
+  const gente = [...online.values()].filter((u) => u.status !== "invisible" && u.uid !== uid && !seen.has(u.uid) && seen.add(u.uid));
+  const voz = [];
+  for (const [chId, list] of Object.entries(voiceSnapshot())) {
+    const ch = chById(chId);
+    if (!ch || !canSeeCh(uid, ch)) continue;
+    const ppl = list.filter((u) => u.uid !== uid && u.status !== "invisible" && !String(u.uid).startsWith("bot:")).map(pub);
+    if (ppl.length) voz.push({ channelId: chId, canal: ch.name, pessoas: ppl });
+  }
+  const jogando = gente.filter((u) => u.activity?.name).map((u) => ({ ...pub(u), jogo: String(u.activity.name).slice(0, 60), ouvindo: u.activity.type === "listening" }));
+  let novas = 0, mencoes = 0;
+  for (const ch of visibleChannels(uid)) {
+    if (ch.type !== "text") continue;
+    for (const m of db.messages?.[ch.id] || []) {
+      if (m.at <= desde || m.authorKey === uid) continue;
+      novas++;
+      if (Array.isArray(m.mentions) && m.mentions.includes(uid)) mencoes++;
+    }
+  }
+  const dms = [];
+  for (const [id, list] of Object.entries(db.messages || {})) {
+    if (!id.startsWith("dm:") || !list.length) continue;
+    const pair = id.slice(3).split("|");
+    if (!pair.includes(uid)) continue;
+    const other = pair.find((x) => x !== uid) || uid;
+    const prof = db.profiles?.[other] || {};
+    const last = list[list.length - 1];
+    const lido = db.dmRead?.[id]?.[uid] || 0;
+    dms.push({
+      id, outro: { uid: other, name: db.nicks?.[other] || prof.name || "Alguém", avatar: prof.avatar || null, color: prof.color || null, online: gente.some((u) => u.uid === other) },
+      ultima: { text: String(last.text || (last.image || last.media ? "anexo" : "")).slice(0, 80), at: last.at, minha: last.authorKey === uid },
+      naoLidas: list.filter((m) => m.authorKey !== uid && m.at > lido).length,
+    });
+  }
+  dms.sort((a, b) => b.ultima.at - a.ultima.at);
+  res.json({ ok: true, nome: config.nomeDoServidor || "Lobby", online: gente.length, voz, jogando, novas, mencoes, dms: dms.slice(0, 20) });
+});
+
 app.get("/auth/config", (req, res) => {
   res.set("Access-Control-Allow-Origin", "*"); // o atalho do navegador confere o codigo daqui
   res.json({

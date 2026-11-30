@@ -5,6 +5,14 @@ const isLocal = location.protocol === "file:";
 // Paginas do chat (inclusive de servidores de amigos): voltar, perfil e senha salva DESTE servidor.
 const api = {
   voltar: () => ipcRenderer.send("voltar"),
+  // barra de servidores e voltar (dentro de qualquer servidor)
+  navList: () => ipcRenderer.invoke("nav:list"),
+  navOpen: (id) => ipcRenderer.invoke("nav:open", id),
+  navBack: () => ipcRenderer.invoke("nav:back"),
+  navPending: () => ipcRenderer.invoke("nav:pending"),
+  navCanal: () => ipcRenderer.invoke("nav:canal"),
+  navCanalSet: (id) => ipcRenderer.invoke("nav:canal-set", id),
+  onNavBack: (fn) => ipcRenderer.on("nav:back-request", () => fn()),
   getProfile: () => ipcRenderer.invoke("profile:get"),
   setProfile: (patch) => ipcRenderer.invoke("profile:set", patch),
   idleSeconds: () => ipcRenderer.invoke("idle:seconds"),
@@ -112,6 +120,8 @@ if (isLocal) {
     openServer: (key) => ipcRenderer.invoke("servers:open", key),
     removeServer: (key) => ipcRenderer.invoke("servers:remove", key),
     serverStatus: (key) => ipcRenderer.invoke("servers:status", key),
+    resumo: () => ipcRenderer.invoke("servers:resumo"),
+    openDm: (key, dmId) => ipcRenderer.invoke("servers:open-dm", key, dmId),
     openConfig: () => ipcRenderer.invoke("open-config"),
     discordCheck: (token) => ipcRenderer.invoke("discord:check", token),
     discordSave: (data) => ipcRenderer.invoke("discord:save", data),

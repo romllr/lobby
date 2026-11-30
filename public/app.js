@@ -274,6 +274,7 @@ function connect() {
     renderChannels();
     renderMembers();
     openChannel(S.current);
+    if (firstInit) navRestoreChannel();
     if (wasInVoice) { cleanupVoice(false); joinVoice(wasInVoice); }
   });
 
@@ -4422,8 +4423,10 @@ async function joinVoice(channelId) {
   const ok = await Mic.start();
   V.mic = ok ? Mic.out : null;
   if (!ok) { Mic.stop(); LobbyUI.alert("Sem acesso ao microfone. Você vai entrar só ouvindo (libere o microfone nas configurações do aparelho)."); }
-  V.micOn = !!V.mic;
+  // microfone e fone ficam como a pessoa deixou (no servidor ou no painel da tela inicial)
+  V.micOn = !!V.mic && !audioCfg().micMudo;
   if (V.mic) V.mic.getAudioTracks()[0].enabled = V.micOn;
+  if (audioCfg().surdo) setDeaf(true);
   applyOutputAll();
   V.channel = channelId;
   S.socket.emit("voice-join", channelId, ({ peers, erro } = {}) => {
@@ -4936,8 +4939,10 @@ function toggleMic() {
   V.mic?.getAudioTracks().forEach((t) => (t.enabled = V.micOn));
   Sfx.play(V.micOn ? "unmute" : "mute");
   sendMediaState();
+  saveAudio({ micMudo: !V.micOn });
 }
 function setDeaf(on) {
+  if (audioCfg().surdo !== !!on) saveAudio({ surdo: !!on });
   setTimeout(() => window.KittyMusic?.sync(), 0);
   V.deaf = on;
   for (const p of V.peers.values()) applyOutput(p);
@@ -6476,6 +6481,8 @@ function openSwitcher() {
       const p = S.profiles?.[u.uid] || u;
       out.push({ k: "user", label: p.name || u.name || "?", sub: "Mandar mensagem", av: p, go: () => openDm(u.uid) });
     }
+    // os outros servidores (app do PC)
+    for (const sv of [Nav.data?.mine, ...(Nav.data?.servers || [])]) if (sv && !sv.atual) out.push({ k: "server", label: sv.nome, sub: "Servidor", av: { name: sv.nome, avatar: sv.icone }, go: () => Nav.go(sv.id) });
     return out;
   };
   let items = [], sel = 0;
@@ -7238,3 +7245,109 @@ function fillSteamChannel() {
 $("#srvSteamChannel").onchange = (e) => { S.socket.emit("steam-channel", e.target.value || null); toast(e.target.value ? "Avisos da Steam ligados" : "Avisos da Steam desligados"); };
 const openServerSettingsSteam = openServerSettings;
 openServerSettings = function (...a) { const r = openServerSettingsSteam.apply(this, a); fillSteamChannel(); return r; };
+
+// =====================================================================
+// NAVEGACAO COMO NO DISCORD (2026-11-30): barra de servidores na esquerda, voltar, canal lembrado
+// (so no app do PC; no navegador nada disso aparece)
+// =====================================================================
+const Nav = {
+  data: null,
+  async load() {
+    const D = window.lobbyDesktop;
+    if (!D?.navList) return;
+    try { this.data = await D.navList(); } catch { return; }
+    this.render();
+  },
+  // em call: pergunta antes de sair (trocar de servidor derruba a call)
+  async canLeave() {
+    if (!V.channel) return true;
+    const ch = S.channels.find((c) => c.id === V.channel);
+    return LobbyUI.confirm(`Você vai sair da call${ch ? " em " + ch.name : ""}.`, { title: "Trocar de tela?", ok: "Sair e trocar", danger: true });
+  },
+  leaving() {
+    if (document.querySelector(".nav-leave")) return;
+    document.body.append(el("div", "nav-leave"));
+  },
+  async go(id) {
+    if (!(await this.canLeave())) return;
+    this.leaving();
+    const r = await window.lobbyDesktop.navOpen(id);
+    if (!r?.ok) { document.querySelector(".nav-leave")?.remove(); LobbyUI.alert(r?.erro || "Não deu para abrir esse servidor."); }
+  },
+  async home() {
+    if (!(await this.canLeave())) return;
+    this.leaving();
+    window.lobbyDesktop.voltar();
+  },
+  async back() {
+    if (!this.data?.podeVoltar) return;
+    if (!(await this.canLeave())) return;
+    this.leaving();
+    const r = await window.lobbyDesktop.navBack();
+    if (!r?.ok) document.querySelector(".nav-leave")?.remove();
+  },
+  tip: null,
+  showTip(btn, text) {
+    this.hideTip();
+    const t = el("div", "nav-tip", text);
+    document.body.append(t);
+    const r = btn.getBoundingClientRect();
+    t.style.left = r.right + 12 + "px";
+    t.style.top = r.top + r.height / 2 - t.offsetHeight / 2 + "px";
+    this.tip = t;
+  },
+  hideTip() { this.tip?.remove(); this.tip = null; },
+  pill(item, { cls = "", tip, onClick, html } = {}) {
+    const b = el("button", "nav-pill " + cls + (item?.atual ? " on" : ""));
+    b.type = "button";
+    const ic = el("span", "nav-ic");
+    if (html) ic.innerHTML = html;
+    else if (item.icone) ic.style.background = `center / cover url("${item.icone}")`;
+    else { ic.textContent = (item.nome || "?").trim()[0]?.toUpperCase() || "?"; ic.style.background = srvColor(item.nome); }
+    b.append(ic);
+    b.onmouseenter = () => this.showTip(b, tip || item.nome);
+    b.onmouseleave = () => this.hideTip();
+    b.onclick = () => { this.hideTip(); onClick(); };
+    return b;
+  },
+  render() {
+    const d = this.data;
+    let rail = document.querySelector("#navRail");
+    if (!rail) { rail = el("nav", "nav-rail"); rail.id = "navRail"; rail.setAttribute("aria-label", "Servidores"); document.body.append(rail); }
+    document.documentElement.classList.add("has-nav-rail");
+    rail.textContent = "";
+    if (d.podeVoltar) rail.append(this.pill(null, { cls: "back", tip: "Voltar (Alt+←)", html: '<i class="ph-bold ph-arrow-left"></i>', onClick: () => this.back() }));
+    rail.append(this.pill(null, { cls: "home", tip: "Início", html: '<i class="ph-fill ph-house-simple"></i>', onClick: () => this.home() }));
+    rail.append(el("span", "nav-sep"));
+    const mine = this.pill(d.mine, { cls: "mine", tip: d.mine.nome + (d.mine.online ? "" : " (desligado)"), onClick: () => (d.mine.atual ? null : this.go(d.mine.id)) });
+    rail.append(mine);
+    for (const s of d.servers) rail.append(this.pill(s, { onClick: () => (s.atual ? null : this.go(s.id)) }));
+  },
+};
+// cor fixa para cada servidor sem foto (a mesma na tela inicial)
+function srvColor(name) {
+  const cores = ["#cba6f7", "#f5c2e7", "#89b4fa", "#a6e3a1", "#fab387", "#94e2d5", "#f9e2af", "#eba0ac", "#b4befe", "#74c7ec"];
+  let h = 0;
+  for (const ch of String(name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return cores[h % cores.length];
+}
+if (window.lobbyDesktop?.navList) {
+  Nav.load();
+  window.lobbyDesktop.onNavBack?.(() => Nav.back());
+  window.addEventListener("keydown", (e) => { if (e.altKey && e.key === "ArrowLeft" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) { e.preventDefault(); Nav.back(); } });
+  window.addEventListener("mouseup", (e) => { if (e.button === 3) { e.preventDefault(); Nav.back(); } });
+  // lembra o canal aberto em cada servidor
+  const openChannelNav = openChannel;
+  openChannel = function (id) {
+    openChannelNav.apply(this, arguments);
+    const c = S.channels.find((x) => x.id === id);
+    if (c && c.type !== "voice") { clearTimeout(Nav.saveT); Nav.saveT = setTimeout(() => window.lobbyDesktop.navCanalSet?.(id), 400); }
+  };
+}
+// ao entrar: abre a conversa pedida na tela inicial, ou o canal em que a pessoa estava
+async function navRestoreChannel() {
+  const D = window.lobbyDesktop;
+  if (!D?.navCanal) return;
+  const want = (await D.navPending?.().catch(() => null)) || (await D.navCanal().catch(() => null));
+  if (want && want !== S.current && S.channels.some((c) => c.id === want && c.type !== "voice")) openChannel(want);
+}
