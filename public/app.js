@@ -5866,14 +5866,18 @@ const Mic = {
     // a IA pesada (DeepFilterNet) troca sozinha pela leve (RNNoise) se este PC nao der conta dela em tempo real
     // O filtro e o RNNoise: nos testes foi o que menos mexe na voz (o DeepFilterNet engolia de 5 a 10% da fala
     // de quem tem microfone baixo e deixava a voz abafada)
-    const chain = mode === "ia" ? [await this.denoiser(this.aiFallback || "leve")].filter(Boolean) : [];
+    // GTCRN (medido 30-11: tira ~20 dB de ruido contra ~8 do RNNoise, sem comer fala, inclusive com microfone baixo);
+    // se nao carregar, o proprio denoiser cai para o RNNoise
+    const chain = mode === "ia" ? [await this.denoiser(this.aiFallback || "forte")].filter(Boolean) : [];
     const rnn = chain[0] || null;
     const constraints = (withId) => ({
       audio: {
         deviceId: withId && c.inputId ? { exact: c.inputId } : undefined,
         // com a IA ligada, o filtro do navegador fica desligado (os dois juntos deixam a voz "robotica")
         // o ajuste automatico do navegador aumenta o ruido nas pausas antes da IA; com a IA ele e feito depois dela
-        echoCancellation: c.echo, noiseSuppression: mode !== "off" && !rnn, autoGainControl: !!c.agc,
+        // com a IA, o ajuste de volume e so o nosso (depois dela): o do navegador junto aumentava o ruido antes do filtro
+        // e os dois em serie faziam o volume "bombear" (variacao de 10 dB medida contra 4,5 dB so com o nosso)
+        echoCancellation: c.echo, noiseSuppression: mode !== "off" && !rnn, autoGainControl: !!c.agc && !rnn,
         channelCount: 1, sampleRate: 48000,
       },
     });
