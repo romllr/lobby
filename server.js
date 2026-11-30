@@ -1794,6 +1794,7 @@ io.on("connection", (socket) => {
   socket.on("draw", ({ key, sid, color, size, pts } = {}) => {
     const room = drawRoom();
     if (!room || !okKey(key) || typeof sid !== "string" || sid.length > 40 || !Array.isArray(pts)) return;
+    if (voice.get(key.split(":")[0])?.draw === false) return; // quem transmite nao deixou desenhar
     const clean = pts.slice(0, 200).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number" && n >= -0.1 && n <= 1.1)).map(([x, y]) => [Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4]);
     if (!clean.length) return;
     const map = drawings.get(key) || new Map();
@@ -1834,7 +1835,14 @@ io.on("connection", (socket) => {
   socket.on("voice-media", (state = {}) => {
     const v = voice.get(socket.id);
     if (!v) return;
-    if (v.screen && !state.screen) drawings.delete(socket.id + ":screen"); // parou de transmitir: some o desenho
+    // parou de transmitir ou desligou os desenhos: some o desenho (para todo mundo)
+    const drawOn = !!state.screen && state.draw !== false;
+    if ((v.screen && !state.screen) || (v.draw !== false && !drawOn)) {
+      const key = socket.id + ":screen", map = drawings.get(key);
+      if (map?.size) io.to("voice:" + v.channelId).emit("draw-remove", { key, sids: [...map.keys()] });
+      drawings.delete(key);
+    }
+    v.draw = drawOn;
     v.mic = !!state.mic && !v.smute;
     v.deaf = !!state.deaf;
     v.cam = !!state.cam;

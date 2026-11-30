@@ -4883,10 +4883,11 @@ function cleanupVoice(sound) {
   setTimeout(() => window.KittyMusic?.sync(), 0);
   for (const id of [...V.peers.keys()]) closePeer(id);
   if (V.mic) Mic.stop();
-  if (V.screen) window.lobbyDesktop?.overlayStop?.();
+  if (V.screen) { window.lobbyDesktop?.overlayStop?.(); overlayUp = false; }
   for (const s of [V.cam, V.screen]) s?.getTracks().forEach((t) => t.stop());
   // sair da call transmitindo: desliga tambem o som do computador (o capturador ficava rodando)
   stopScreenAudio();
+  CardMonitor.stop();
   V.mic = V.cam = V.screen = null;
   V.screenSrc = null;
   V.ownPreview = false;
@@ -5043,7 +5044,9 @@ const SHARE_KBPS = { "720": { 15: 2000, 30: 3500, 60: 5000 }, "1080": { 15: 3500
 function preferScreenCodec(pc, sender) {
   try {
     const tx = pc.getTransceivers().find((t) => t.sender === sender);
-    const caps = RTCRtpSender.getCapabilities?.("video")?.codecs;
+    // a lista tem que vir do RECEPTOR: com a do sender o Chrome 130 recusa (codec "H264" invalido),
+    // o erro era engolido e a tela saia em VP8 na CPU (~1 nucleo inteiro por amigo assistindo)
+    const caps = RTCRtpReceiver.getCapabilities?.("video")?.codecs;
     if (!tx?.setCodecPreferences || !caps) return;
     const fm = (c) => c.sdpFmtpLine || "";
     // tela com texto (15/30 FPS): VP9 fica bem mais nitido que o H.264 quando a internet aperta (nao quadricula);
@@ -5105,6 +5108,7 @@ async function fillCaptureSelects() {
     : "Nenhuma placa encontrada. Conecte a placa no USB e abra esta janela de novo.";
   return video.length > 0;
 }
+function retuneScreenSenders() { for (const p of V.peers.values()) if (p.senders.screen) tuneScreenSender(p.senders.screen); }
 async function tuneScreenSender(sender) {
   const { res, fps } = shareCfg();
   try {
@@ -5124,8 +5128,26 @@ async function applyShareQuality() {
   if (!track) return;
   track.contentHint = shareCfg().fps >= 60 ? "motion" : "detail";
   await track.applyConstraints(screenConstraints()).catch(() => {});
-  for (const p of V.peers.values()) if (p.senders.screen) tuneScreenSender(p.senders.screen);
+  retuneScreenSenders();
 }
+
+// "Jogar por aqui": o Lobby faz o papel do capture viewer, tocando o som da placa neste PC
+// (a imagem ja aparece no palco; tela cheia pelo botao da transmissao)
+const CardMonitor = {
+  el: null,
+  start() {
+    this.stop();
+    const a = V.screen?.getAudioTracks()[0];
+    if (!a || !audioCfg().cardMonitor) return;
+    this.el = new Audio();
+    this.el.srcObject = new MediaStream([a]);
+    const out = audioCfg().outputId;
+    if (out && this.el.setSinkId) this.el.setSinkId(out).catch(() => {});
+    this.el.muted = !!V.deaf;
+    this.el.play().catch(() => {});
+  },
+  stop() { if (this.el) { this.el.pause(); this.el.srcObject = null; this.el = null; } },
+};
 
 // janela de escolha antes de compartilhar (e para trocar no meio)
 function askShareQuality(live) {
@@ -5140,6 +5162,8 @@ function askShareQuality(live) {
     $("#shareSub").textContent = live ? "Você está ao vivo. Dá para trocar a janela e a qualidade sem parar" : "Seus amigos na sala veem ao vivo";
     $("#shareStop").hidden = !live;
     $("#shareAudio").checked = audioCfg().shareAudio !== false;
+    $("#shareCardMonitor").checked = !!audioCfg().cardMonitor;
+    $("#shareDraw").checked = audioCfg().shareDraw !== false;
     // no meio da transmissao so muda a qualidade; trocar de fonte = parar e transmitir de novo
     $("#shareSrcBox").hidden = live;
     $("#shareSwitchBox").hidden = !(live && V.screenSrc === "screen");
@@ -5171,8 +5195,9 @@ function askShareQuality(live) {
       saveAudio({
         shareRes: d.querySelector('input[name="shareRes"]:checked').value,
         shareFps: Number(d.querySelector('input[name="shareFps"]:checked').value),
+        shareDraw: $("#shareDraw").checked,
         ...(live ? {} : { shareSrc: src, shareAudio: $("#shareAudio").checked }),
-        ...(!live && src === "card" ? { cardId: $("#shareCard").value, cardAudioId: $("#shareCardAudio").value } : {}),
+        ...(!live && src === "card" ? { cardId: $("#shareCard").value, cardAudioId: $("#shareCardAudio").value, cardMonitor: $("#shareCardMonitor").checked } : {}),
       });
       resolve(true);
     };
@@ -5233,8 +5258,8 @@ async function switchScreenSource() {
       else noShareAudioHelp();
     }
     // moldura da transmissao: so existe quando e a tela inteira
-    window.lobbyDesktop?.overlayStop?.();
-    window.lobbyDesktop?.overlayStart?.();
+    window.lobbyDesktop?.overlayStop?.(); overlayUp = false;
+    syncDrawOverlay();
     // trocou para uma janela com o capturador: vale so o som dela, e a conferencia para
     if (!planB && (await window.lobbyDesktop?.sysAudioMode?.().catch(() => null)) === "janela") { ScreenAudioCheck.stop(); V.screenRef?.stop(); V.screenRef = null; }
     diag("tx-trocou-fonte", { som: V.screenAudioOut ? "sim" : "nao" });
@@ -5248,7 +5273,7 @@ async function toggleScreen() {
     const r = await askShareQuality(true);
     if (r === "stop") stopScreen();
     else if (r === "switch") switchScreenSource();
-    else if (r) applyShareQuality();
+    else if (r) { applyShareQuality(); syncDrawOverlay(); sendMediaState(); }
     return;
   }
   if (!(await askShareQuality(false))) return;
@@ -5307,7 +5332,8 @@ async function toggleScreen() {
   track.contentHint = shareCfg().fps >= 60 ? "motion" : "detail";
   await track.applyConstraints(screenConstraints()).catch(() => {});
   track.onended = stopScreen;
-  if (V.screenSrc !== "card") window.lobbyDesktop?.overlayStart?.();
+  syncDrawOverlay();
+  if (V.screenSrc === "card") CardMonitor.start();
   for (const p of V.peers.values()) if (p.videoAttached) attachVideo(p);
   Sfx.play("streamStart");
   sendMediaState();
@@ -5370,6 +5396,7 @@ function sendMediaState() {
     screen: !!V.screen,
     camId: V.cam?.id || null,
     screenId: V.screen?.id || null,
+    draw: !!V.screen && shareDrawOn(),
   });
   renderMediaButtons();
 }
@@ -5391,6 +5418,7 @@ function setDeaf(on) {
   setTimeout(() => window.KittyMusic?.sync(), 0);
   V.deaf = on;
   for (const p of V.peers.values()) applyOutput(p);
+  if (CardMonitor.el) CardMonitor.el.muted = !!on;
   if (on) { V.micOn = false; V.mic?.getAudioTracks().forEach((t) => (t.enabled = false)); }
   sendMediaState();
 }
@@ -5422,7 +5450,8 @@ function stopScreen() {
   }
   V.screen.getTracks().forEach((t) => t.stop());
   stopScreenAudio();
-  window.lobbyDesktop?.overlayStop?.();
+  window.lobbyDesktop?.overlayStop?.(); overlayUp = false;
+  CardMonitor.stop();
   V.screen = null;
   V.screenSrc = null;
   V.ownPreview = false;
@@ -5533,7 +5562,8 @@ V.liveMode = "normal";
 function renderLiveBar() {
   const focused = focusKey && focusKey.endsWith(":screen");
   $("#liveBar").hidden = !focused;
-  if (!focused && Draw.on) setDrawing(false);
+  if (Draw.on && (!focused || !Draw.key())) setDrawing(false);
+  $("#liveDraw").hidden = !focused || !drawAllowed(focusKey);
   // ao entrar numa live, ja busca o que a galera desenhou
   if (focused && focusKey !== Draw.loadedKey) {
     Draw.loadedKey = focusKey;
@@ -5589,7 +5619,7 @@ $("#lcClose").onclick = () => setLiveMode("normal");
 // ---------- desenhar na transmissao (como no Zoom): todo mundo da sala ve, no mesmo lugar da tela ----------
 const Draw = {
   on: false, color: null, size: 7, strokes: new Map(), mine: [], cur: null, pending: [], sendTimer: 0,
-  key() { return focusKey && focusKey.endsWith(":screen") ? focusKey : null; },
+  key() { return focusKey && focusKey.endsWith(":screen") && drawAllowed(focusKey) ? focusKey : null; },
   colors() { return [T.color("red"), T.color("yellow"), T.color("green"), T.color("blue"), T.color("mauve"), "#ffffff"]; },
   map(key) { if (!this.strokes.has(key)) this.strokes.set(key, new Map()); return this.strokes.get(key); },
 };
@@ -5658,6 +5688,17 @@ let paintQueued = false;
 const queuePaint = () => { if (!paintQueued) { paintQueued = true; requestAnimationFrame(() => { paintQueued = false; paintDrawings(); pushOverlay(); }); } };
 // ---------- camada por cima da minha tela (app desktop): mostra os desenhos e deixa eu desenhar nela ----------
 const myScreenKey = () => (V.screen && V.screenSrc !== "card" && S.me ? S.me.id + ":screen" : null);
+// quem transmite escolhe se a galera pode desenhar; desligado, a camada por cima da tela nem abre
+const shareDrawOn = () => audioCfg().shareDraw !== false;
+let overlayUp = false;
+function syncDrawOverlay() {
+  const want = !!V.screen && V.screenSrc !== "card" && shareDrawOn();
+  if (want === overlayUp) return;
+  overlayUp = want;
+  if (want) window.lobbyDesktop?.overlayStart?.(); else window.lobbyDesktop?.overlayStop?.();
+}
+// a transmissao em destaque aceita desenho? (quem transmite pode ter desligado)
+const drawAllowed = (key) => !!key && (S.voice[V.channel] || []).find((u) => u.id === key.split(":")[0])?.draw !== false;
 let overlaySig = "";
 function pushOverlay(force) {
   const key = myScreenKey();
@@ -7310,16 +7351,21 @@ input.addEventListener("paste", (e) => {
 // =====================================================================
 // ---- previa da transmissao: quem transmite manda uma foto pequena da tela a cada 15 s
 S.thumbs = S.thumbs || {};
-let thumbVid = null;
-setInterval(() => {
+// tira UMA foto e solta a imagem (antes um video escondido ficava tocando a tela inteira o tempo todo)
+setInterval(async () => {
   const tr = V.screen?.getVideoTracks?.()[0];
   if (!tr || tr.readyState !== "live" || !S.socket) return;
-  if (!thumbVid || thumbVid.srcObject !== V.screen) { thumbVid = document.createElement("video"); thumbVid.muted = true; thumbVid.playsInline = true; thumbVid.srcObject = V.screen; thumbVid.play().catch(() => {}); return; }
-  if (!thumbVid.videoWidth) return;
-  const c = document.createElement("canvas");
-  c.width = 320; c.height = Math.round(320 * thumbVid.videoHeight / thumbVid.videoWidth) || 180;
-  c.getContext("2d").drawImage(thumbVid, 0, 0, c.width, c.height);
-  try { S.socket.emit("screen-thumb", c.toDataURL("image/jpeg", 0.6)); } catch {}
+  const v = document.createElement("video");
+  v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([tr]);
+  try {
+    await v.play();
+    if (!v.videoWidth) await new Promise((r) => { v.onloadeddata = r; setTimeout(r, 1500); });
+    if (!v.videoWidth) return;
+    const c = document.createElement("canvas");
+    c.width = 320; c.height = Math.round(320 * v.videoHeight / v.videoWidth) || 180;
+    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+    S.socket.emit("screen-thumb", c.toDataURL("image/jpeg", 0.6));
+  } catch {} finally { v.pause(); v.srcObject = null; }
 }, 15e3);
 let thumbPop = null;
 function showThumb(li, u) {

@@ -172,6 +172,14 @@ function closePage(key) {
   try { v.view.webContents.close(); } catch {}
   if (activeKey === key) { activeKey = null; current = null; }
 }
+// paginas escondidas economizam o PC (timers lentos, sem pintar), menos a que esta na call
+let voiceWC = null;
+function throttleHidden(front) {
+  for (const o of views.values()) {
+    const wc = o.view.webContents;
+    if (!wc.isDestroyed()) wc.setBackgroundThrottling(o !== front && wc !== voiceWC);
+  }
+}
 function openPage(key, url, ctx) {
   let v = views.get(key);
   const existed = !!v;
@@ -188,6 +196,7 @@ function openPage(key, url, ctx) {
   v.used = Date.now();
   if (v.url !== url) { v.url = url; v.view.webContents.loadURL(url); }
   for (const o of views.values()) o.view.setVisible(o === v);
+  throttleHidden(v);
   win.contentView.addChildView(v.view); // vai para a frente
   activeKey = key;
   current = ctx;
@@ -207,6 +216,7 @@ function showLauncher() {
   activeKey = null;
   navPush({ kind: "home" });
   for (const v of views.values()) v.view.setVisible(false);
+  throttleHidden(null);
   if (!launcherLoaded) { launcherLoaded = true; win.loadFile(path.join(HERE, "launcher.html")); }
   else { win.webContents.focus(); win.webContents.send("nav:shown"); }
 }
@@ -1131,7 +1141,7 @@ async function navBack() {
 }
 ipcMain.handle("nav:back", () => navBack());
 // so uma call por vez (como no Discord): entrou numa, as dos outros servidores abertos encerram
-ipcMain.on("voice:joined", (e) => { for (const v of views.values()) if (v.view.webContents !== e.sender && !v.view.webContents.isDestroyed()) v.view.webContents.send("nav:leave-voice"); });
+ipcMain.on("voice:joined", (e) => { voiceWC = e.sender; const f = activeKey && views.get(activeKey); throttleHidden(f || null); for (const v of views.values()) if (v.view.webContents !== e.sender && !v.view.webContents.isDestroyed()) v.view.webContents.send("nav:leave-voice"); });
 // ultimo canal aberto em cada servidor (volta nele na proxima vez)
 ipcMain.handle("nav:canal", (e) => { const cur = ctxOf(e.sender)?.codigo; return cur ? loadPrefs().ultimoCanal?.[cur] || null : null; });
 ipcMain.handle("nav:canal-set", (_e, id) => {
