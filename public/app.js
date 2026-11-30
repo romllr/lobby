@@ -315,10 +315,6 @@ function connect() {
     Draw.mine = Draw.mine.filter((m) => !(m.key === key && (sids || []).includes(m.sid)));
     queuePaint();
   });
-  socket.on("mural", ({ uid, items } = {}) => {
-    const card = document.querySelector(".ucard");
-    if (card?._mural?.uid === uid) card._mural.render(items || []);
-  });
   socket.on("stickers", (list) => { S.stickers = list || []; stickerPop?._fill?.(); });
   socket.on("steam-config", ({ channel } = {}) => { S.steamChannel = channel || null; });
   socket.on("screen-thumb", ({ uid, url } = {}) => { if (uid) { if (url) S.thumbs[uid] = url; else delete S.thumbs[uid]; } });
@@ -724,20 +720,6 @@ function renderServerBanner() {
   $("#srvBannerRemove").hidden = !S.serverBanner;
 }
 // foto larga: reduz para no maximo 1280px de largura (GIF fica intacto para continuar animado)
-function shrinkWide(dataUrl, maxW = 1280) {
-  return new Promise((res) => {
-    const img = new Image();
-    img.onload = () => {
-      const k = Math.min(1, maxW / img.width);
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.width * k);
-      c.height = Math.round(img.height * k);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      res(c.toDataURL("image/webp", 0.88));
-    };
-    img.src = dataUrl;
-  });
-}
 // GIF animado vai inteiro (ate 15 MB); foto parada passa pelo ajuste (posicao e zoom) e sai ja no tamanho certo
 const GIF_MAX = 15 * 1024 * 1024, PHOTO_MAX = 30 * 1024 * 1024;
 async function readImageFile(f, crop) {
@@ -819,10 +801,67 @@ $("#srvBannerFile").addEventListener("change", async (ev) => {
   const f = ev.target.files[0];
   ev.target.value = "";
   if (!f) return;
-  const data = await readImageFile(f, CROP.srvBanner);
+  // video: a pessoa escolhe um trecho curto e ele vira GIF (recortado em 16:9)
+  const data = /^video\//.test(f.type) ? await videoToGif(f, 16 / 9) : await readImageFile(f, CROP.srvBanner);
   if (!data) return;
   S.socket.emit("server-banner", data, (r) => (r?.ok ? toast("Capa do servidor trocada!") : LobbyUI.alert(r?.erro || "Não deu para trocar a capa.")));
 });
+// ---- trecho de video -> GIF (capa do servidor) ----
+// escolhe comeco e duracao com o video tocando em loop; depois tira os quadros (12 por segundo) e monta o GIF
+function videoToGif(file, aspect) {
+  return new Promise((resolve) => {
+    const d = $("#clipDialog"), v = $("#clipVideo"), start = $("#clipStart"), status = $("#clipStatus"), okBtn = $("#clipOk");
+    const url = URL.createObjectURL(file);
+    let busy = false, done = false;
+    const len = () => Number(document.querySelector('input[name="clipLen"]:checked')?.value || 3);
+    const fmt = (t) => t.toFixed(1).replace(".", ",") + " s";
+    const loop = () => { if (!busy && v.currentTime >= Number(start.value) + len()) v.currentTime = Number(start.value); };
+    const clampStart = () => { const max = Math.max(0, (v.duration || 0) - len()); start.max = String(max); if (Number(start.value) > max) start.value = String(max); $("#clipStartTx").textContent = fmt(Number(start.value)); };
+    v.src = url;
+    v.loop = false;
+    status.textContent = "";
+    okBtn.disabled = false;
+    v.onloadedmetadata = () => { clampStart(); v.currentTime = 0; v.play().catch(() => {}); };
+    v.ontimeupdate = loop;
+    v.onended = () => { v.currentTime = Number(start.value); v.play().catch(() => {}); };
+    start.oninput = () => { clampStart(); v.currentTime = Number(start.value); v.play().catch(() => {}); };
+    document.querySelectorAll('input[name="clipLen"]').forEach((i) => (i.onchange = () => { clampStart(); v.currentTime = Number(start.value); }));
+    const finish = (val) => { if (done) return; done = true; v.pause(); v.removeAttribute("src"); v.load(); URL.revokeObjectURL(url); d.close(); resolve(val); };
+    okBtn.onclick = async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      busy = true; okBtn.disabled = true; v.pause();
+      try {
+        const t0 = Number(start.value), dur = Math.min(len(), (v.duration || len()) - t0);
+        // tenta grande; se passar de 15 MB, refaz menor
+        for (const [w, fps] of [[640, 12], [480, 10], [360, 8]]) {
+          const h = Math.round(w / aspect);
+          const c = document.createElement("canvas"); c.width = w; c.height = h;
+          const g = c.getContext("2d", { willReadFrequently: true });
+          const vw = v.videoWidth, vh = v.videoHeight, sc = Math.max(w / vw, h / vh);
+          const sw = w / sc, sh = h / sc, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+          const n = Math.max(2, Math.round(dur * fps)), frames = [];
+          for (let i = 0; i < n; i++) {
+            status.textContent = `Pegando os quadros… ${Math.round((i / n) * 100)}%`;
+            v.currentTime = t0 + i / fps;
+            await new Promise((r) => { const ok = () => { v.removeEventListener("seeked", ok); r(); }; v.addEventListener("seeked", ok); setTimeout(ok, 1500); });
+            g.drawImage(v, sx, sy, sw, sh, 0, 0, w, h);
+            frames.push(g.getImageData(0, 0, w, h).data);
+          }
+          const bytes = await LobbyGif.encode(frames, w, h, { delay: Math.round(100 / fps), onProgress: (p) => (status.textContent = `Montando o GIF… ${Math.round(p * 100)}%`) });
+          if (bytes.length <= 14.5 * 1024 * 1024) {
+            const data = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(new Blob([bytes], { type: "image/gif" })); });
+            return finish(data);
+          }
+        }
+        status.textContent = "O GIF ficou grande demais. Escolha um trecho mais curto.";
+      } catch (err) { status.textContent = "Não deu para converter esse vídeo. Tente outro (MP4 ou WebM)."; console.warn("video->gif", err); }
+      busy = false; okBtn.disabled = false;
+    };
+    d.addEventListener("close", () => finish(null), { once: true });
+    d.showModal();
+  });
+}
 $("#srvBannerRemove").onclick = async () => {
   if (await LobbyUI.confirm("Tirar a capa do servidor?", { ok: "Tirar", danger: true })) S.socket.emit("server-banner", null);
 };
@@ -843,9 +882,6 @@ function bannerFallback() {
 function renderProfileBanner() {
   if (!draft) return;
   const src = draft.banner === undefined ? S.me.banner : draft.banner;
-  const pv = $("#setBannerPreview");
-  pv.style.backgroundImage = src ? `url("${src}")` : bannerFallback();
-  pv.classList.toggle("img", !!src);
   paintCardPreviews();
   $("#setBannerRemove").hidden = !src;
 }
@@ -1036,24 +1072,11 @@ async function checkAppUpdate() {
       toast("O dono deste servidor está com o Lobby antigo. Peça pra ele abrir a versão nova, assim todo mundo vê as novidades aqui.");
     }
     await patchNotesReady;
-    $("#updateStrip").hidden = true; // o aviso agora e o botao da barra de cima
     if (show) updState = "update";
     else if (updState === "update") updState = null;
     renderUpdBtn();
   } catch {}
 }
-$("#usBtn").onclick = async () => {
-  const b = $("#usBtn");
-  b.disabled = true;
-  b.textContent = "Baixando...";
-  const r = await window.lobbyDesktop.updateNow().catch(() => ({ status: "erro" }));
-  if (r?.status === "baixando") { $("#usText").textContent = "Baixando a versão nova. O Lobby fecha e abre sozinho."; return; }
-  b.disabled = false;
-  b.textContent = "Atualizar agora";
-  $("#usText").textContent = r?.status === "atual" ? "Seu Lobby já está na versão mais nova." : "Não consegui atualizar agora. Tente de novo.";
-  if (r?.status === "atual") setTimeout(() => ($("#updateStrip").hidden = true), 2500);
-};
-$("#usLater").onclick = () => { checkAppUpdate.later = true; $("#updateStrip").hidden = true; };
 setInterval(checkAppUpdate, 5 * 60 * 1000);
 
 // primeira vez nesta versao: abre as novidades sozinho (uma vez so)
@@ -1671,7 +1694,6 @@ function runFind() {
     fillFind(body, list, `Nada encontrado para "${raw.trim()}".`);
   });
 }
-function openFind() { const i = $("#tbSearch"); i.focus(); i.select(); if (!i.value.trim()) findSuggest(); }
 $("#tbSearch").addEventListener("focus", () => { if (!$("#tbSearch").value.trim()) findSuggest(); else runFind(); });
 $("#tbSearch").addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(runFind, 250); });
 $("#tbSearch").addEventListener("keydown", (e) => {
@@ -1997,7 +2019,6 @@ function addPollOpt() {
   $("#pollAdd").hidden = list.children.length >= 10;
   inp.focus();
 }
-$("#pollBtn").onclick = openPoll;
 $("#plusBtn").onclick = (e) => {
   e.stopPropagation();
   const open = document.querySelector(".plus-menu");
@@ -2121,7 +2142,6 @@ function openStickers(anchor) {
     if (!pop.contains(ev.target) && !anchor.contains(ev.target) && !ev.target.closest("dialog, .lui-back")) { pop.remove(); if (stickerPop === pop) stickerPop = null; document.removeEventListener("pointerdown", off); }
   }), 0);
 }
-$("#stickerBtn").onclick = (e) => openStickers(e.currentTarget);
 
 function updateTimeoutUi() {
   const to = S.me ? timeoutUntil(S.me.uid) : 0;
@@ -2413,7 +2433,6 @@ const rolesOf = (uid) => {
   const ids = S.roles?.members?.[uid] || [];
   return (S.roles?.roles || []).filter((r) => ids.includes(r.id)); // ja vem na ordem (mais alto primeiro)
 };
-const canManage = () => can("admin");
 // cor do nick: a do cargo mais alto que tem cor; senao a cor que a pessoa escolheu
 function nameColor(uid, fallback) {
   const r = rolesOf(uid).find((x) => x.color);
@@ -2581,7 +2600,6 @@ function statusPicker(host) {
 }
 
 // ---------- perfil grande (estilo Steam): capa, foto com moldura do status, numeros e vitrines ----------
-const fmtDate = (t) => new Date(t).toLocaleDateString("pt-BR", { month: "short", year: "numeric" }).replace(/\./g, "");
 // cartao grande: o mesmo cartao, maior, numa janela no meio da tela (clique na foto da pessoa)
 function closeBigCard() { document.querySelector(".ucard-modal")?.remove(); }
 function openBigCard(uid, fallback = {}) {
@@ -2610,87 +2628,9 @@ function openBigCard(uid, fallback = {}) {
 }
 
 // cartao da pessoa (clique no nome)
-// ---------- mural de recados ----------
+// tempo relativo ("há 5 min")
 const timeAgo = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : new Date(t).toLocaleDateString("pt-BR"); };
-function muralSection(uid, card) {
-  const sec = el("div", "ucard-section umural");
-  const head = el("div", "ucard-label", "Mural de recados");
-  const list = el("div", "um-list");
-  list.append(el("div", "um-empty", "Carregando..."));
-  const render = (items) => {
-    list.innerHTML = "";
-    if (!items.length) { list.append(el("div", "um-empty", uid === S.me?.uid ? "Ninguém deixou recado ainda." : "Seja a primeira pessoa a deixar um recado.")); return; }
-    for (const r of items.slice().reverse()) {
-      const row = el("div", "um-msg");
-      const who = { ...(S.profiles[r.from] || {}), name: S.profiles[r.from]?.name || r.fromName };
-      const av = avatarEl(who, "xs");
-      av.onclick = (e) => openUserCard(e, r.from, who);
-      const box = el("div", "um-box");
-      const meta = el("div", "um-meta");
-      const nm = styledName(who, r.from, "b");
-      nm.onclick = (e) => openUserCard(e, r.from, who);
-      meta.append(nm, el("time", null, timeAgo(r.at)));
-      if (r.from === S.me?.uid || uid === S.me?.uid || can("manageServer")) {
-        const del = el("button", "um-del");
-        del.type = "button";
-        del.title = "Apagar recado";
-        del.innerHTML = '<i class="ph-bold ph-trash"></i>';
-        del.onclick = () => S.socket.emit("mural-delete", { to: uid, id: r.id });
-        meta.append(del);
-      }
-      const txt = el("div", "um-text");
-      linkify(txt, r.text);
-      box.append(meta, txt);
-      row.append(av, box);
-      list.append(row);
-    }
-  };
-  card._mural = { uid, render };
-  S.socket.emit("mural-get", uid, (items) => render(Array.isArray(items) ? items : []));
-  const form = el("form", "um-form");
-  const inp = Object.assign(el("textarea", "text-in"), { rows: 1, maxLength: 280, placeholder: uid === S.me?.uid ? "Escreva no seu mural" : "Deixe um recado" });
-  const emo = el("button", "icon-btn");
-  emo.type = "button";
-  emo.title = "Emojis do servidor";
-  emo.innerHTML = '<i class="ph-bold ph-smiley"></i>';
-  emo.onclick = () => openEmojiPicker(emo, (t) => insertAtCursor(inp, t));
-  const send = el("button", "icon-btn um-send");
-  send.type = "submit";
-  send.title = "Enviar recado";
-  send.innerHTML = '<i class="ph-fill ph-paper-plane-right"></i>';
-  inp.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } };
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    const text = inp.value.trim();
-    if (!text) return;
-    S.socket.emit("mural-post", { to: uid, text }, (r) => { if (r?.ok) inp.value = ""; else LobbyUI.alert(r?.erro || "Não deu para deixar o recado."); });
-  };
-  form.append(inp, emo, send);
-  sec.append(head, list, form);
-  return sec;
-}
 
-// fundo e estampa do cartao (escolhidos pela pessoa em Perfil)
-const CARD_PATTERNS = {
-  none: "Nenhuma", dots: "Bolinhas", stripes: "Listras", checks: "Xadrez", hearts: "Corações", stars: "Estrelas", grid: "Grade",
-};
-// fontes do cartao (escolhidas no editor do cartao)
-const CARD_FONTS = {
-  figtree: ["Padrão", "\"Figtree\", system-ui, sans-serif"], bricolage: ["Grotesca", "\"Bricolage Grotesque\", sans-serif"],
-  mono: ["Mono", "\"JetBrains Mono\", ui-monospace, monospace"], lora: ["Serifada", "\"Lora\", Georgia, serif"],
-  caveat: ["Manuscrita", "\"Caveat\", cursive"], pixel: ["Pixel", "\"Pixelify Sans\", ui-monospace, monospace"],
-};
-// estilos prontos: fundo + estampa + fonte + cor do texto + cor dos titulos
-const CARD_PRESETS = [
-  { nome: "Do tema", bg: null, pattern: "none", font: null, ink: null, title: null },
-  { nome: "Noite estrelada", bg: "#1b1f3b", pattern: "stars", font: "bricolage", ink: "#e8e6ff", title: "#ffd86b" },
-  { nome: "Morango", bg: "#ffe1ea", pattern: "dots", font: "caveat", ink: "#5a1f33", title: "#d63a63" },
-  { nome: "Menta", bg: "#dff5ea", pattern: "grid", font: null, ink: "#1f4a3a", title: "#17865c" },
-  { nome: "Papel", bg: "#f6efe2", pattern: "stripes", font: "lora", ink: "#3a3127", title: "#8a5a2b" },
-  { nome: "Fliperama", bg: "#14102b", pattern: "checks", font: "pixel", ink: "#f4ecd6", title: "#5cf2c1" },
-  { nome: "Terminal", bg: "#0e1a12", pattern: "grid", font: "mono", ink: "#b8f5c8", title: "#57e389" },
-  { nome: "Coração", bg: "#3a1530", pattern: "hearts", font: "caveat", ink: "#ffd6ea", title: "#ff7ab8" },
-];
 // medidas de pixel que caem em pixels inteiros da tela (125%, 150%...): texturas pixel e bordas ficam nitidas
 //  --hp  = ~2 px de CSS por pixel do desenho; --hp1 = 1 pixel de verdade da tela
 function setPixelUnits() {
@@ -2700,38 +2640,14 @@ function setPixelUnits() {
 }
 setPixelUnits();
 addEventListener("resize", setPixelUnits);
-// blinkies: plaquinhas animadas no cartao (ate 4), feitas por artistas do Tumblr (creditos em /blinkies/index.json)
-let BLINKIES = [];
-const blinkiesReady = fetch("/blinkies/index.json").then((r) => r.json()).then((j) => { BLINKIES = Array.isArray(j) ? j : []; }).catch(() => {});
-function blinkieStrip(files, cls = "blinkies") {
-  const list = (files || []).filter((f) => typeof f === "string").slice(0, 3);
-  if (!list.length) return null;
-  const box = el("div", cls);
-  for (const f of list) {
-    const img = el("img");
-    img.alt = "";
-    img.decoding = "async";
-    img.src = "/blinkies/" + f;
-    // blinkie (comprido) fica com 20 px de altura; carimbo fica no tamanho dele
-    img.onload = () => img.classList.add(img.naturalWidth / img.naturalHeight > 3 ? "b-wide" : "b-stamp");
-    const b = BLINKIES.find((x) => x.file === f);
-    if (b?.by) img.title = "feito por " + b.by;
-    box.append(img);
-  }
-  return box;
-}
 function applyCardLook(card, pf) {
   card.classList.remove(...[...card.classList].filter((c) => c.startsWith("pat-") || c.startsWith("font-")), "custom-bg", "custom-font", "custom-text", "custom-title");
   for (const k of ["--card-bg", "--card-ink", "--card-font", "--card-text", "--card-title"]) card.style.removeProperty(k);
-  if (pf?.font && CARD_FONTS[pf.font] && pf.font !== "figtree") { card.classList.add("custom-font", "font-" + pf.font); card.style.setProperty("--card-font", CARD_FONTS[pf.font][1]); }
-  if (/^#[0-9a-f]{6}$/i.test(pf?.ink || "")) { card.classList.add("custom-text"); card.style.setProperty("--card-text", pf.ink); }
-  if (/^#[0-9a-f]{6}$/i.test(pf?.title || "")) { card.classList.add("custom-title"); card.style.setProperty("--card-title", pf.title); }
   if (pf?.bg) {
     card.classList.add("custom-bg");
     card.style.setProperty("--card-bg", pf.bg);
     card.style.setProperty("--card-ink", T.ink(pf.bg));
   }
-  if (pf?.pattern && pf.pattern !== "none") card.classList.add("pat-" + pf.pattern);
 }
 
 // =====================================================================
@@ -2766,14 +2682,7 @@ function lobbyCover(p, uid, cls) {
   c.append(el("pre", "lc-ascii", asciiArt(seedOf(uid))));
   return c;
 }
-// os 5 jogos favoritos (perfis antigos tinham so um)
-const favGames = (pf) => (Array.isArray(pf?.jogos) && pf.jogos.filter(Boolean).length ? pf.jogos.filter(Boolean) : pf?.jogo ? [pf.jogo] : []).slice(0, 5);
 function lcSection(title, cls = "") { const s = el("section", "lc-sec " + cls); s.append(el("h4", "lc-h", title)); return s; }
-function lcGames(list, compact) {
-  const ol = el("ol", "lc-games" + (compact ? " compact" : ""));
-  list.forEach((g, i) => { const li = el("li"); li.dataset.game = g; li.append(el("b", null, String(i + 1)), el("span", null, g)); ol.append(li); });
-  return ol;
-}
 function lcActivity(act) {
   const row = el("div", "lc-now");
   const t = el("div");
@@ -2937,8 +2846,6 @@ function openUserCard(e, uid, fallback = {}, opts = {}) {
   body.append(head);
   if (bub) body.append(bub);
   if (isMe && !opts.preview) body.append(statusPicker(card));
-  const bl = blinkieStrip((pf.blinkies || []).slice(0, 1));
-  if (bl) body.append(bl);
   const act = isKitty ? kittyActivity() : (S.users.find((u) => u.uid === uid)?.activity || (isMe ? S.myActivity : null));
   if (act) body.append(lcActivity(act));
   if (pf.bio) { const s = lcSection("sobre mim"); const b = el("div", "lc-bio ucard-bio"); linkify(b, pf.bio); s.append(b); body.append(s); }
@@ -2947,8 +2854,6 @@ function openUserCard(e, uid, fallback = {}, opts = {}) {
   if (!isKitty && !opts.preview) fillStats(uid, rest, (st) => { lcSince(since, st); since.hidden = false; }, state === "offline" && !isMe);
   const tags = lcTags(uid, p, card, opts, isKitty, true);
   if (tags) { const s = lcSection("cargos"); s.append(tags); body.append(s); }
-  const games = favGames(pf);
-  if (games.length) { const s = lcSection(games.length > 1 ? `top ${games.length} jogos` : "jogo favorito"); s.append(lcGames(games, true)); body.append(s); }
   if (pf.mural?.length) { const s = lcSection("fotos"); s.append(lcPhotos(pf.mural, 3)); body.append(s); }
   if (!isMe && !isKitty && !opts.preview) body.append(lcNote(uid));
   if (isKitty) {
@@ -3058,16 +2963,12 @@ function bigProfile(uid, fallback = {}) {
     acts.append(dm, more);
   }
   if (acts.childNodes.length) body.append(acts);
-  const bl = blinkieStrip(pf.blinkies, "blinkies lbp-blinkies");
-  if (bl) body.append(bl);
   if (act && (u || isKitty)) { const s = lcSection(act.type === "listening" ? "ouvindo agora" : "jogando agora"); s.append(lcActivity(act)); paneA.append(s); }
   if (pf.bio) { const s = lcSection("sobre mim"); const b = el("div", "lc-bio ucard-bio"); linkify(b, pf.bio); s.append(b); paneA.append(s); }
   const since = !isKitty && lcSection("membro desde");
   if (since) { since.hidden = true; body.append(since); }
   const tags = lcTags(uid, p, card, {}, isKitty, true);
   if (tags) { const s = lcSection("cargos"); s.append(tags); body.append(s); }
-  const games = favGames(pf);
-  if (games.length) { const s = lcSection(games.length > 1 ? `top ${games.length} jogos` : "jogo favorito"); s.append(lcGames(games)); paneA.append(s); }
   if (pf.mural?.length) { const s = lcSection("fotos"); s.append(lcPhotos(pf.mural, 6)); paneF.append(s); } else paneF.append(el("p", "lc-empty", "Nenhuma foto ainda."));
   if (isKitty) { const s = lcSection("comandos"); s.append(el("div", "kitty-help", "/tocar <link> · /pular · /pausar · /continuar · /parar · /fila\nou escreva: @KittyBot tocar <link>")); paneA.append(s); }
   // ultimas mensagens da pessoa (so de canais que eu vejo; chegam do servidor)
@@ -3098,7 +2999,7 @@ function bigProfile(uid, fallback = {}) {
     recentSec.hidden = false;
     paneR.querySelector(".lbp-r-empty")?.remove();
   }, state === "offline" && !isMe);
-  if (!pf.bio && !games.length && !pf.mural?.length && !act && !isKitty) {
+  if (!pf.bio && !pf.mural?.length && !act && !isKitty) {
     const s = lcSection("sobre");
     s.append(el("p", "lc-empty", isMe ? "Seu perfil ainda está vazio. Conte um pouco de você em Editar perfil." : "Essa pessoa ainda não escreveu nada no perfil."));
     paneA.append(s);
@@ -3275,7 +3176,6 @@ function styledName(p, uid, tag = "span") {
 
 const NS_PRESETS = [["mauve", "pink"], ["peach", "red"], ["teal", "blue"], ["green", "sky"], ["lavender", "mauve", "pink"],
   ["yellow", "peach", "red"], ["sky", "lavender", "pink"], ["red", "yellow", "green"], ["rosewater", "flamingo", "mauve"]];
-const NS_EMOJIS = "🎮 🔥 ✨ 💜 👑 ⚡ 🌙 ⭐ 💀 👻 🐱 🦋 🌸 🍓 🎧 🎵 💎 🌈 ☕ 🍕 🐸 🦊 🐼 🤖 👽 😎 🥶 🫶 💫 🌟 ❤️ 🖤 🤍 💚 💙 🧡 🏆 🎯 🗿 😈 🍀 🌊 🎀 🐉 🍒 🧸 🎲 🛸".split(" ");
 const emptyStyle = () => ({ gradient: [], anim: "none", emotes: [] });
 function draftStyle() {
   const e = draft.estilo;
@@ -3325,10 +3225,10 @@ function renderNamePreview() {
   $("#nsPrevAvatar").replaceChildren(av);
   renderProfileBanner();
 }
-document.querySelectorAll('input[name="nsMode"]').forEach((i) => (i.onchange = () => { draft.nsMode = i.value; renderNameStyle(); }));
-document.querySelectorAll('input[name="nsAnim"]').forEach((i) => (i.onchange = () => { draft.estilo.anim = i.value; renderNameStyle(); }));
-for (const id of ["nsC1", "nsC2", "nsC3"]) $("#" + id).addEventListener("input", (ev) => { draft.estilo["c" + id.slice(-1)] = ev.target.value; renderNameStyle(); });
-$("#nsUse3Btn").onclick = () => { draft.estilo.use3 = !draft.estilo.use3; renderNameStyle(); };
+document.querySelectorAll('input[name="nsMode"]').forEach((i) => (i.onchange = () => { if (!draft) return; draft.nsMode = i.value; renderNameStyle(); }));
+document.querySelectorAll('input[name="nsAnim"]').forEach((i) => (i.onchange = () => { if (!draft) return; draft.estilo.anim = i.value; renderNameStyle(); }));
+for (const id of ["nsC1", "nsC2", "nsC3"]) $("#" + id).addEventListener("input", (ev) => { if (!draft) return; draft.estilo["c" + id.slice(-1)] = ev.target.value; renderNameStyle(); });
+$("#nsUse3Btn").onclick = () => { if (!draft) return; draft.estilo.use3 = !draft.estilo.use3; renderNameStyle(); };
 
 // ---------- foto do servidor ----------
 function renderServerIcon() {
@@ -3666,7 +3566,6 @@ function syncProfile() {
   if (p.capa) store.set("sincCapa", mark(p.capa));
 }
 
-const MAX_AVATAR = 5 * 1024 * 1024;
 let draft = null;
 
 function openSettings() {
@@ -3679,15 +3578,10 @@ function openSettings() {
   $("#setName").value = draft.nome;
   draft.perfil = JSON.parse(JSON.stringify(Profile.data.perfil || S.me.perfil || {}));
   draft.perfil.mural ||= [];
-  draft.perfil.blinkies ||= [];
   $("#pcBio").value = draft.perfil.bio || "";
   $("#pcSub").value = draft.perfil.sub || "";
   $("#pcSubCount").textContent = `${$("#pcSub").value.length}/60`;
-  renderGameInputs();
   draft.banner = undefined;
-  if ($("#nsCard").closest("#cardStudio")) $(".pc-entry").after($("#nsCard"));
-  $("#cardStudio").hidden = true;
-  $("#settings").classList.remove("studio");
   initStyleDraft();
   renderProfileBanner();
   showPane("perfil");
@@ -3759,9 +3653,6 @@ function renderSettings() {
   // previa ao vivo do tema escolhido
   T.apply(draft.tema);
   const avatarSrc = draft.avatar === undefined ? S.me.avatar : draft.avatar;
-  const a = avatarEl({ name: $("#setName").value || S.me.name, color: draft.cor, avatar: avatarSrc });
-  a.id = "setAvatar";
-  $("#setAvatar").replaceWith(a);
   $("#avatarRemove").hidden = !avatarSrc;
 
   const sw = $("#setColors");
@@ -3789,24 +3680,14 @@ function renderSettings() {
   const mineSel = mine.findIndex((m) => sameTema(m.tema, draft.tema));
   // Dia / Noite: cada tema tem as duas versoes; a grade mostra so as do modo escolhido
   const night = !!T.P[draft.tema.flavor]?.nv;
-  document.querySelectorAll("#themeMode button").forEach((x) => { x.classList.toggle("on", (x.dataset.mode === "night") === night); x.setAttribute("aria-pressed", String((x.dataset.mode === "night") === night)); });
   for (const [key, f] of Object.entries(T.P)) {
     if (!!f.nv !== night) continue;
     const b = el("button", "flavor");
     b.type = "button";
     const sel = key === draft.tema.flavor && mineSel < 0;
     b.classList.toggle("sel", sel);
-    b.classList.toggle("y2k", f.skin === "y2k");
-    b.classList.toggle("w98", f.skin === "w98");
-    b.classList.toggle("pixel", f.skin === "pixel");
-    b.classList.toggle("heart", f.skin === "heart");
-    b.classList.toggle("duo", f.skin === "duo");
     const acc = f.acc || f[draft.tema.accent] || f.mauve;
-    // tema de duas cores: a miniatura acompanha a tinta escolhida
-    const dv = f.duo ? T.base({ flavor: key, accent: draft.tema.accent }) : null;
-    b.append(themeMini(dv ? { m0: dv.bg0, m1: dv.bg1, m2: dv.bg2, m3: dv.bg3, mt: dv.text, mf: dv.muted, ma: dv.accent, g: f.green, p: f.peach }
-      : { m0: f.crust, m1: f.mantle, m2: f.base, m3: f.surface0, mt: f.text, mf: f.overlay0, ma: acc, g: f.green, p: f.peach }), themeName(f.label, f.kind || (f.skin === "y2k" ? (f.night ? "noite" : "retrô") : f.dark ? "escuro" : "claro"), sel, [acc, f.green, f.peach, f.sky, f.red]));
-    // o Windows 98 ja vem com o azul-marinho das barras de titulo
+    b.append(themeMini({ m0: f.crust, m1: f.mantle, m2: f.base, m3: f.surface0, mt: f.text, mf: f.overlay0, ma: acc, g: f.green, p: f.peach }), themeName(f.label, f.kind || (f.skin === "y2k" ? (f.night ? "noite" : "retrô") : f.dark ? "escuro" : "claro"), sel, [acc, f.green, f.peach, f.sky, f.red]));
     b.onclick = () => { draft.tema.flavor = key; draft.tema.custom = {}; draft.tema.accent = "tema"; renderSettings(); };
     fl.append(b);
   }
@@ -3816,11 +3697,6 @@ function renderSettings() {
     b.tabIndex = 0;
     b.setAttribute("role", "button");
     b.classList.toggle("sel", i === mineSel);
-    b.classList.toggle("y2k", T.P[m.tema.flavor]?.skin === "y2k");
-    b.classList.toggle("w98", T.P[m.tema.flavor]?.skin === "w98");
-    b.classList.toggle("pixel", T.P[m.tema.flavor]?.skin === "pixel");
-    b.classList.toggle("heart", T.P[m.tema.flavor]?.skin === "heart");
-    b.classList.toggle("duo", T.P[m.tema.flavor]?.skin === "duo");
     const v = { ...T.base(m.tema), ...(m.tema.custom || {}) };
     const fp = T.P[m.tema.flavor] || T.P.mocha;
     b.append(themeMini({ m0: v.bg0, m1: v.bg1, m2: v.bg2, m3: v.bg3, mt: v.text, mf: v.muted, ma: v.accent, g: v.green, p: fp.peach }), themeName(m.nome, "meu tema", i === mineSel, [v.accent, v.green, fp.peach, fp.sky, v.red]));
@@ -3896,104 +3772,6 @@ function renderProfileCard() {
   pick.style.background = custom ? pf.bg : "";
   $("#pcBgPick").value = pf.bg || "#313244";
   $("#pcBgReset").hidden = !pf.bg;
-  // fonte
-  const fonts = $("#pcFonts");
-  fonts.innerHTML = "";
-  for (const [k, [label, fam]] of Object.entries(CARD_FONTS)) {
-    const l = el("label");
-    const i = Object.assign(el("input"), { type: "radio", name: "pcFont", value: k, checked: (pf.font || "figtree") === k });
-    i.onchange = () => { pf.font = k === "figtree" ? null : k; };
-    const sp = el("span", null, label);
-    sp.style.fontFamily = fam;
-    l.append(i, sp);
-    fonts.append(l);
-  }
-  // cores do texto e dos titulos
-  for (const [key, id] of [["ink", "pcInk"], ["title", "pcTitle"]]) {
-    const v = pf[key];
-    const pk = $("#" + id + "Pick"), wrap = pk.parentElement;
-    wrap.classList.toggle("filled", !!v); wrap.classList.toggle("sel", !!v);
-    wrap.style.background = v || "";
-    if (document.activeElement !== pk) pk.value = v || (key === "ink" ? "#cdd6f4" : "#cba6f7");
-    $("#" + id + "Reset").hidden = !v;
-  }
-  // estilos prontos
-  const pr = $("#pcPresets");
-  pr.innerHTML = "";
-  $("#pcPresetName").textContent = "personalizado";
-  for (const s of CARD_PRESETS) {
-    const b = el("button", "pp");
-    b.type = "button";
-    b.title = s.nome;
-    const same = (pf.bg || null) === s.bg && (pf.pattern || "none") === s.pattern && (pf.font || null) === s.font && (pf.ink || null) === s.ink && (pf.title || null) === s.title;
-    b.classList.toggle("sel", same);
-    b.setAttribute("aria-label", s.nome);
-    if (same) $("#pcPresetName").textContent = s.nome;
-    const sw = el("span", "pp-sw" + (s.pattern !== "none" ? " pat-" + s.pattern : ""));
-    sw.style.setProperty("--pp-bg", s.bg || "var(--bg1)");
-    sw.style.setProperty("--pp-ink", s.ink || "var(--text)");
-    const aa = el("b", null, "Aa");
-    aa.style.fontFamily = CARD_FONTS[s.font || "figtree"][1];
-    aa.style.color = s.title || "var(--accent)";
-    sw.append(aa, el("i"));
-    b.append(sw, el("span", "pp-n", s.nome));
-    b.onclick = () => { Object.assign(pf, { bg: s.bg, pattern: s.pattern, font: s.font, ink: s.ink, title: s.title }); renderProfileCard(); };
-    pr.append(b);
-  }
-  // blinkies: escolhidos em cima (com a ordem), todos embaixo; clique escolhe/tira
-  pf.blinkies = (pf.blinkies || []).filter((f) => typeof f === "string").slice(0, 3);
-  $("#pcBlinkCount").textContent = `${pf.blinkies.length}/3`;
-  const picked = $("#pcBlinkPicked");
-  picked.replaceChildren();
-  if (pf.blinkies.length) {
-    const strip = blinkieStrip(pf.blinkies, "blinkies pc-blink-strip");
-    strip.querySelectorAll("img").forEach((im, k) => { im.title = "Clique para tirar"; im.onclick = () => { pf.blinkies.splice(k, 1); renderProfileCard(); }; });
-    picked.append(strip);
-  } else picked.append(el("p", "pc-blink-empty", "Escolha até 3 aqui embaixo. Clique num escolhido para tirar."));
-  const grid = $("#pcBlinks");
-  if (!BLINKIES.length) { grid.replaceChildren(el("p", "pc-blink-empty", "Carregando…")); blinkiesReady.then(() => BLINKIES.length && renderProfileCard()); }
-  else {
-    grid.replaceChildren();
-    for (const [kind, title] of [["blinkie", "Blinkies"], ["stamp", "Carimbos"]]) {
-      const items = BLINKIES.filter((b) => b.kind === kind);
-      if (!items.length) continue;
-      grid.append(el("div", "pc-blink-h", title));
-      const row = el("div", "pc-blink-row " + kind);
-      for (const b of items) {
-        const k = pf.blinkies.indexOf(b.file);
-        const btn = el("button", "pc-blink" + (k >= 0 ? " on" : ""));
-        btn.type = "button";
-        btn.title = (b.by ? "feito por " + b.by : "blinkie") + (k >= 0 ? " · clique para tirar" : "");
-        btn.setAttribute("aria-pressed", String(k >= 0));
-        const img = el("img");
-        img.alt = "";
-        img.loading = "lazy";
-        img.src = "/blinkies/" + b.file;
-        btn.append(img);
-        if (k >= 0) btn.append(el("span", "pc-blink-n", String(k + 1)));
-        btn.onclick = () => {
-          const i = pf.blinkies.indexOf(b.file);
-          if (i >= 0) pf.blinkies.splice(i, 1);
-          else if (pf.blinkies.length >= 3) return toast("Dá para pôr até 3 blinkies. Tire um para escolher outro.");
-          else pf.blinkies.push(b.file);
-          renderProfileCard();
-        };
-        row.append(btn);
-      }
-      grid.append(row);
-    }
-  }
-  // botoes de foto e capa no editor seguem os de Identidade
-  document.querySelectorAll("#cardStudio [data-proxy]").forEach((x) => { x.hidden = $("#" + x.dataset.proxy).hidden; });
-  const pats = $("#pcPatterns");
-  pats.innerHTML = "";
-  for (const [k, label] of Object.entries(CARD_PATTERNS)) {
-    const l = el("label");
-    const i = Object.assign(el("input"), { type: "radio", name: "pcPat", value: k, checked: (pf.pattern || "none") === k });
-    i.onchange = () => { pf.pattern = k; };
-    l.append(i, el("span", null, label));
-    pats.append(l);
-  }
   const mural = $("#pcMural");
   mural.innerHTML = "";
   pf.mural.forEach((url, i) => {
@@ -4046,33 +3824,9 @@ function muralImage(file) {
 }
 $("#pcBio").addEventListener("input", () => { if (draft?.perfil) { draft.perfil.bio = $("#pcBio").value; $("#pcBioCount").textContent = `${$("#pcBio").value.length}/190`; } });
 $("#pcSub").addEventListener("input", () => { if (draft?.perfil) { draft.perfil.sub = $("#pcSub").value; $("#pcSubCount").textContent = `${$("#pcSub").value.length}/60`; } });
-// top 5 jogos no editor do perfil
-function renderGameInputs() {
-  const box = $("#pcGames");
-  box.textContent = "";
-  const cur = favGames(draft.perfil);
-  const ex = ["Stardew Valley", "Valorant", "Minecraft", "Hollow Knight", "The Sims 4"];
-  for (let i = 0; i < 5; i++) {
-    const row = el("label", "pc-game");
-    const inp = Object.assign(el("input", "text-in"), { maxLength: 40, placeholder: "Ex.: " + ex[i], value: cur[i] || "", autocomplete: "off" });
-    inp.oninput = () => {
-      const list = [...box.querySelectorAll("input")].map((x) => x.value.trim());
-      draft.perfil.jogos = list.filter(Boolean);
-      draft.perfil.jogo = draft.perfil.jogos[0] || "";
-      paintCardPreviews();
-    };
-    row.append(el("b", null, String(i + 1)), inp);
-    box.append(row);
-  }
-}
 $("#pcBioEmoji").onclick = (e) => openEmojiPicker(e.currentTarget, (t) => insertAtCursor($("#pcBio"), t));
 $("#pcBgPick").addEventListener("input", (e) => { if (draft?.perfil) { draft.perfil.bg = e.target.value; renderProfileCard(); } });
 $("#pcBgReset").onclick = () => { if (draft?.perfil) { draft.perfil.bg = null; renderProfileCard(); } };
-for (const [key, id] of [["ink", "pcInk"], ["title", "pcTitle"]]) {
-  $("#" + id + "Pick").addEventListener("input", (e) => { if (draft?.perfil) { draft.perfil[key] = e.target.value; renderProfileCard(); } });
-  $("#" + id + "Reset").onclick = () => { if (draft?.perfil) { draft.perfil[key] = null; renderProfileCard(); } };
-}
-document.querySelectorAll("#cardStudio [data-proxy]").forEach((x) => (x.onclick = () => { $("#" + x.dataset.proxy).click(); renderProfileCard(); }));
 // ---------- editor do cartao: o cartao grande com previa ao vivo ao lado dos ajustes ----------
 function draftCardProfile() {
   return {
@@ -4092,32 +3846,9 @@ function paintCardPreviews() {
     box.replaceChildren(openUserCard(null, S.me.uid, S.me, { preview: draftCardProfile() }));
   }, 16);
 }
-function openCardStudio() {
-  $("#csNameSlot").append($("#nsCard"));
-  $("#cardStudio").hidden = false;
-  $("#settings").classList.add("studio");
-  $("#pcThumb").replaceChildren();
-  paintCardPreviews();
-  setTimeout(() => $("#pcBio").focus({ preventScroll: true }), 60);
-}
-function closeCardStudio() {
-  $(".pc-entry").after($("#nsCard"));
-  $("#cardStudio").hidden = true;
-  $("#settings").classList.remove("studio");
-  $("#csCard").replaceChildren();
-  paintCardPreviews();
-  $("#pcOpenStudio").focus({ preventScroll: true });
-}
-$("#pcOpenStudio").onclick = openCardStudio;
-$("#pcThumb").onclick = openCardStudio;
-$("#csBack").onclick = closeCardStudio;
-$("#csDone").onclick = closeCardStudio;
-for (const ev of ["input", "change", "click"]) $("#cardStudio .cs-panel").addEventListener(ev, paintCardPreviews);
 // perfil no jeito do Discord: campos a esquerda, o cartao de verdade a direita (atualiza a cada mudanca)
 for (const ev of ["input", "change", "click"]) document.querySelector("#settings .pf-form").addEventListener(ev, () => setTimeout(paintCardPreviews, 0));
 $("#pcSub").addEventListener("input", paintCardPreviews);
-// Esc com o editor aberto volta para o perfil (nao fecha as configuracoes)
-$("#settings").addEventListener("cancel", (e) => { if (!$("#cardStudio").hidden) { e.preventDefault(); closeCardStudio(); } });
 $("#setName").addEventListener("input", renderNamePreview);
 $("#avatarFile").addEventListener("change", async (e) => {
   const f = e.target.files[0];
@@ -4136,19 +3867,6 @@ $("#avatarFile").addEventListener("change", async (e) => {
   draft.avatar = data;
   renderSettings();
 });
-function squareAvatar(dataUrl) {
-  return new Promise((res) => {
-    const img = new Image();
-    img.onload = () => {
-      const s = Math.min(img.width, img.height);
-      const c = document.createElement("canvas");
-      c.width = c.height = 256;
-      c.getContext("2d").drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 256, 256);
-      res(c.toDataURL("image/webp", 0.9));
-    };
-    img.src = dataUrl;
-  });
-}
 $("#avatarRemove").onclick = () => { draft.avatar = null; draft.avatarPoster = null; renderSettings(); };
 // foto de perfil em video curto: ate 6 MB e 15 segundos; a imagem parada sai do primeiro quadro (centro quadrado)
 const MAX_AVATAR_VIDEO = 6 * 1024 * 1024;
@@ -4241,29 +3959,12 @@ function attachHex(colorEl) {
 function syncHexInputs() {
   document.querySelectorAll(".hex-in[data-for]").forEach((h) => { const c = document.getElementById(h.dataset.for); if (c && document.activeElement !== h) { h.value = c.value; h.classList.remove("bad"); } });
 }
-// trocar Dia/Noite: vai para a outra versao do mesmo tema
-function setThemeMode(mode) {
-  if (!draft) return;
-  const cur = T.P[draft.tema.flavor];
-  if (!!cur?.nv === (mode === "night")) return;
-  const twin = Object.entries(T.P).find(([, f]) => f.fam === cur?.fam && !!f.nv === (mode === "night"));
-  const key = twin ? twin[0] : mode === "night" ? "mocha" : "latte";
-  draft.tema.flavor = key;
-  draft.tema.custom = {};
-  if (T.P[key].accent) draft.tema.accent = T.P[key].accent;
-  renderSettings();
-}
-document.querySelectorAll("#themeMode button").forEach((b) => (b.onclick = () => setThemeMode(b.dataset.mode)));
 function renderCustomColors() {
   const grid = $("#setCustom");
   grid.innerHTML = "";
   const baseColors = T.base(draft.tema);
-  const y2k = T.P[draft.tema.flavor]?.skin === "y2k";
-  for (const [key, label0, only] of T.CUSTOM) {
-    if (only === "y2k" && !y2k) continue;
-    const w98 = T.P[draft.tema.flavor]?.skin === "w98", px = T.P[draft.tema.flavor]?.skin === "pixel", ht = T.P[draft.tema.flavor]?.skin === "heart";
-    const duo = T.P[draft.tema.flavor]?.skin === "duo";
-    const label = (duo && T.LABELS_DUO?.[key]) || (y2k && T.LABELS_Y2K?.[key]) || (w98 && T.LABELS_W98?.[key]) || (px && T.LABELS_PIXEL?.[key]) || (ht && T.LABELS_HEART?.[key]) || label0;
+  for (const [key, label, only] of T.CUSTOM) {
+    if (only) continue;
     const row = el("label", "cc");
     const changed = !!draft.tema.custom[key];
     row.classList.toggle("changed", changed);
@@ -6508,6 +6209,18 @@ function syncGlobalKeys() {
   window.lobbyDesktop.setGlobalKeys(on ? KEY_ACTIONS.filter((a) => a[3] && keys[a[0]]).map(([id]) => ({ id, combo: keys[id] })) : []);
 }
 window.lobbyDesktop?.onGlobalKey?.((id) => KEY_RUN[id]?.());
+// atalho ocupado por outro programa: so funciona com o Lobby em foco. Avisa uma vez e marca em Atalhos
+let keysBusy = [];
+window.lobbyDesktop?.onKeysBusy?.((ids) => {
+  const fresh = (ids || []).filter((id) => !keysBusy.includes(id));
+  keysBusy = ids || [];
+  if (fresh.length) {
+    const keys = keysCfg();
+    const names = fresh.map((id) => `${KEY_ACTIONS.find((a) => a[0] === id)?.[1] || id} (${comboLabel(keys[id]).join("+")})`);
+    toast(`Atalho em uso por outro programa (o Discord usa o mesmo): ${names.join(", ")}. Com o Lobby minimizado ele não funciona. Troque em Configurações > Atalhos.`);
+  }
+  if ($("#settings").open) renderKeysPane();
+});
 setInterval(() => { const on = !!V.channel; if (on !== syncGlobalKeys.last) { syncGlobalKeys.last = on; syncGlobalKeys(); } }, 1000);
 
 function renderKeysPane() {
@@ -6528,7 +6241,9 @@ function renderKeysPane() {
     reset.innerHTML = '<i class="ph-bold ph-arrow-counter-clockwise"></i>';
     reset.hidden = keys[id] === def;
     reset.onclick = () => setKey(id, def);
-    row.append(el("span", "kb-name", name), cap, reset);
+    const nm = el("span", "kb-name", name);
+    if (keysBusy.includes(id)) nm.append(el("small", "kb-busy", "Em uso por outro programa: só funciona com o Lobby aberto na frente"));
+    row.append(nm, cap, reset);
     list.append(row);
   }
   $("#kbGlobal").checked = audioCfg().keysGlobal !== false;
@@ -6603,7 +6318,7 @@ boot();
       if (before === undefined || before === now) sel.forEach((b) => b.classList.add("no-pop"));
     }
   });
-  for (const id of ["setColors", "setAccents", "setFlavors", "pcPresets", "pcBgs", "nsPresets"]) {
+  for (const id of ["setColors", "setAccents", "setFlavors", "pcBgs", "nsPresets"]) {
     const n = document.getElementById(id);
     if (n) mo.observe(n, { childList: true });
   }
@@ -7483,20 +7198,6 @@ function steamDecorate(root = document) {
       b.title = "Abre o jogo na sua Steam (ou a página da loja)";
       b.onclick = (e) => { e.stopPropagation(); openSteam(g.appid); };
       row.append(b);
-    });
-  }
-  // top 5 jogos: capinha pequena antes do nome
-  for (const li of root.querySelectorAll(".lc-games li[data-game]:not([data-steam])")) {
-    li.dataset.steam = "1";
-    steamInfo(li.dataset.game).then((g) => {
-      if (!g) return;
-      const img = el("img", "lc-game-art");
-      img.src = steamCapsule(g.appid); img.alt = ""; img.loading = "lazy";
-      img.onerror = () => img.remove();
-      li.querySelector("b")?.after(img);
-      li.title = "Abrir " + g.name + " na Steam";
-      li.classList.add("has-art");
-      li.onclick = (e) => { e.stopPropagation(); openSteam(g.appid); };
     });
   }
 }

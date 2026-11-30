@@ -300,10 +300,10 @@ body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
 <dialog id="kittyDlg">
   <form method="dialog">
     <h3><img src="../public/kittybot.svg" alt="" style="width:26px;height:26px;border-radius:50%;vertical-align:-6px;margin-right:8px" />KittyBot com Spotify</h3>
-    <p class="sub">Com isso, colar um link do Spotify (música, playlist ou álbum) faz a KittyBot achar cada música no YouTube e tocar para a sala toda. As chaves são grátis e ficam só no seu PC.</p>
+    <p class="sub">Com isso, colar um link do Spotify (música, playlist ou álbum) faz a KittyBot achar cada música no YouTube e tocar para a sala toda. Já funciona sem chave nenhuma. As chaves abaixo são opcionais: deixam a busca mais rápida e estável. São grátis e ficam só no seu PC.</p>
     <ol class="steps">
-      <li><b>Chave do YouTube</b> (obrigatória): abra o <a href="#" id="kGoogle">Google Cloud Console</a>, crie um projeto, procure <b>YouTube Data API v3</b> e clique em <b>Ativar</b>. Depois vá em <b>Credenciais → Criar credenciais → Chave de API</b> e copie.</li>
-      <li><b>App do Spotify</b> (para playlists e álbuns): abra o <a href="#" id="kSpotify">Spotify for Developers</a>, clique em <b>Create app</b> (em Redirect URI pode pôr <code class="redir">http://localhost</code>, e marque <b>Web API</b>). Em <b>Settings</b>, copie o <b>Client ID</b> e o <b>Client Secret</b>.</li>
+      <li><b>Chave do YouTube</b> (opcional): abra o <a href="#" id="kGoogle">Google Cloud Console</a>, crie um projeto, procure <b>YouTube Data API v3</b> e clique em <b>Ativar</b>. Depois vá em <b>Credenciais → Criar credenciais → Chave de API</b> e copie.</li>
+      <li><b>App do Spotify</b> (opcional): abra o <a href="#" id="kSpotify">Spotify for Developers</a>, clique em <b>Create app</b> (em Redirect URI pode pôr <code class="redir">http://localhost</code>, e marque <b>Web API</b>). Em <b>Settings</b>, copie o <b>Client ID</b> e o <b>Client Secret</b>.</li>
     </ol>
     <label>Chave do YouTube <input id="kYt" type="password" placeholder="AIza..." autocomplete="off" /></label>
     <div class="row">
@@ -668,8 +668,8 @@ $("#gmRefresh").onclick = () => { renderGames(); renderRunning(); };
 // ---------- KittyBot com Spotify ----------
 async function renderKitty() {
   const k = await D.kittyGet();
-  $("#kittyState").textContent = k.youtube ? (k.spotify ? "ligado" : "ligado, só músicas soltas") : "desligado";
-  $("#kittyState").className = k.youtube ? "on" : "";
+  $("#kittyState").textContent = k.youtube || k.spotify ? "ligado, com chaves" : "ligado, sem chaves";
+  $("#kittyState").className = "on";
   $("#kClear").hidden = !k.youtube && !k.spotify;
   $("#kYt").placeholder = k.youtube ? "Chave salva (cole outra para trocar)" : "AIza...";
   $("#kSpId").value = k.spotifyId || "";

@@ -27,6 +27,7 @@ const api = {
   hostBackup: (token) => ipcRenderer.invoke("host:backup", token),
   hostLost: () => ipcRenderer.send("host:lost"),
   onGlobalKey: (fn) => ipcRenderer.on("keys:fire", (_e, id) => fn(id)),
+  onKeysBusy: (fn) => ipcRenderer.on("keys:busy", (_e, ids) => fn(ids)),
   // desenhos por cima da tela de quem transmite (camada transparente que nao entra na captura)
   overlayStart: () => ipcRenderer.send("overlay:start"),
   overlayStop: () => ipcRenderer.send("overlay:stop"),

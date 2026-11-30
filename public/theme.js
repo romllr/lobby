@@ -1,4 +1,4 @@
-// Paleta Catppuccin (catppuccin.com/palette), o sabor "Anos 2000" (visual em skin-y2k.css) e aplicacao do tema escolhido.
+// Paleta Catppuccin (catppuccin.com/palette) e aplicacao do tema escolhido.
 (function () {
   // temas (2026-11-29): todos escuros e confortaveis, no estilo do keyfla.me. Cada um tem a cor de destaque dele.
   // g = cores do layout novo (--g-*); os nomes de cor (pink, mauve...) sao as cores de nome das pessoas.
@@ -15,25 +15,13 @@
       rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#f5c2e7", mauve: "#cba6f7", red: "#f38ba8", maroon: "#eba0ac", peach: "#fab387", yellow: "#f9e2af", green: "#a6e3a1", teal: "#94e2d5", sky: "#89dceb", sapphire: "#74c7ec", blue: "#89b4fa", lavender: "#b4befe",
       text: "#ede5d4", subtext1: "#a09890", subtext0: "#a09890", overlay0: "#8c847c", surface1: "#423c39", surface0: "#423c39",
       base: "#35312e", mantle: "#312d2b", crust: "#2b2725" },
-    carvao: { label: "Carvão", kind: "preto e rosa", dark: true, nv: true, fam: "carvao", acc: "#fda3bd", g: {"deep": "#121212", "side": "#161616", "main": "#191919", "surf": "#262626", "input": "#1f1f1f", "text": "#eae7dc", "muted": "#9aa09b", "faint": "#7f8580", "acc": "#fda3bd", "ink": "#222728", "strong": "#f4f1e8", "shadow": "rgba(0,0,0,.4)", "lc": "#fda3bd", "lp": "11%"},
+    win98: { label: "98", kind: "janelas clássicas", skin: "win98", dark: true, nv: true, fam: "win98", acc: "#5b9be6", g: {"deep": "#141618", "side": "#25292d", "main": "#1b1e21", "surf": "#363b40", "input": "#101214", "text": "#e8e8e8", "muted": "#b3b7bb", "faint": "#8f9499", "acc": "#5b9be6", "ink": "#0b0d0f", "strong": "#ffffff", "shadow": "rgba(0,0,0,.5)", "lc": "#5b9be6", "lp": "10%"},
       rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#f5c2e7", mauve: "#cba6f7", red: "#f38ba8", maroon: "#eba0ac", peach: "#fab387", yellow: "#f9e2af", green: "#a6e3a1", teal: "#94e2d5", sky: "#89dceb", sapphire: "#74c7ec", blue: "#89b4fa", lavender: "#b4befe",
-      text: "#eae7dc", subtext1: "#9aa09b", subtext0: "#9aa09b", overlay0: "#7f8580", surface1: "#262626", surface0: "#262626",
-      base: "#191919", mantle: "#161616", crust: "#121212" },
-    musgo: { label: "Musgo", kind: "verde-oliva", dark: true, nv: true, fam: "musgo", acc: "#a9b98a", g: {"deep": "#1a1c18", "side": "#1f221d", "main": "#232621", "surf": "#333730", "input": "#2a2d27", "text": "#ebe7da", "muted": "#9ea397", "faint": "#848a7d", "acc": "#a9b98a", "ink": "#1a1c18", "strong": "#f4f1e6", "shadow": "rgba(0,0,0,.35)", "lc": "#a9b98a", "lp": "12%"},
-      rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#f5c2e7", mauve: "#cba6f7", red: "#f38ba8", maroon: "#eba0ac", peach: "#fab387", yellow: "#f9e2af", green: "#a6e3a1", teal: "#94e2d5", sky: "#89dceb", sapphire: "#74c7ec", blue: "#89b4fa", lavender: "#b4befe",
-      text: "#ebe7da", subtext1: "#9ea397", subtext0: "#9ea397", overlay0: "#848a7d", surface1: "#333730", surface0: "#333730",
-      base: "#232621", mantle: "#1f221d", crust: "#1a1c18" },
-    neblina: { label: "Neblina", kind: "azul-ardósia", dark: true, nv: true, fam: "neblina", acc: "#8fb3bc", g: {"deep": "#161a1c", "side": "#1b2022", "main": "#1f2427", "surf": "#2f363a", "input": "#252b2e", "text": "#e6e6e0", "muted": "#9aa3a6", "faint": "#7f898d", "acc": "#8fb3bc", "ink": "#161a1c", "strong": "#f1f1ec", "shadow": "rgba(0,0,0,.38)", "lc": "#8fb3bc", "lp": "12%"},
-      rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#f5c2e7", mauve: "#cba6f7", red: "#f38ba8", maroon: "#eba0ac", peach: "#fab387", yellow: "#f9e2af", green: "#a6e3a1", teal: "#94e2d5", sky: "#89dceb", sapphire: "#74c7ec", blue: "#89b4fa", lavender: "#b4befe",
-      text: "#e6e6e0", subtext1: "#9aa3a6", subtext0: "#9aa3a6", overlay0: "#7f898d", surface1: "#2f363a", surface0: "#2f363a",
-      base: "#1f2427", mantle: "#1b2022", crust: "#161a1c" },
-    ambar: { label: "Âmbar", kind: "café e pêssego", dark: true, nv: true, fam: "ambar", acc: "#e0a476", g: {"deep": "#1c1714", "side": "#221c18", "main": "#27201c", "surf": "#3a302a", "input": "#2e2621", "text": "#efe4d2", "muted": "#a8998a", "faint": "#8d7f72", "acc": "#e0a476", "ink": "#1c1714", "strong": "#f8eedd", "shadow": "rgba(0,0,0,.35)", "lc": "#e0a476", "lp": "12%"},
-      rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#f5c2e7", mauve: "#cba6f7", red: "#f38ba8", maroon: "#eba0ac", peach: "#fab387", yellow: "#f9e2af", green: "#a6e3a1", teal: "#94e2d5", sky: "#89dceb", sapphire: "#74c7ec", blue: "#89b4fa", lavender: "#b4befe",
-      text: "#efe4d2", subtext1: "#a8998a", subtext0: "#a8998a", overlay0: "#8d7f72", surface1: "#3a302a", surface0: "#3a302a",
-      base: "#27201c", mantle: "#221c18", crust: "#1c1714" },
+      text: "#e8e8e8", subtext1: "#b3b7bb", subtext0: "#b3b7bb", overlay0: "#8f9499", surface1: "#363b40", surface0: "#363b40",
+      base: "#1b1e21", mantle: "#25292d", crust: "#141618" },
   };
   // temas antigos salvos no perfil viram o novo mais parecido
-  const OLD = { mocha: "lobby", latte: "lobby", mix: "lobby", mixDay: "lobby", y2k: "neblina", y2kNight: "neblina", w98: "carvao", w98Night: "carvao", heart: "brasa", heartNight: "brasa" };
+  const OLD = { mocha: "lobby", latte: "lobby", mix: "lobby", mixDay: "lobby", y2k: "lobby", y2kNight: "lobby", w98: "win98", w98Night: "win98", heart: "brasa", heartNight: "brasa", carvao: "saturno", musgo: "lobby", neblina: "lobby", ambar: "brasa" };
   const DEF = "lobby";
   const pick = (f) => (P[f] ? f : OLD[f] || DEF);
   const ACCENTS = ["rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"];
@@ -59,14 +47,8 @@
     ["text", "Texto"], ["muted", "Texto secundário"], ["accent", "Destaque"], ["link", "Links"],
     ["green", "Online / falando"], ["red", "Alertas"],
     // so no tema Anos 2000
-    ["title", "Barras de título", "y2k"], ["win", "Janelinhas e popups", "y2k"],
   ];
   // nomes mais claros no tema Anos 2000 (onde cada cor aparece)
-  const LABELS_HEART = { bg0: "Fundo da área de trabalho", bg1: "Molduras das janelas", bg2: "Dentro das janelas", bg3: "Botões e campos", accent: "Destaque (botão OK)" };
-  const LABELS_PIXEL = { bg0: "Céu do fundo", bg1: "Painéis", bg2: "Fundo do chat", bg3: "Botões e campos", accent: "Destaque" };
-  const LABELS_W98 = { bg0: "Área de trabalho", bg1: "Janelas", bg2: "Fundo do chat e dos campos", bg3: "Botões", accent: "Barras de título e seleção" };
-  const LABELS_Y2K = { bg0: "Céu do fundo", bg1: "Fundo das janelas laterais", bg2: "Fundo da janela do chat", bg3: "Botões e campos", accent: "Destaque (botões de gel)" };
-  const LABELS_DUO = { bg0: "Fundo (cor 1)", bg1: "Painéis laterais", bg2: "Painel do chat", bg3: "Botões e campos", accent: "Tinta (cor 2): texto, bordas e barras" };
   const isHex = (v) => /^#[0-9a-f]{6}$/i.test(v || "");
   // mistura duas cores (k = quanto da segunda)
   const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -100,11 +82,8 @@
     root.dataset.themeReady = "1";
     for (const [k, val] of Object.entries(vars)) root.style.setProperty(k, val);
     // cores extras do Anos 2000: so existem quando a pessoa escolhe
-    if (custom.title) { root.style.setProperty("--y-title-c", custom.title); root.style.setProperty("--y-title-ink", ink(custom.title)); }
-    else { root.style.removeProperty("--y-title-c"); root.style.removeProperty("--y-title-ink"); }
-    if (custom.win) { root.style.setProperty("--y-win-c", custom.win); root.style.setProperty("--y-win-ink", ink(custom.win)); }
-    else { root.style.removeProperty("--y-win-c"); root.style.removeProperty("--y-win-ink"); }
-    delete root.dataset.skin;
+    // tema com visual proprio (o 98 tem janelas em relevo): style.css, bloco "TEMA 98"
+    if (P[current.flavor]?.skin) root.dataset.skin = P[current.flavor].skin; else delete root.dataset.skin;
     delete root.dataset.tone;
     // layout novo: as cores do tema vao para as variaveis --g-* (style.css, bloco "LAYOUT NOVO")
     // cores do tema no layout novo; o que a pessoa personalizou passa por cima
@@ -141,5 +120,5 @@
     return P[current.flavor][name] || name;
   }
 
-  window.LobbyTheme = { P, ACCENTS, NAMES, CUSTOM, LABELS_Y2K, LABELS_W98, LABELS_PIXEL, LABELS_HEART, LABELS_DUO, base, apply, color, ink, exportCode, importCode, get current() { return current; } };
+  window.LobbyTheme = { P, ACCENTS, NAMES, CUSTOM, base, apply, color, ink, exportCode, importCode, get current() { return current; } };
 })();

@@ -925,9 +925,14 @@ function toAccel(combo) {
 }
 ipcMain.on("keys:global", (e, list) => {
   globalShortcut.unregisterAll();
+  const busy = [];
   for (const { id, combo } of Array.isArray(list) ? list.slice(0, 10) : []) {
-    try { globalShortcut.register(toAccel(combo), () => { if (!e.sender.isDestroyed()) e.sender.send("keys:fire", String(id)); }); } catch {}
+    // outro programa (ex.: o Discord, que usa Ctrl+Shift+M para mutar) ja tem esse atalho: avisa o app
+    let ok = false;
+    try { ok = globalShortcut.register(toAccel(combo), () => { if (!e.sender.isDestroyed()) e.sender.send("keys:fire", String(id)); }); } catch {}
+    if (!ok) busy.push(String(id));
   }
+  if (!e.sender.isDestroyed()) e.sender.send("keys:busy", busy);
 });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 ipcMain.handle("open-config", () => shell.openPath(USER));

@@ -220,10 +220,7 @@ function saveVideoAvatar(dataUrl, posterUrl) {
 }
 const stillAvatar = (u) => (typeof u === "string" ? u.replace(/\.(mp4|webm)$/, ".webp") : u);
 
-// cartao do perfil: bio, jogo favorito, fundo, estampa e mini mural (ate 6 imagens)
-const PATTERNS = ["none", "dots", "stripes", "checks", "hearts", "stars", "grid"];
-// blinkies do cartao (arquivos em public/blinkies, lista em index.json)
-const BLINKIES = (() => { try { return new Set(JSON.parse(fs.readFileSync(path.join(ROOT, "public", "blinkies", "index.json"), "utf8")).map((b) => b.file)); } catch { return new Set(); } })();
+// cartao do perfil: bio, status, cor de fundo e fotos (ate 6 imagens)
 function cleanPerfil(p, prev = {}) {
   if (!p || typeof p !== "object") return prev || null;
   const txt = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "").slice(0, n).trim();
@@ -237,14 +234,7 @@ function cleanPerfil(p, prev = {}) {
     bio: txt(p.bio, 190).replace(/\n{3,}/g, "\n\n"),
     sub: txt(p.sub, 60), // subnick: frase ao lado do nome (estilo MSN)
     subAte: Number.isFinite(Number(p.subAte)) && Number(p.subAte) > 0 ? Math.min(Number(p.subAte), Date.now() + 31 * 86400e3) : 0, // a frase some sozinha nessa hora (0 = nunca; hora que ja passou = ja sumiu)
-    jogos: (Array.isArray(p.jogos) ? p.jogos : []).map((g) => txt(g, 40)).filter(Boolean).slice(0, 5), // top 5 jogos favoritos
-    jogo: (Array.isArray(p.jogos) && txt(p.jogos.find(Boolean), 40)) || txt(p.jogo, 40), // o primeiro (para versoes antigas do app)
     bg: hex(p.bg),
-    pattern: PATTERNS.includes(p.pattern) ? p.pattern : "none",
-    font: ["bricolage", "mono", "lora", "caveat", "pixel"].includes(p.font) ? p.font : null, // fonte do cartao
-    ink: hex(p.ink), // cor do texto do cartao
-    title: hex(p.title), // cor dos titulos do cartao
-    blinkies: (Array.isArray(p.blinkies) ? p.blinkies : []).filter((f) => typeof f === "string" && BLINKIES.has(f)).filter((f, i, a) => a.indexOf(f) === i).slice(0, 3),
     mural,
   };
 }
@@ -346,14 +336,12 @@ function steamPost(text, steam) {
   saveDb();
   emitChan("message", ch.id, msg);
 }
-// jogos que a galera joga agora + o top 5 de cada perfil
-async function steamGames({ onlyTop = false } = {}) {
+// jogos que a galera joga agora + os que alguem jogou nos ultimos 30 dias
+async function steamGames() {
   const names = new Set();
-  if (!onlyTop) for (const u of online.values()) if (u.activity?.type !== "listening" && u.activity?.name) names.add(String(u.activity.name));
-  for (const p of Object.values(db.profiles || {})) {
-    const pf = p?.perfil || {};
-    for (const g of (Array.isArray(pf.jogos) ? pf.jogos : [pf.jogo]).filter(Boolean)) names.add(String(g));
-  }
+  for (const u of online.values()) if (u.activity?.type !== "listening" && u.activity?.name) names.add(String(u.activity.name));
+  db.steam.played ||= {};
+  for (const [n, t] of Object.entries(db.steam.played)) { if (Date.now() - t > 30 * 864e5) delete db.steam.played[n]; else names.add(n); }
   const out = new Map();
   for (const n of [...names].slice(0, 30)) { const g = await steamLookup(n).catch(() => null); if (g?.appid) out.set(g.appid, g.name); }
   return out;
@@ -374,8 +362,8 @@ async function steamWatch() {
       if (++posted >= 3) break;
     }
   }
-  // promocoes dos jogos do top 5 de alguem
-  const top = [...(await steamGames({ onlyTop: true })).entries()].slice(0, 25);
+  // promocoes dos jogos que a galera joga
+  const top = [...(await steamGames()).entries()].slice(0, 25);
   if (top.length) {
     const r = await steamUrl(`https://store.steampowered.com/api/appdetails?appids=${top.map(([a]) => a).join(",")}&cc=br&filters=price_overview`).catch(() => null);
     const j = r?.ok ? await r.json().catch(() => null) : null;
@@ -467,16 +455,34 @@ const spItem = (t, by) => ({
   id: crypto.randomUUID(), kind: "spotify", spId: t.id, title: t.name, author: (t.artists || []).map((a) => a.name).join(", "),
   durationMs: t.duration_ms || 0, url: "https://open.spotify.com/track/" + t.id, src: "spotify", by,
 });
-// musica solta: com a chave do Spotify vem nome + artista + duracao; sem ela, so o nome (pelo oEmbed)
+// sem chave: le a pagina publica de "incorporar" do Spotify (nome, artistas, duracao e a lista de faixas)
+const WEB_UA = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36", "accept-language": "pt-BR,pt;q=0.9,en;q=0.8" };
+async function spotifyEmbed(type, id) {
+  const r = await fetch(`https://open.spotify.com/embed/${type}/${id}`, { headers: WEB_UA, signal: AbortSignal.timeout(10000) });
+  if (r.status === 404) throw new Error("spotify-404");
+  const m = /<script id="__NEXT_DATA__" type="application\/json">(.+?)<\/script>/s.exec(await r.text());
+  const e = m ? JSON.parse(m[1])?.props?.pageProps?.state?.data?.entity : null;
+  if (!e) throw new Error("spotify-404");
+  return e;
+}
+// musica solta: com a chave do Spotify usa a API; sem ela, a pagina publica
 async function spotifyTrack(id, by) {
   try { return spItem(await spotifyApi("/tracks/" + id), by); }
   catch (e) {
     if (e.message !== "sem-spotify") throw e;
-    const j = await (await fetch("https://open.spotify.com/oembed?url=" + encodeURIComponent("https://open.spotify.com/track/" + id), { signal: AbortSignal.timeout(8000) })).json();
-    return { id: crypto.randomUUID(), kind: "spotify", spId: id, title: j.title, author: "", durationMs: 0, url: "https://open.spotify.com/track/" + id, src: "spotify", by };
+    const e2 = await spotifyEmbed("track", id);
+    return { id: crypto.randomUUID(), kind: "spotify", spId: id, title: e2.name || e2.title, author: (e2.artists || []).map((a) => a.name).join(", "), durationMs: e2.duration || 0, url: "https://open.spotify.com/track/" + id, src: "spotify", by };
   }
 }
 async function spotifyList(type, id, by) {
+  if (!config.spotifyClientId || !config.spotifyClientSecret) {
+    const e = await spotifyEmbed(type, id);
+    const items = (e.trackList || []).slice(0, 300).map((t) => {
+      const tid = String(t.uri || "").split(":").pop();
+      return { id: crypto.randomUUID(), kind: "spotify", spId: tid, title: t.title, author: t.subtitle || "", durationMs: t.duration || 0, url: "https://open.spotify.com/track/" + tid, src: "spotify", by };
+    }).filter((t) => t.spId && t.title);
+    return { name: e.name || e.title || "Spotify", items };
+  }
   const head = await spotifyApi(type === "playlist" ? `/playlists/${id}?fields=name,owner(display_name)` : `/albums/${id}`);
   const items = [];
   let next = type === "playlist" ? `/playlists/${id}/tracks?limit=100&fields=items(track(id,name,duration_ms,artists(name),is_local)),next` : `/albums/${id}/tracks?limit=50`;
@@ -491,14 +497,25 @@ async function spotifyList(type, id, by) {
   return { name: head.name, items };
 }
 const BAD = /\b(live|ao vivo|en vivo|cover|karaok[eê]|instrumental|sped ?up|slowed|reverb|8d|nightcore|remix|acoustic|ac[uú]stic[oa])\b/i;
+// busca no YouTube sem chave: le os resultados da pagina de busca (mesmo jeito de pontuar da busca com chave)
+async function ytSearchWeb(q) {
+  const r = await fetch("https://www.youtube.com/results?search_query=" + encodeURIComponent(q), { headers: WEB_UA, signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error("youtube-" + r.status);
+  const m = /var ytInitialData = (\{.+?\});<\/script>/s.exec(await r.text());
+  if (!m) return [];
+  const out = [];
+  (function walk(o) { if (!o || typeof o !== "object" || out.length >= 8) return; if (o.videoRenderer?.videoId) { out.push(o.videoRenderer); return; } for (const k in o) walk(o[k]); })(JSON.parse(m[1]));
+  const secs = (t) => String(t || "").split(":").reduce((a, v) => a * 60 + (+v || 0), 0);
+  return out.map((v) => ({ vid: v.videoId, title: v.title?.runs?.map((x) => x.text).join("") || "", channel: v.ownerText?.runs?.[0]?.text || "", durMs: secs(v.lengthText?.simpleText) * 1000, thumb: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg` }));
+}
 async function findOnYouTube(item) {
   if (item.spId && db.ytCache[item.spId]) return db.ytCache[item.spId];
-  if (!config.youtubeKey) throw new Error("sem-youtube");
   const q = `${item.author ? item.author.split(",")[0] + " - " : ""}${item.title}`;
+  if (!config.youtubeKey) return pickYt(item, await ytSearchWeb(q));
   const u = new URL("https://www.googleapis.com/youtube/v3/search");
   Object.entries({ part: "snippet", type: "video", maxResults: "6", videoEmbeddable: "true", q, key: config.youtubeKey }).forEach(([k, v]) => u.searchParams.set(k, v));
   const res = await fetch(u, { signal: AbortSignal.timeout(10000) });
-  if (res.status === 403) throw new Error("youtube-cota");
+  if (res.status === 403) return pickYt(item, await ytSearchWeb(q));
   if (!res.ok) throw new Error("youtube-" + res.status);
   const found = (await res.json()).items || [];
   if (!found.length) return null;
@@ -509,15 +526,20 @@ async function findOnYouTube(item) {
     const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(v.contentDetails.duration) || [];
     return [v.id, ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000];
   }));
+  return pickYt(item, found.map((x) => ({ vid: x.id.videoId, title: x.snippet.title, channel: x.snippet.channelTitle, durMs: dur[x.id.videoId] || 0, thumb: x.snippet.thumbnails?.medium?.url })));
+}
+// escolhe o melhor video: audio oficial, sem ao vivo/cover (a nao ser que a musica seja), duracao parecida
+function pickYt(item, found) {
+  if (!found.length) return null;
   const wantBad = BAD.test(item.title);
   const scored = found.map((x, i) => {
-    const t = x.snippet.title + " " + x.snippet.channelTitle;
-    let score = -i * 2; // ordem do YouTube ja ajuda
-    if (!wantBad && BAD.test(x.snippet.title)) score -= 40;
-    if (/ - Topic$/.test(x.snippet.channelTitle) || /official (audio|music video|video)|audio oficial|clipe oficial/i.test(t)) score += 15;
+    const t = x.title + " " + x.channel;
+    let score = -i * 2;
+    if (!wantBad && BAD.test(x.title)) score -= 40;
+    if (/ - Topic$/.test(x.channel) || /official (audio|music video|video)|audio oficial|clipe oficial/i.test(t)) score += 15;
     if (/lyric|letra/i.test(t)) score -= 3;
-    if (item.durationMs && dur[x.id.videoId]) score -= Math.min(40, Math.abs(dur[x.id.videoId] - item.durationMs) / 1000);
-    return { vid: x.id.videoId, score, thumb: x.snippet.thumbnails?.medium?.url };
+    if (item.durationMs && x.durMs) score -= Math.min(40, Math.abs(x.durMs - item.durationMs) / 1000);
+    return { vid: x.vid, score, thumb: x.thumb };
   }).sort((a, b) => b.score - a.score);
   const best = scored[0];
   if (item.spId) { db.ytCache[item.spId] = best; saveDb(); }
@@ -1009,7 +1031,6 @@ io.on("connection", (socket) => {
       if (link.kind === "spotify") {
         const sp = parseSpotify(link.url);
         if (!sp) return say("🐱 Esse link do Spotify eu não entendi. Manda o link de uma música, playlist ou álbum.");
-        if (!config.youtubeKey) return say(spotifyErr(new Error("sem-youtube")));
         let items = [], label = "";
         try {
           if (sp.type === "track") { items = [await spotifyTrack(sp.id, me.name)]; }
@@ -1112,10 +1133,7 @@ io.on("connection", (socket) => {
     if (m.pausedAt) { m.startedAt += Date.now() - m.pausedAt; m.pausedAt = null; } else m.pausedAt = Date.now();
     broadcastMusic(channelId);
   });
-  socket.on("dj-play", async ({ channelId, link } = {}) => {
-    if (!isDj(channelId)) return;
-    await kittyCommand("/tocar " + clean(link, 500), (t) => musicNotice(channelId, t), channelId);
-  });
+
 
   socket.on("music-cmd", async ({ text } = {}, ack) => {
     // comandos pelos botoes do player (mesmas regras do chat); a resposta vai como aviso para quem clicou
@@ -1652,6 +1670,7 @@ io.on("connection", (socket) => {
       : null;
     if (JSON.stringify(act) === JSON.stringify(me.activity || null)) return;
     me.activity = act;
+    if (act?.name) { (db.steam.played ||= {})[act.name] = Date.now(); }
     io.emit("users", [...online.values()]);
   });
 
@@ -1669,35 +1688,6 @@ io.on("connection", (socket) => {
     io.emit("sounds", db.sounds);
     reply({ ok: true });
   });
-  // ---------- mural de recados ----------
-  socket.on("mural-get", (target, ack) => typeof ack === "function" && ack(db.murals[String(target)] || []));
-  let lastMural = 0;
-  socket.on("mural-post", ({ to, text } = {}, ack) => {
-    const reply = (x) => typeof ack === "function" && ack(x);
-    const t = String(text ?? "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "").trim().slice(0, 280);
-    if (!t) return reply({ ok: false, erro: "Escreva alguma coisa." });
-    if (!db.profiles[to]) return reply({ ok: false, erro: "Essa pessoa não está no servidor." });
-    if (db.serverMutes?.[uid]) return reply({ ok: false, erro: "Você está silenciado no servidor." });
-    if (Date.now() - lastMural < 3000) return reply({ ok: false, erro: "Calma! Espere uns segundinhos para mandar outro." });
-    lastMural = Date.now();
-    const list = (db.murals[to] ||= []);
-    list.push({ id: crypto.randomBytes(6).toString("hex"), from: uid, fromName: me.name, text: t, at: Date.now() });
-    if (list.length > 60) list.splice(0, list.length - 60);
-    saveDb();
-    io.emit("mural", { uid: to, items: list });
-    reply({ ok: true });
-  });
-  socket.on("mural-delete", ({ to, id } = {}) => {
-    const list = db.murals[to];
-    const i = list ? list.findIndex((r) => r.id === id) : -1;
-    if (i < 0) return;
-    // apaga quem escreveu, o dono do mural ou quem gerencia o servidor
-    if (list[i].from !== uid && to !== uid && !can("manageServer")) return;
-    list.splice(i, 1);
-    saveDb();
-    io.emit("mural", { uid: to, items: list });
-  });
-
   // ---------- emojis do servidor ----------
   socket.on("emoji-add", ({ name, data } = {}, ack) => {
     const reply = (x) => typeof ack === "function" && ack(x);

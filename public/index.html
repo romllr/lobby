@@ -11,10 +11,6 @@
   <link rel="stylesheet" href="/vendor/phosphor/fill/style.css" />
   <link rel="stylesheet" href="/vendor/phosphor/bold/style.css" />
   <link rel="stylesheet" href="/style.css" />
-  <link rel="stylesheet" href="/skin-y2k.css" />
-  <link rel="stylesheet" href="/skin-w98.css" />
-  <link rel="stylesheet" href="/skin-heart.css" />
-  <link rel="stylesheet" href="/skin-duo.css" />
 </head>
 <body>
   <div id="boot" class="boot" aria-hidden="true"><div class="boot-in">
@@ -125,12 +121,6 @@
     </aside>
 
     <main class="main">
-      <div id="updateStrip" class="update-strip" hidden role="status">
-        <i class="ph-fill ph-arrow-circle-down"></i>
-        <span id="usText">Tem uma versão nova do Lobby</span>
-        <button type="button" class="btn us-btn" id="usBtn">Atualizar agora</button>
-        <button type="button" class="link us-later" id="usLater">Depois</button>
-      </div>
       <button type="button" id="patchBar" class="patch-bar" title="Ver as novidades do Lobby">
         <span class="pb-tag" id="pbTag">NOVO</span>
         <span class="pb-track"><span class="pb-run" id="pbRun"></span></span>
@@ -195,8 +185,6 @@
           <input id="fileInput" type="file" hidden />
           <div id="preview" class="img-preview" hidden></div>
           <textarea id="msgInput" rows="1" maxlength="4000" placeholder="Mensagem"></textarea>
-          <button type="button" class="icon-btn" id="pollBtn" title="Criar enquete" hidden><i class="ph-bold ph-chart-bar-horizontal"></i></button>
-          <button type="button" class="icon-btn" id="stickerBtn" title="Figurinhas" hidden><i class="ph-bold ph-sticker"></i></button>
           <button type="button" class="icon-btn emoji-btn" id="emojiBtn" title="Emojis e figurinhas"><i class="ph-bold ph-smiley"></i></button>
         </form>
       </section>
@@ -381,14 +369,14 @@
               <button type="button" class="btn primary" id="srvNameSave" hidden>Salvar nome</button>
             </div>
           </div>
-          <div class="field">Avisos da Steam <span class="hint">O bot posta neste canal as atualizações dos jogos que a galera joga e as promoções do top 5 de cada um.</span>
+          <div class="field">Avisos da Steam <span class="hint">O bot posta neste canal as atualizações dos jogos que a galera joga e as promoções desses jogos.</span>
             <select id="srvSteamChannel" class="text-in"></select>
           </div>
           <div class="field">Capa do servidor <span class="hint">Aparece atrás do nome, no topo da barra lateral.</span>
             <div class="banner-edit" id="srvBannerPreview"><span>Sem capa</span></div>
             <div class="row-btns">
               <label class="btn ghost" style="padding:8px 14px">Trocar capa
-                <input id="srvBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+                <input id="srvBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden />
               </label>
               <button type="button" id="srvBannerRemove" class="link">Remover capa</button>
               <span class="hint">Foto (você ajusta a posição e o zoom) ou GIF animado de até 15 MB.</span>
@@ -454,6 +442,33 @@
   </dialog>
 
 
+  <dialog id="clipDialog" class="dialog clip">
+    <form method="dialog">
+      <h3>Escolher o trecho da capa</h3>
+      <p class="sh-sub">O trecho vira um GIF que repete sem parar, sem som</p>
+      <div class="clip-view"><video id="clipVideo" muted playsinline preload="auto"></video></div>
+      <div class="clip-row">
+        <span class="clip-l">Começa em</span>
+        <input type="range" id="clipStart" min="0" max="1" step="0.05" value="0" aria-label="Começo do trecho" />
+        <b id="clipStartTx">0,0 s</b>
+      </div>
+      <div class="clip-row">
+        <span class="clip-l">Duração</span>
+        <div class="chips-mini" id="clipLen">
+          <label><input type="radio" name="clipLen" value="2" /><span>2 s</span></label>
+          <label><input type="radio" name="clipLen" value="3" checked /><span>3 s</span></label>
+          <label><input type="radio" name="clipLen" value="4" /><span>4 s</span></label>
+          <label><input type="radio" name="clipLen" value="6" /><span>6 s</span></label>
+        </div>
+      </div>
+      <p class="clip-status" id="clipStatus"></p>
+      <div class="row">
+        <span class="spacer"></span>
+        <button value="cancel" class="btn ghost" formnovalidate>Cancelar</button>
+        <button value="ok" class="btn primary" id="clipOk">Criar GIF</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="cropDialog" class="dialog crop">
     <form method="dialog">
       <h3 id="cropTitle">Ajustar imagem</h3>
@@ -627,23 +642,12 @@
           <div id="pfCard" class="pf-card"></div>
         </aside>
         </div>
-        <div class="pf-legacy" hidden>
-          <div class="banner-edit" id="setBannerPreview"></div>
-          <div id="setAvatar" class="avatar"></div>
-          <div class="pc-games" id="pcGames"></div>
-          <button type="button" id="pcOpenStudio"></button>
-          <button type="button" id="pcThumb"></button>
-        </div>
       </section>
 
       <section class="pane ap-pane" data-pane="tema" hidden>
         <div class="ap-sec">
           <div class="ap-head ap-head-row">
             <div><h3>Tema</h3><p>Todos escuros e confortáveis para os olhos. Dá para ver o resultado ao vivo atrás desta janela.</p></div>
-            <div class="seg-mini mode-seg" id="themeMode" role="group" aria-label="Dia ou noite">
-              <button type="button" data-mode="day"><i class="ph-bold ph-sun"></i> Dia</button>
-              <button type="button" data-mode="night"><i class="ph-bold ph-moon"></i> Noite</button>
-            </div>
           </div>
           <div id="setFlavors" class="flavors"></div>
         </div>
@@ -782,56 +786,6 @@
         <button value="ok" class="btn primary">Salvar</button>
       </footer>
       </div></div>
-      <div id="cardStudio" class="cs" hidden>
-        <div class="cs-stage">
-          <div class="cs-card" id="csCard"></div>
-          <p class="cs-note"><i class="ph-bold ph-eye"></i> Prévia ao vivo, do jeito que a galera vê</p>
-        </div>
-        <div class="cs-panel">
-          <header class="cs-head">
-            <button type="button" class="icon-btn" id="csBack" title="Voltar ao perfil (Esc)" aria-label="Voltar ao perfil"><i class="ph-bold ph-arrow-left"></i></button>
-            <div class="ns-hgroup"><h3>Editar cartão</h3><p class="ns-desc">Cada mudança aparece na prévia na hora.</p></div>
-          </header>
-          <div class="cs-fields">
-            <div class="field"><span class="field-top">Estilos prontos <span class="count" id="pcPresetName"></span></span>
-              <div class="pc-presets" id="pcPresets"></div>
-            </div>
-            <div class="field"><span class="field-top">Foto e capa</span>
-              <div class="id-list">
-                <div class="id-row">
-                  <span class="id-l"><b>Foto</b><small>Foto ou GIF animado de até 15 MB</small></span>
-                  <span class="id-c"><button type="button" class="btn ghost sm danger-txt" data-proxy="avatarRemove">Remover</button><label class="btn ghost sm" for="avatarFile">Trocar foto</label></span>
-                </div>
-                <div class="id-row">
-                  <span class="id-l"><b>Capa</b><small>Foto ou GIF animado de até 15 MB</small></span>
-                  <span class="id-c"><button type="button" class="btn ghost sm danger-txt" data-proxy="setBannerRemove">Remover</button><label class="btn ghost sm" for="setBannerFile">Trocar capa</label></span>
-                </div>
-              </div>
-            </div>
-            <div id="csNameSlot" class="cs-name-slot"></div>
-                                    <div class="field"><span class="field-top">Blinkies <span class="count" id="pcBlinkCount">0/3</span></span>
-              <div class="pc-blink-picked" id="pcBlinkPicked"></div>
-              <div class="pc-blinks" id="pcBlinks"></div>
-            </div>
-            <div class="field"><span class="field-top">Fonte do cartão</span>
-              <div class="chips-mini pc-fonts" id="pcFonts"></div>
-            </div>
-            <div class="field"><span class="field-top">Cores do texto</span>
-              <div class="pc-colors">
-                <div class="pc-color"><span>Texto</span><label class="swatch-pick" title="Cor do texto"><input type="color" id="pcInkPick" /><span>+</span></label><button type="button" class="link" id="pcInkReset">Automática</button></div>
-                <div class="pc-color"><span>Títulos</span><label class="swatch-pick" title="Cor dos títulos"><input type="color" id="pcTitlePick" /><span>+</span></label><button type="button" class="link" id="pcTitleReset">Automática</button></div>
-              </div>
-            </div>
-                        <div class="field"><span class="field-top">Estampa</span>
-              <div class="chips-mini" id="pcPatterns"></div>
-            </div>
-                      </div>
-          <footer class="cs-foot">
-            <button type="button" class="btn ghost" id="csDone">Voltar ao perfil</button>
-            <button value="ok" class="btn primary">Salvar</button>
-          </footer>
-        </div>
-      </div>
       <div class="set-close"><button value="cancel" formnovalidate title="Fechar (Esc)"><i class="ph-bold ph-x"></i></button></div>
     </form>
   </dialog>
@@ -839,6 +793,7 @@
   <script src="/theme.js"></script>
   <script src="/ui-dialog.js"></script>
   <script src="/socket.io/socket.io.js"></script>
+  <script src="/vendor/gif/gif-encoder.js"></script>
   <script src="/app.js"></script>
   <script src="/music.js"></script>
 </body>
