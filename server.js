@@ -857,7 +857,13 @@ async function discordUserFromToken(token) {
 
 // tentativas de senha errada: 8 erros em 10 minutos bloqueiam aquele endereco por 15 minutos
 const authFails = new Map(); // ip -> { n, first, until }
-const clientIp = (socket) => String(socket.handshake.headers["cf-connecting-ip"] || socket.handshake.address || "?");
+// IP de quem conecta (para o limite de senhas erradas). No VPS todo mundo chega pelo Caddy (127.0.0.1):
+// vale o X-Forwarded-For que o proprio Caddy escreve; o cabecalho do Cloudflare so vale no tunel
+const clientIp = (socket) => {
+  const h = socket.handshake.headers;
+  if (process.env.PUBLIC_URL) return String(String(h["x-forwarded-for"] || "").split(",")[0].trim() || socket.handshake.address || "?");
+  return String(h["cf-connecting-ip"] || socket.handshake.address || "?");
+};
 const sameSecret = (a, b) => {
   const x = crypto.createHash("sha256").update(String(a ?? "")).digest(), y = crypto.createHash("sha256").update(String(b ?? "")).digest();
   return crypto.timingSafeEqual(x, y);
