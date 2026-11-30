@@ -3783,3 +3783,7 @@ html .roles-dc .rl-desc { background: none !important; border: 0 !important; pad
 .sv-btxt .btn { height: 36px; display: inline-flex; align-items: center; cursor: pointer; }
 .sv-bprev { aspect-ratio: 16 / 9; height: auto !important; border-radius: 12px; }
 @media (max-width: 900px) { .sv-top { grid-template-columns: auto 1fr; } .sv-name { grid-column: 1 / -1; } .sv-banner { grid-template-columns: 1fr; } }
+
+/* painel "tocando agora" da KittyBot saiu da tela (2026-11-30). O player do YouTube continua nele, fora da vista,
+   porque o som sai de la; a musica segue com os comandos /pausar, /pular, /parar e o volume das configuracoes */
+#kittyPanel { position: fixed !important; left: -10000px !important; top: 0 !important; width: 320px !important; height: 180px !important; opacity: 0 !important; pointer-events: none !important; }
