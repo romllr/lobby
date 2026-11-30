@@ -5368,6 +5368,19 @@ async function onSignal({ from, data }) {
         S.socket.emit("signal", { to: from, data: { description: pc.localDescription } });
         if (!peer.videoAttached) attachVideo(peer);
       }
+    } else if (data.reset) {
+      // quem assiste vai refazer a conexao comigo: fecho a minha ponta; a oferta nova dele cria uma limpa
+      diag("tx-refaz-conexao", { para: (S.voice[V.channel] || []).find((u) => u.id === from)?.name || "?" });
+      closePeer(from);
+      renderStage();
+    } else if (data.resend) {
+      if (!V.screen) return;
+      if (!peer.videoAttached || !peer.senders.screen) attachVideo(peer);
+      diag("tx-reenvio", { para: (S.voice[V.channel] || []).find((u) => u.id === from)?.name || "?", sinal: pc.signalingState, tinhaTela: !!peer.senders.screen });
+      if (pc.signalingState === "stable" && !peer.makingOffer) {
+        try { peer.makingOffer = true; await setLocalTuned(pc); S.socket.emit("signal", { to: from, data: { description: pc.localDescription } }); }
+        finally { peer.makingOffer = false; }
+      }
     } else if (data.candidate) {
       try { await pc.addIceCandidate(data.candidate); } catch (e) { if (!peer.ignoreOffer) console.warn(e); }
     }
@@ -5510,6 +5523,51 @@ function renderVoiceBar() {
 }
 
 const tiles = new Map(); // key -> element
+// a tela chegou mas com outro codigo de identificacao (o quadro ficava escondido): pega o video vivo que nao e a camera
+function orphanScreen(peer, u) {
+  if (!peer) return null;
+  for (const st of peer.streams.values()) {
+    if (u.camId && st.id === u.camId) continue;
+    if (st.getVideoTracks().some((t) => t.readyState === "live")) return st;
+  }
+  return null;
+}
+// quem assiste: a pessoa esta AO VIVO mas o video nao chegou em 6 s -> registra o motivo e pede para mandar de novo
+const ScreenWatch = new Map(); // id -> { since, asked }
+setInterval(() => {
+  if (!V.channel) return ScreenWatch.clear();
+  const now = Date.now();
+  for (const u of S.voice[V.channel] || []) {
+    if (u.id === S.me?.id || !u.screen) { ScreenWatch.delete(u.id); continue; }
+    const peer = V.peers.get(u.id);
+    const ok = peer && ((u.screenId && peer.streams.get(u.screenId)) || orphanScreen(peer, u));
+    if (ok) {
+      const w = ScreenWatch.get(u.id);
+      if (w?.asked) diag("rx-tela-voltou", { de: u.name, pedidos: w.asked, codigoBate: !!peer.streams.get(u.screenId) });
+      ScreenWatch.delete(u.id);
+      continue;
+    }
+    const w = ScreenWatch.get(u.id) || { since: now, asked: 0 };
+    ScreenWatch.set(u.id, w);
+    if (now - w.since < 6000 * (w.asked + 1) || w.asked >= 4) continue;
+    w.asked++;
+    // 2 pedidos sem resultado: refaz do zero a conexao so com essa pessoa (voz volta em ~1 s)
+    if (w.asked >= 3 && peer) {
+      diag("rx-refaz-conexao", { de: u.name, tentativa: w.asked - 2 });
+      S.socket.emit("signal", { to: u.id, data: { reset: true } });
+      const id = u.id;
+      setTimeout(() => { if (!V.channel) return; closePeer(id); createPeer(id, true); renderStage(); }, 600);
+      continue;
+    }
+    const tr = peer?.pc.getTransceivers() || [];
+    diag("rx-sem-tela", {
+      de: u.name, pedido: w.asked, temConexao: !!peer, rede: peer?.pc.connectionState || "-", sinal: peer?.pc.signalingState || "-",
+      faixas: tr.length, videosRecebendo: tr.filter((t) => t.receiver.track?.kind === "video" && /recv/.test(t.currentDirection || "")).length,
+      fluxos: peer ? peer.streams.size : 0, app: window.lobbyDesktop ? "pc" : "navegador",
+    });
+    if (peer) S.socket.emit("signal", { to: u.id, data: { resend: true } });
+  }
+}, 2000);
 function renderStage() {
   const stage = $("#stage");
   if (!V.channel || stage.hidden) return;
@@ -5519,7 +5577,7 @@ function renderStage() {
     const isMe = u.id === S.me.id;
     const peer = V.peers.get(u.id);
     const camStream = isMe ? V.cam : u.camId && peer?.streams.get(u.camId);
-    const scrStream = isMe ? V.screen : u.screenId && peer?.streams.get(u.screenId);
+    const scrStream = isMe ? V.screen : (u.screenId && peer?.streams.get(u.screenId)) || (u.screen && orphanScreen(peer, u));
     if (u.screen && scrStream) want.push({ key: u.id + ":screen", u, stream: scrStream, kind: "screen", isMe });
     want.push({ key: u.id + ":cam", u, stream: u.cam ? camStream : null, kind: "cam", isMe });
   }
