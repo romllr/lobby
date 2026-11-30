@@ -3607,3 +3607,31 @@ html .voice-view .controls { padding: 12px 14px 20px; }
 
 /* mensagem do bot com cartao da Steam: o cartao ja diz tudo */
 .msg.has-steam .body { display: none; }
+
+/* =====================================================================
+   TEXTO MENOR (2026-11-30): mensagens, nomes, caixa de texto e previas de link um pouco menores
+   ===================================================================== */
+html .msg .body { font-size: 14.5px; line-height: 20px; }
+html .msg .meta, html .msg .meta b { font-size: 14.5px; line-height: 20px; }
+html .msg .meta time { font-size: 11.5px; line-height: 20px; }
+html .msg .reply-ref { font-size: 13px; }
+html .msg.head { margin-top: 16px; }
+html .composer textarea { font-size: 14.5px; line-height: 20px; }
+.link-card small { font-size: 11px; }
+.link-card b { font-size: 13.5px; line-height: 1.35; }
+.link-card span { font-size: 12px; }
+
+/* Voz e video: caixas que abrem e fecham juntinhas e com o titulo centralizado */
+#settings .pane[data-pane="voz"] .sg.fold { margin-bottom: 0; }
+#settings .pane[data-pane="voz"] .sg.fold + .sg.fold { margin-top: -12px; }
+#settings .pane[data-pane="voz"] .sg.fold > h3.sg-h { min-height: 56px; padding: 0 24px !important; box-sizing: border-box; }
+#settings .pane[data-pane="voz"] .sg.fold:not(.closed) > h3.sg-h { margin-bottom: 0; border-bottom: 1px solid var(--line); }
+#settings .pane[data-pane="voz"] .sg.fold > h3.sg-h::after { flex: none; margin-right: 2px; transform: rotate(45deg) translate(-2px, -2px); }
+#settings .pane[data-pane="voz"] .sg.fold.closed > h3.sg-h::after { transform: rotate(-45deg); }
+
+/* Conversas: cabecalho e busca com a mesma margem de 16px, sem encostar na borda */
+.dm-pop .pp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 12px 12px 8px 16px; border: 0; }
+.dm-pop .pp-head b { font: 600 15px/1.3 var(--font); }
+.dm-pop .dm-q { width: auto; height: 36px; margin: 0 16px 8px; padding: 0 12px; box-sizing: border-box; font-size: 14px; }
+.dm-pop .dm-list { padding: 0 8px 12px; }
+.dm-pop .dm-list > :not(.dm-item):not(.dm-sec) { padding: 20px 16px; text-align: center; font-size: 13.5px; color: var(--faint); }
