@@ -4857,9 +4857,18 @@ async function joinVoice(channelId) {
   if (audioCfg().surdo) setDeaf(true);
   applyOutputAll();
   V.channel = channelId;
-  S.socket.emit("voice-join", channelId, ({ peers, erro } = {}) => {
+  S.socket.emit("voice-join", channelId, async ({ peers, erro, sfu } = {}) => {
     if (erro) { V.channel = null; cleanupVoice(false); hideVoiceLoading(); renderVoiceView(); return LobbyUI.alert(erro, "Sala cheia"); }
-    for (const id of peers) createPeer(id, true);
+    if (sfu) {
+      // servidor com servidor de midia: todo mundo conversa por ele (nada de conexao direta)
+      try { await Sfu.connect(sfu); }
+      catch (e) {
+        console.warn("servidor de midia", e);
+        diag("sfu-falhou", { erro: String(e?.message || e).slice(0, 70) });
+        S.socket.emit("voice-leave"); cleanupVoice(false); hideVoiceLoading();
+        return LobbyUI.alert("Não consegui conectar na voz do servidor. Tente entrar de novo em alguns segundos.", "Voz");
+      }
+    } else for (const id of peers) createPeer(id, true);
     sendMediaState();
     Sfx.play(moving ? "moved" : "join");
     window.KittyMusic?.sync();
@@ -4881,6 +4890,7 @@ function leaveVoice() {
 
 function cleanupVoice(sound) {
   setTimeout(() => window.KittyMusic?.sync(), 0);
+  Sfu.disconnect();
   for (const id of [...V.peers.keys()]) closePeer(id);
   if (V.mic) Mic.stop();
   if (V.screen) { window.lobbyDesktop?.overlayStop?.(); overlayUp = false; }
@@ -4961,45 +4971,9 @@ function createPeer(id, initiator) {
   };
   pc.ontrack = ({ track, streams, receiver }) => {
     // audio que vem junto da transmissao (som do jogo da placa de captura): toca separado da voz
-    if (track.kind === "audio" && streams.length) {
-      peer.gameAudioEl ||= Object.assign(new Audio(), { autoplay: true });
-      peer.gameAudioEl.srcObject = new MediaStream([track]);
-      // o elemento so "puxa" o audio (mudo); quem toca e o motor de audio, com volume proprio da transmissao (ate 200%)
-      peer.gameAudioEl.muted = true;
-      try {
-        const ctx = audioCtx();
-        if (peer.gameNodes) { try { peer.gameNodes.src.disconnect(); } catch {} }
-        const src = ctx.createMediaStreamSource(peer.gameAudioEl.srcObject);
-        const gain = ctx.createGain();
-        const lim = ctx.createDynamicsCompressor();
-        lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
-        src.connect(gain).connect(lim).connect(ctx.destination);
-        peer.gameNodes = { src, gain, lim };
-      } catch (e) { console.warn("som da transmissao", e); peer.gameAudioEl.muted = false; }
-      applyOutput(peer);
-      peer.gameAudioEl.play().catch(() => {});
-      track.onended = () => { if (peer.gameAudioEl) peer.gameAudioEl.srcObject = null; try { peer.gameNodes?.src.disconnect(); } catch {} peer.gameNodes = null; V.scrLevels.delete(id); renderStage(); };
-      watchLevel(id, peer.gameAudioEl.srcObject, V.scrLevels);
-      rxReport(peer, track);
-      renderStage(); // o quadro da transmissao ganha o indicador de som
-      return;
-    }
-    if (track.kind === "audio") {
-      // pequeno colchao contra rede instavel: menos voz "robotica" quando chegam pacotes atrasados
-      try { if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = 80; } catch {}
-      const ms = new MediaStream([track]);
-      peer.audioEl.srcObject = ms;
-      applyOutput(peer); // volume da pessoa (pode passar de 100%)
-      peer.audioEl.play().catch(() => {});
-      watchLevel(id, ms);
-      return;
-    }
-    const stream = streams[0] || new MediaStream([track]);
-    peer.streams.set(stream.id, stream);
-    stream.onremovetrack = () => { if (!stream.getTracks().length) peer.streams.delete(stream.id); renderStage(); };
-    track.onunmute = renderStage;
-    setTimeout(renderStage, 0); // quem entra depois da live comecar: o video ja chega rodando, sem "unmute"
-    renderStage();
+    if (track.kind === "audio" && streams.length) return onRemoteGameAudio(peer, track);
+    if (track.kind === "audio") return onRemoteVoice(peer, track, receiver);
+    onRemoteVideo(peer, track, streams[0] || new MediaStream([track]));
   };
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === "failed") pc.restartIce();
@@ -5016,7 +4990,162 @@ function createPeer(id, initiator) {
   return peer;
 }
 
+// ---------- o que chega de cada pessoa (igual na conexao direta e no servidor de midia) ----------
+function onRemoteGameAudio(peer, track) {
+  const id = peer.id;
+  peer.gameAudioEl ||= Object.assign(new Audio(), { autoplay: true });
+  peer.gameAudioEl.srcObject = new MediaStream([track]);
+  // o elemento so "puxa" o audio (mudo); quem toca e o motor de audio, com volume proprio da transmissao (ate 200%)
+  peer.gameAudioEl.muted = true;
+  try {
+    const ctx = audioCtx();
+    if (peer.gameNodes) { try { peer.gameNodes.src.disconnect(); } catch {} }
+    const src = ctx.createMediaStreamSource(peer.gameAudioEl.srcObject);
+    const gain = ctx.createGain();
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+    src.connect(gain).connect(lim).connect(ctx.destination);
+    peer.gameNodes = { src, gain, lim };
+  } catch (e) { console.warn("som da transmissao", e); peer.gameAudioEl.muted = false; }
+  applyOutput(peer);
+  peer.gameAudioEl.play().catch(() => {});
+  track.onended = () => endRemoteGameAudio(peer);
+  watchLevel(id, peer.gameAudioEl.srcObject, V.scrLevels);
+  rxReport(peer, track);
+  renderStage(); // o quadro da transmissao ganha o indicador de som
+}
+function endRemoteGameAudio(peer) {
+  if (peer.gameAudioEl) peer.gameAudioEl.srcObject = null;
+  try { peer.gameNodes?.src.disconnect(); } catch {}
+  peer.gameNodes = null;
+  V.scrLevels.delete(peer.id);
+  renderStage();
+}
+function onRemoteVoice(peer, track, receiver) {
+  // pequeno colchao contra rede instavel: menos voz "robotica" quando chegam pacotes atrasados
+  try { if (receiver && "jitterBufferTarget" in receiver) receiver.jitterBufferTarget = 80; } catch {}
+  const ms = new MediaStream([track]);
+  peer.audioEl.srcObject = ms;
+  applyOutput(peer); // volume da pessoa (pode passar de 100%)
+  peer.audioEl.play().catch(() => {});
+  watchLevel(peer.id, ms);
+}
+function onRemoteVideo(peer, track, stream, key = stream.id) {
+  peer.streams.set(key, stream);
+  stream.onremovetrack = () => { if (!stream.getTracks().length) peer.streams.delete(key); renderStage(); };
+  track.onunmute = renderStage;
+  setTimeout(renderStage, 0); // quem entra depois da live comecar: o video ja chega rodando, sem "unmute"
+  renderStage();
+}
+
+// ---------- servidor de midia (LiveKit, no servidor do VPS) ----------
+// Quem fala ou transmite manda UMA vez para o servidor, que repassa para todos (como no Discord).
+// O microfone com IA, o som do jogo, a placa e a tela continuam os mesmos: so muda o caminho.
+// Cada pessoa do LiveKit tem a "identidade" = id da conexao no Lobby, entao os quadros e volumes sao os mesmos de sempre.
+const Sfu = {
+  room: null, pubs: {}, lib: null, connecting: null,
+  on() { return !!this.room; },
+  async load() {
+    if (this.lib) return this.lib;
+    await new Promise((ok, fail) => {
+      const sc = document.createElement("script");
+      sc.src = "/vendor/livekit/livekit-client.umd.js";
+      sc.onload = ok; sc.onerror = () => fail(new Error("livekit-client"));
+      document.head.append(sc);
+    });
+    return (this.lib = window.LivekitClient);
+  },
+  peer(id) {
+    let p = V.peers.get(id);
+    if (!p) {
+      p = { id, sfu: true, pc: null, senders: {}, streams: new Map(), audioEl: new Audio(), videoAttached: true };
+      p.audioEl.autoplay = true;
+      V.peers.set(id, p);
+      applyOutput(p);
+    }
+    return p;
+  },
+  async connect({ url, token }) {
+    const L = await this.load();
+    // sem "adaptive stream": os videos sao mostrados pelo proprio Lobby (o LiveKit acharia que ninguem esta vendo)
+    const room = new L.Room({ adaptiveStream: false, dynacast: false, webAudioMix: false, disconnectOnPageLeave: true });
+    const E = L.RoomEvent, S = L.Track.Source;
+    room.on(E.TrackSubscribed, (track, pub, part) => {
+      const peer = this.peer(part.identity), mst = track.mediaStreamTrack;
+      if (pub.source === S.Microphone) return onRemoteVoice(peer, mst, track.receiver);
+      if (pub.source === S.ScreenShareAudio) return onRemoteGameAudio(peer, mst);
+      if (track.kind === "video") onRemoteVideo(peer, mst, new MediaStream([mst]), pub.trackName || pub.trackSid);
+    });
+    room.on(E.TrackUnsubscribed, (track, pub, part) => {
+      const peer = V.peers.get(part.identity);
+      if (!peer) return;
+      if (pub.source === S.Microphone) { peer.audioEl.srcObject = null; V.levels.delete(peer.id); }
+      else if (pub.source === S.ScreenShareAudio) endRemoteGameAudio(peer);
+      else { peer.streams.delete(pub.trackName || pub.trackSid); renderStage(); }
+    });
+    room.on(E.ParticipantConnected, (part) => { this.peer(part.identity); renderStage(); });
+    room.on(E.ParticipantDisconnected, (part) => { closePeer(part.identity); renderStage(); });
+    room.on(E.Disconnected, (reason) => {
+      if (this.room !== room) return;
+      diag("sfu-caiu", { motivo: String(reason ?? "?") });
+      this.room = null; this.pubs = {};
+      // caiu sem a pessoa sair: entra de novo na mesma sala
+      if (V.channel) { const ch = V.channel; cleanupVoice(false); joinVoice(ch); }
+    });
+    this.room = room;
+    await room.connect(url, token, { autoSubscribe: true });
+    for (const part of room.remoteParticipants.values()) this.peer(part.identity);
+    await this.sync();
+    diag("sfu-entrou", { pessoas: room.remoteParticipants.size });
+  },
+  disconnect() {
+    const r = this.room;
+    this.room = null; this.pubs = {};
+    r?.disconnect().catch(() => {});
+  },
+  // deixa o que esta publicado igual ao que a pessoa tem ligado agora (microfone, camera, tela, som da tela)
+  async sync() {
+    const room = this.room;
+    if (!room) return;
+    const L = this.lib, S = L.Track.Source;
+    const { res, fps } = shareCfg();
+    const want = {
+      mic: V.mic?.getAudioTracks()[0] || null,
+      cam: V.cam?.getVideoTracks()[0] || null,
+      screen: V.screen?.getVideoTracks()[0] || null,
+      screenAudio: V.screen ? (V.screenAudioOut || V.screen.getAudioTracks()[0] || null) : null,
+    };
+    const opts = {
+      mic: () => ({ source: S.Microphone, red: true, dtx: false, audioPreset: { maxBitrate: VOICE_KBPS * 1000 } }),
+      cam: () => ({ source: S.Camera, name: V.cam.id, simulcast: false }),
+      screen: () => ({
+        source: S.ScreenShare, name: V.screen.id, simulcast: false,
+        videoCodec: fps >= 60 ? "h264" : "vp9", backupCodec: false,
+        screenShareEncoding: { maxBitrate: (SHARE_KBPS[res]?.[fps] || 4500) * 1000, maxFramerate: fps, priority: "high" },
+        degradationPreference: fps >= 60 ? "maintain-framerate" : "maintain-resolution",
+      }),
+      screenAudio: () => ({ source: S.ScreenShareAudio, name: V.screen.id, red: false, dtx: false, forceStereo: true, audioPreset: { maxBitrate: 128000 } }),
+    };
+    for (const k of Object.keys(want)) {
+      const cur = this.pubs[k], t = want[k];
+      try {
+        if (!t) { if (cur) { await room.localParticipant.unpublishTrack(cur.track, false); delete this.pubs[k]; } continue; }
+        if (cur && cur.mst === t) continue;
+        if (cur && cur.track.replaceTrack && cur.kind === t.kind) { await cur.track.replaceTrack(t, { userProvidedTrack: true }); cur.mst = t; }
+        else {
+          if (cur) await room.localParticipant.unpublishTrack(cur.track, false);
+          const pub = await room.localParticipant.publishTrack(t, opts[k]());
+          this.pubs[k] = { track: pub.track, mst: t, kind: t.kind };
+        }
+        if (k === "screen") { const snd = this.pubs.screen?.track?.sender; if (snd) tuneScreenSender(snd); }
+      } catch (e) { console.warn("servidor de midia: " + k, e); diag("sfu-erro", { faixa: k, erro: String(e?.message || e).slice(0, 70) }); }
+    }
+  },
+  screenSender() { return this.pubs.screen?.track?.sender || null; },
+};
+
 function attachVideo(peer) {
+  if (peer.sfu) return;
   peer.videoAttached = true;
   const cam = V.cam?.getVideoTracks()[0];
   const scr = V.screen?.getVideoTracks()[0];
@@ -5108,7 +5237,11 @@ async function fillCaptureSelects() {
     : "Nenhuma placa encontrada. Conecte a placa no USB e abra esta janela de novo.";
   return video.length > 0;
 }
-function retuneScreenSenders() { for (const p of V.peers.values()) if (p.senders.screen) tuneScreenSender(p.senders.screen); }
+function retuneScreenSenders() {
+  for (const p of V.peers.values()) if (p.senders.screen) tuneScreenSender(p.senders.screen);
+  const snd = Sfu.screenSender();
+  if (snd) tuneScreenSender(snd);
+}
 async function tuneScreenSender(sender) {
   const { res, fps } = shareCfg();
   try {
@@ -5262,6 +5395,7 @@ async function switchScreenSource() {
     syncDrawOverlay();
     // trocou para uma janela com o capturador: vale so o som dela, e a conferencia para
     if (!planB && (await window.lobbyDesktop?.sysAudioMode?.().catch(() => null)) === "janela") { ScreenAudioCheck.stop(); V.screenRef?.stop(); V.screenRef = null; }
+    Sfu.sync();
     diag("tx-trocou-fonte", { som: V.screenAudioOut ? "sim" : "nao" });
     toast("Transmissão trocada");
     renderStage();
@@ -5335,13 +5469,14 @@ async function toggleScreen() {
   syncDrawOverlay();
   if (V.screenSrc === "card") CardMonitor.start();
   for (const p of V.peers.values()) if (p.videoAttached) attachVideo(p);
+  Sfu.sync();
   Sfx.play("streamStart");
   sendMediaState();
   renderStage();
 }
 
 async function onSignal({ from, data }) {
-  if (!V.channel) return;
+  if (!V.channel || Sfu.on()) return;
   let peer = V.peers.get(from);
   if (!peer) {
     peer = createPeer(from, false);
@@ -5392,7 +5527,7 @@ async function onSignal({ from, data }) {
 function closePeer(id) {
   const p = V.peers.get(id);
   if (!p) return;
-  p.pc.close();
+  p.pc?.close();
   p.audioEl.srcObject = null;
   if (p.gameAudioEl) p.gameAudioEl.srcObject = null;
   V.levels.delete(id);
@@ -5440,6 +5575,7 @@ async function toggleCam() {
   if (!V.channel) return;
   if (V.cam) {
     for (const p of V.peers.values()) if (p.senders.cam) { p.pc.removeTrack(p.senders.cam); delete p.senders.cam; }
+    Sfu.sync();
     V.cam.getTracks().forEach((t) => t.stop());
     V.cam = null;
   } else {
@@ -5450,6 +5586,7 @@ async function toggleCam() {
         .catch(() => navigator.mediaDevices.getUserMedia({ video }));
     } catch { return LobbyUI.alert("Não consegui abrir a câmera."); }
     for (const p of V.peers.values()) if (p.videoAttached) attachVideo(p);
+  Sfu.sync();
   }
   sendMediaState();
   renderStage();
@@ -5468,6 +5605,7 @@ function stopScreen() {
   V.screen = null;
   V.screenSrc = null;
   V.ownPreview = false;
+  Sfu.sync();
   Sfx.play("streamStop");
   sendMediaState();
   renderStage();
@@ -5550,6 +5688,12 @@ setInterval(() => {
     const w = ScreenWatch.get(u.id) || { since: now, asked: 0 };
     ScreenWatch.set(u.id, w);
     if (now - w.since < 6000 * (w.asked + 1) || w.asked >= 4) continue;
+    // no servidor de midia nao existe "pedir de novo" nem refazer conexao entre PCs: so registra o motivo uma vez
+    if (Sfu.on()) {
+      if (!w.asked) diag("rx-sem-tela", { de: u.name, modo: "servidor", pessoasNaSala: Sfu.room?.remoteParticipants.size ?? 0, fluxos: peer ? peer.streams.size : 0 });
+      w.asked = 9;
+      continue;
+    }
     w.asked++;
     // 2 pedidos sem resultado: refaz do zero a conexao so com essa pessoa (voz volta em ~1 s)
     if (w.asked >= 3 && peer) {
@@ -5559,7 +5703,7 @@ setInterval(() => {
       setTimeout(() => { if (!V.channel) return; closePeer(id); createPeer(id, true); renderStage(); }, 600);
       continue;
     }
-    const tr = peer?.pc.getTransceivers() || [];
+    const tr = peer?.pc?.getTransceivers() || [];
     diag("rx-sem-tela", {
       de: u.name, pedido: w.asked, temConexao: !!peer, rede: peer?.pc.connectionState || "-", sinal: peer?.pc.signalingState || "-",
       faixas: tr.length, videosRecebendo: tr.filter((t) => t.receiver.track?.kind === "video" && /recv/.test(t.currentDirection || "")).length,
@@ -6606,6 +6750,7 @@ const ScreenAudioCheck = {
     const out = SysGate.wrap(ref);
     V.screenAudioOut = out;
     for (const p of V.peers.values()) p.senders.screenAudio?.replaceTrack(out).catch(() => {});
+    Sfu.sync();
     SysAudio.stop();
     old?.stop();
     this.switched = true;
@@ -6640,6 +6785,7 @@ setInterval(async () => {
   if (!V.channel) return voiceStat.clear();
   for (const p of V.peers.values()) {
     try {
+      if (!p.pc) continue;
       const tx = p.pc.getTransceivers()[0];
       if (!tx) continue;
       let r = null, codec = "";
@@ -7928,7 +8074,7 @@ const ShareStats = { prev: new Map(), warned: 0, limited: 0 };
 setInterval(async () => {
   if (!V.channel) return;
   const reports = [];
-  for (const p of V.peers.values()) { try { reports.push(await p.pc.getStats()); } catch {} }
+  for (const p of V.peers.values()) { try { if (p.pc) reports.push(await p.pc.getStats()); } catch {} }
   // quem assiste: info de cada tela recebida
   for (const t of document.querySelectorAll(".tile.screen")) {
     const tr = t._stream?.getVideoTracks?.()[0];

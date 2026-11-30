@@ -1615,11 +1615,21 @@ io.on("connection", (socket) => {
     voice.set(socket.id, { channelId, mic: true, deaf: false, cam: false, screen: false, camId: null, screenId: null, smute: !!db.serverMutes[uid] });
     for (const ch of music.keys()) socket.emit("music", musicPayload(ch));
     socket.join("voice:" + channelId);
-    ack({ peers });
+    // servidor com LiveKit (VPS): voz e telas passam pelo servidor de midia; sem ele, conexao direta entre os PCs
+    sfuToken(channelId).then((sfu) => ack({ peers, sfu }), () => ack({ peers, sfu: null }));
     emitVoice();
   });
 
   socket.on("voice-leave", leaveVoice);
+  // senha de uso unico do LiveKit: so para a sala em que a pessoa esta agora, vale 6 h
+  async function sfuToken(channelId) {
+    const { LIVEKIT_URL: url, LIVEKIT_API_KEY: key, LIVEKIT_API_SECRET: secret } = process.env;
+    if (!url || !key || !secret) return null;
+    const { AccessToken } = await import("livekit-server-sdk");
+    const at = new AccessToken(key, secret, { identity: socket.id, name: clean(me.name || "?", 40), ttl: "6h" });
+    at.addGrant({ roomJoin: true, room: config.codigo + ":" + channelId, canPublish: true, canSubscribe: true, canPublishData: false });
+    return { url, token: await at.toJwt() };
+  }
   // Steam: capa e numero do jogo pelo nome (loja publica, sem chave)
   socket.on("steam-game", async (name, ack) => { if (typeof ack === "function") ack(await steamLookup(clean(name, 80)).catch(() => null)); });
   socket.on("steam-channel", (id) => {

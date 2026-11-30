@@ -19,6 +19,8 @@
     "cloudflared": "^0.7.1",
     "discord.js": "^14.16.3",
     "express": "^4.21.2",
+    "livekit-client": "2.24.1",
+    "livekit-server-sdk": "2.19.3",
     "socket.io": "^4.8.1"
   },
   "devDependencies": {
