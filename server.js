@@ -1040,11 +1040,12 @@ io.on("connection", (socket) => {
   });
 
   // ---------- KittyBot ----------
-  function kittySay(channelId, text) {
+  function kittySay(channelId, text, extra = {}) {
     // resposta do bot: aparece para todo mundo no canal, mas nao fica salva
+    // extra.np = sala de voz: o app mostra o cartao da vitrola (musica + fila) no lugar do texto
     emitChan("message", channelId, {
       id: "kitty-" + crypto.randomUUID(), channelId, authorKey: KITTY.uid, author: KITTY.name, avatar: KITTY.avatar,
-      color: KITTY.color, text, at: Date.now(), bot: true, ephemeral: true,
+      color: KITTY.color, text, at: Date.now(), bot: true, ephemeral: true, ...extra,
     });
   }
   async function kittyCommand(body, say, djCh = null) {
@@ -1096,12 +1097,12 @@ io.on("connection", (socket) => {
           if (dj) say(sp.type === "track" ? `🎶 Tocando agora: **${first.title}**${first.author ? " — " + first.author : ""}` : `🎶 Tocando agora: **${first.title}**. Mais ${items.length} músicas de **${label}** na fila`);
           else say(sp.type === "track"
             ? `🎶 Achando no YouTube e tocando em 🔊 ${chName}: **${first.title}**${first.author ? " — " + first.author : ""} (do Spotify, pedido por ${me.name})`
-            : `📃 **${label}**: ${items.length + 1} músicas na fila (do Spotify, pedido por ${me.name}). Começando por **${first.title}**!`);
+            : `📃 **${label}**: ${items.length + 1} músicas na fila (do Spotify, pedido por ${me.name}). Começando por **${first.title}**!`, { np: ch, npTitle: first.title, npAuthor: first.author || "" });
           startItem(ch, first);
         } else {
           m.queue.push(...items);
           if (dj) say(sp.type === "track" ? `🎶 **${items[0].title}**${items[0].author ? " — " + items[0].author : ""} · ${m.queue.length}º na fila` : `📃 **${label}**: ${items.length} músicas na fila`);
-          else say(sp.type === "track" ? `➕ Na fila (#${m.queue.length}): **${items[0].title}** — do Spotify, pedido por ${me.name}` : `📃 **${label}**: +${items.length} músicas na fila (do Spotify, pedido por ${me.name})`);
+          else say(sp.type === "track" ? `➕ Na fila (#${m.queue.length}): **${items[0].title}** — do Spotify, pedido por ${me.name}` : `📃 **${label}**: +${items.length} músicas na fila (do Spotify, pedido por ${me.name})`, { np: ch, npTitle: items[0].title, npAuthor: items[0].author || "", npQueued: true });
           broadcastMusic(ch);
         }
         return;
@@ -1111,10 +1112,10 @@ io.on("connection", (socket) => {
       const item = { id: crypto.randomUUID(), ...link, ...info, by: me.name, byUid: uid };
       if (!m.current && !m.loading) {
         startItem(ch, item);
-        say(dj ? `🎶 Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""}` : `🎶 Tocando agora em 🔊 ${chName}: **${item.title}**${item.author ? " — " + item.author : ""} (pedido por ${me.name})`);
+        say(dj ? `🎶 Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""}` : `🎶 Tocando agora em 🔊 ${chName}: **${item.title}**${item.author ? " — " + item.author : ""} (pedido por ${me.name})`, dj ? undefined : { np: ch, npTitle: item.title, npAuthor: item.author || "" });
       } else {
         m.queue.push(item);
-        say(dj ? `🎶 **${item.title}**${item.author ? " — " + item.author : ""} · ${m.queue.length}º na fila` : `➕ Na fila (#${m.queue.length}): **${item.title}** — pedido por ${me.name}`);
+        say(dj ? `🎶 **${item.title}**${item.author ? " — " + item.author : ""} · ${m.queue.length}º na fila` : `➕ Na fila (#${m.queue.length}): **${item.title}** — pedido por ${me.name}`, dj ? undefined : { np: ch, npTitle: item.title, npAuthor: item.author || "", npQueued: true });
         broadcastMusic(ch);
       }
       return;
@@ -1407,7 +1408,7 @@ io.on("connection", (socket) => {
     // comandos do KittyBot (/tocar, /pular...): nao viram mensagem, o bot responde
     const djRoom = isDj(channelId);
     if (!image && /^\/(tocar|play|p|pular|skip|pausar|pause|continuar|resume|parar|stop|fila|queue|ajuda|help|kitty)\b/i.test(body)) {
-      await kittyCommand(body, (msg) => kittySay(channelId, msg), djRoom ? channelId : null);
+      await kittyCommand(body, (msg, extra) => kittySay(channelId, msg, extra), djRoom ? channelId : null);
       return reply({ ok: true });
     }
     // Sala do DJ: colou um link de musica? a mensagem fica no chat e a KittyBot poe para tocar
@@ -1972,10 +1973,19 @@ async function watchLink() {
     const r = await fetch(NTFY_TOPIC + "/json?poll=1&since=10m", { signal: AbortSignal.timeout(10000) });
     for (const line of (await r.text()).split("\n")) { try { const ev = JSON.parse(line); if (ev.event === "message") latest = ev.message; } catch {} }
   } catch { return; }
-  if (!latest || latest === inviteLink || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(latest)) return;
+  if (latest === inviteLink) return;
+  // alguem apagou o meu aviso (outra copia do Lobby fechando mandou "offline", ou um link velho que nao responde):
+  // o servidor no ar anuncia de novo, senao os amigos acham que esta desligado
+  if (!latest || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(latest)) {
+    if (!opts.standIn) { log("O aviso do link tinha sumido: anunciando de novo."); publishLink(inviteLink); }
+    return;
+  }
   let other = null;
   try { other = await (await fetch(latest + "/auth/config", { signal: AbortSignal.timeout(8000) })).json(); } catch {}
-  if (!other || other.codigo !== config.codigo) return;
+  if (!other || other.codigo !== config.codigo) {
+    if (!opts.standIn) { log("O link anunciado nao responde: anunciando o meu de novo."); publishLink(inviteLink); }
+    return;
+  }
   if (opts.standIn) {
     if (other.standIn) return; // outro substituto: o mais antigo fica (o novo vai devolver)
     handedOff = true;
@@ -2014,7 +2024,12 @@ return {
     clearInterval(watchTimer);
     bridge?.stop();
     clearInterval(publishTimer);
-    if (inviteLink) publishLink("offline");
+    // so avisa "desligado" se o aviso ainda for o meu (uma copia velha fechando nao apaga o servidor que esta no ar)
+    if (inviteLink) fetch(NTFY_TOPIC + "/json?poll=1&since=all", { signal: AbortSignal.timeout(5000) }).then((r) => r.text()).then((t) => {
+      let latest = null;
+      for (const line of t.split("\n")) { try { const ev = JSON.parse(line); if (ev.event === "message") latest = ev.message; } catch {} }
+      if (latest === inviteLink) publishLink("offline");
+    }).catch(() => {});
     clearTimeout(saveTimer);
     try { fs.writeFileSync(DB_FILE, JSON.stringify(db)); } catch {}
     tunnelProc?.kill();

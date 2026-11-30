@@ -452,8 +452,13 @@
   <dialog id="clipDialog" class="dialog clip">
     <form method="dialog">
       <h3>Escolher o trecho da capa</h3>
-      <p class="sh-sub">O trecho vira um GIF que repete sem parar, sem som</p>
-      <div class="clip-view"><video id="clipVideo" muted playsinline preload="auto"></video></div>
+      <p class="sh-sub">Arraste o vídeo para posicionar e use o zoom. O trecho vira um GIF que repete sem parar, sem som.</p>
+      <div class="clip-view" title="Arraste para posicionar"><video id="clipVideo" muted playsinline preload="auto"></video><canvas id="clipCanvas"></canvas></div>
+      <div class="clip-row">
+        <span class="clip-l">Zoom</span>
+        <input type="range" id="clipZoom" min="1" max="4" step="0.01" value="1" aria-label="Zoom" />
+        <b></b>
+      </div>
       <div class="clip-row">
         <span class="clip-l">Começa em</span>
         <input type="range" id="clipStart" min="0" max="1" step="0.05" value="0" aria-label="Começo do trecho" />

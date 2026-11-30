@@ -15,7 +15,13 @@ const KittyMusic = (() => {
   const listenKey = () => V.channel || djChannel() || null; // em chamada, a musica e a da chamada
   const mine = () => { const k = listenKey(); return k ? state.get(k) : null; };
   const expectedPos = (m) => Math.max(0, ((m.pausedAt || now()) - m.startedAt) / 1000);
-  const vol = () => (V.deaf ? 0 : (audioCfg().musicVol ?? 60));
+  // volume da musica: o da KittyBot (botao direito nela), vezes o volume dela como pessoa e o "Volume dos amigos"
+  // (como no Discord, qualquer um desses abaixa o bot)
+  const vol = () => {
+    if (V.deaf) return 0;
+    const c = audioCfg();
+    return Math.max(0, Math.min(100, Math.round((c.musicVol ?? 60) * ((c.outVol ?? 100) / 100) * ((c.users?.["bot:kitty"] ?? 100) / 100))));
+  };
 
   function loadScript(src, ready) {
     return new Promise((res) => {
@@ -32,10 +38,14 @@ const KittyMusic = (() => {
 
   function onState(d) {
     skew = d.now - Date.now();
+    const prev = state.get(d.channelId);
     if (d.current) state.set(d.channelId, d);
     else state.delete(d.channelId);
     if (d.dj) djMeta.set(d.channelId, { votes: d.votes || [], need: d.need || 1 });
-    if (d.channelId === listenKey()) sync(true);
+    // o servidor reenvia o estado quando alguem so troca de canal: so "pula" para o ponto certo se a musica
+    // mudou de verdade (outra faixa, pausou, voltou ou avancou); senao o pulo dava um corte no som
+    const changed = !prev || prev.current?.id !== d.current?.id || prev.pausedAt !== d.pausedAt || Math.abs((prev.startedAt || 0) - (d.startedAt || 0)) > 500;
+    if (d.channelId === listenKey()) sync(changed);
     render();
   }
 
@@ -110,15 +120,15 @@ const KittyMusic = (() => {
         p.setVolume(vol());
         if (vol() === 0) p.mute?.(); else if (p.isMuted?.()) p.unMute?.();
         if (m.pausedAt) p.pauseVideo(); else if (p.getPlayerState() !== YT.PlayerState.PLAYING && p.getPlayerState() !== YT.PlayerState.BUFFERING) p.playVideo();
-        if (Math.abs(p.getCurrentTime() - want) > 2 || changed) p.seekTo(want, true);
+        if (Math.abs(p.getCurrentTime() - want) > (changed ? 0.8 : 2)) p.seekTo(want, true);
       } else if (loaded.kind === "sc") {
         p.setVolume(vol());
         if (m.pausedAt) p.pause(); else p.play();
-        p.getPosition((ms) => { if (Math.abs(ms / 1000 - want) > 2 || changed) p.seekTo(want * 1000); });
+        p.getPosition((ms) => { if (Math.abs(ms / 1000 - want) > (changed ? 0.8 : 2)) p.seekTo(want * 1000); });
       } else {
         p.volume = vol() / 100;
         if (m.pausedAt) p.pause(); else p.play().catch(() => {});
-        if (Math.abs(p.currentTime - want) > 2 || changed) p.currentTime = want;
+        if (Math.abs(p.currentTime - want) > (changed ? 0.8 : 2)) p.currentTime = want;
       }
     } catch {}
   }

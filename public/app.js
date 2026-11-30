@@ -398,7 +398,7 @@ function connect() {
   });
 
   socket.on("signal", onSignal);
-  socket.on("music", (m) => { window.KittyMusic?.onState(m); renderMembers(); });
+  socket.on("music", (m) => { window.KittyMusic?.onState(m); renderMembers(); npPaint(); });
   socket.on("sounds", (list) => { S.sounds = list || []; });
   socket.on("sb-play", onSoundboardPlay);
   socket.on("mod-notice", (t) => toast(t));
@@ -732,7 +732,46 @@ async function readImageFile(f, crop) {
   if (gif && f.size > GIF_MAX) { LobbyUI.alert(`Esse GIF tem ${(f.size / 1048576).toFixed(1).replace(".", ",")} MB. O máximo é 15 MB.`, "GIF grande demais"); return null; }
   if (!gif && f.size > PHOTO_MAX) { LobbyUI.alert("O máximo para fotos é 30 MB.", "Imagem grande demais"); return null; }
   const data = await new Promise((res) => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.readAsDataURL(f); });
-  return gif ? data : cropImage(data, crop);
+  if (!gif) return cropImage(data, crop);
+  if (!crop || !window.ImageDecoder) return data;
+  return cropGif(f, data, crop);
+}
+// GIF animado: a pessoa escolhe o recorte no primeiro quadro (o GIF fica animando na janela) e o app recorta todos
+async function cropGif(f, data, crop) {
+  const r = await cropImage(data, { ...crop, rect: true });
+  if (!r) return null;
+  // recorte do tamanho inteiro (nao mexeu): manda o GIF original, sem perder qualidade
+  if (r.sx < 1 && r.sy < 1 && Math.abs(r.sw - r.iw) < 2 && Math.abs(r.sh - r.ih) < 2) return data;
+  toast("Ajustando o GIF…");
+  try {
+    const dec = new ImageDecoder({ data: await f.arrayBuffer(), type: "image/gif" });
+    await dec.tracks.ready;
+    const count = Math.min(dec.tracks.selectedTrack?.frameCount || 1, 300);
+    const frames = [];
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+      const { image } = await dec.decode({ frameIndex: i });
+      frames.push(image);
+      total += image.duration || 100000;
+    }
+    const delay = Math.max(2, Math.round(total / frames.length / 10000)); // microssegundos -> centesimos
+    const aspect = crop.aspect || 1;
+    for (const w of [Math.min(crop.outW || 512, 640), 480, 320]) {
+      const h = Math.round(w / aspect);
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      const out = [];
+      for (const fr of frames) { g.clearRect(0, 0, w, h); g.drawImage(fr, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h); out.push(g.getImageData(0, 0, w, h).data); }
+      const bytes = await LobbyGif.encode(out, w, h, { delay });
+      if (bytes.length <= 14.5 * 1024 * 1024) {
+        frames.forEach((x) => x.close?.());
+        return await new Promise((res) => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.readAsDataURL(new Blob([bytes], { type: "image/gif" })); });
+      }
+    }
+    frames.forEach((x) => x.close?.());
+    LobbyUI.alert("O GIF ficou grande demais depois do ajuste. Tente um GIF menor.");
+    return null;
+  } catch (e) { console.warn("recorte do GIF", e); return data; }
 }
 // formatos de cada imagem do app (proporcao, cantos da moldura e largura final)
 const CROP = {
@@ -742,7 +781,7 @@ const CROP = {
   srvBanner: { title: "Ajustar capa do servidor", aspect: 16 / 9, mask: "0px", outW: 1280 },
 };
 // janela de ajuste: arrastar posiciona, a barra (ou a rodinha do mouse) da zoom. Devolve a imagem recortada ou null.
-function cropImage(dataUrl, { title = "Ajustar imagem", aspect = 1, mask = "0px", outW = 512 } = {}) {
+function cropImage(dataUrl, { title = "Ajustar imagem", aspect = 1, mask = "0px", outW = 512, rect = false } = {}) {
   return new Promise((resolve) => {
     const d = $("#cropDialog"), view = $("#cropView"), img = $("#cropImg"), zoom = $("#cropZoom");
     $("#cropTitle").textContent = title;
@@ -788,6 +827,7 @@ function cropImage(dataUrl, { title = "Ajustar imagem", aspect = 1, mask = "0px"
     d.onclose = () => {
       img.onload = null;
       if (d.returnValue !== "ok" || !iw) { img.removeAttribute("src"); return resolve(null); }
+      if (rect) { img.removeAttribute("src"); return resolve({ sx: -x / s, sy: -y / s, sw: vw / s, sh: vh / s, iw, ih }); }
       const c = document.createElement("canvas");
       c.width = outW; c.height = Math.round(outW / aspect);
       const g = c.getContext("2d");
@@ -824,6 +864,38 @@ function videoToGif(file, aspect) {
     v.src = url;
     v.loop = false;
     $(".clip-view").style.aspectRatio = String(aspect);
+    // recorte: zoom (1 = cobre tudo) e centro (0..1 do video); a previa desenha o recorte num canvas
+    let z = 1, cx = 0.5, cy = 0.5, raf = 0;
+    const view = $(".clip-view"), cv = $("#clipCanvas"), zoom = $("#clipZoom");
+    zoom.value = "1";
+    const rectOf = (w, h) => {
+      const vw = v.videoWidth || 1, vh = v.videoHeight || 1;
+      const sc = Math.max(w / vw, h / vh) * z, sw = w / sc, sh = h / sc;
+      const sx = Math.min(vw - sw, Math.max(0, cx * vw - sw / 2)), sy = Math.min(vh - sh, Math.max(0, cy * vh - sh / 2));
+      return [sx, sy, sw, sh];
+    };
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      if (!v.videoWidth) return;
+      const r = view.getBoundingClientRect();
+      const W = Math.round(r.width * devicePixelRatio), H = Math.round(r.height * devicePixelRatio);
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      cv.getContext("2d").drawImage(v, ...rectOf(W, H), 0, 0, W, H);
+    };
+    raf = requestAnimationFrame(draw);
+    let drag = null;
+    view.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY, cx, cy }; view.setPointerCapture(e.pointerId); view.classList.add("grab"); };
+    view.onpointermove = (e) => {
+      if (!drag || !v.videoWidth) return;
+      const r = view.getBoundingClientRect(), [, , sw, sh] = rectOf(r.width, r.height);
+      cx = drag.cx - ((e.clientX - drag.x) * (sw / r.width)) / v.videoWidth;
+      cy = drag.cy - ((e.clientY - drag.y) * (sh / r.height)) / v.videoHeight;
+      const [sx, sy] = rectOf(r.width, r.height);
+      cx = (sx + sw / 2) / v.videoWidth; cy = (sy + sh / 2) / v.videoHeight;
+    };
+    view.onpointerup = view.onpointercancel = () => { drag = null; view.classList.remove("grab"); };
+    view.onwheel = (e) => { e.preventDefault(); z = Math.min(4, Math.max(1, z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); zoom.value = String(z); };
+    zoom.oninput = () => { z = Number(zoom.value); };
     $("#clipDialog h3").textContent = aspect > 2 ? "Escolher o trecho da capa do perfil" : "Escolher o trecho da capa";
     status.textContent = "";
     okBtn.disabled = false;
@@ -832,7 +904,7 @@ function videoToGif(file, aspect) {
     v.onended = () => { v.currentTime = Number(start.value); v.play().catch(() => {}); };
     start.oninput = () => { clampStart(); v.currentTime = Number(start.value); v.play().catch(() => {}); };
     document.querySelectorAll('input[name="clipLen"]').forEach((i) => (i.onchange = () => { clampStart(); v.currentTime = Number(start.value); }));
-    const finish = (val) => { if (done) return; done = true; v.pause(); v.removeAttribute("src"); v.load(); URL.revokeObjectURL(url); d.close(); resolve(val); };
+    const finish = (val) => { if (done) return; done = true; cancelAnimationFrame(raf); v.pause(); v.removeAttribute("src"); v.load(); URL.revokeObjectURL(url); d.close(); resolve(val); };
     okBtn.onclick = async (e) => {
       e.preventDefault();
       if (busy) return;
@@ -844,8 +916,7 @@ function videoToGif(file, aspect) {
           const h = Math.round(w / aspect);
           const c = document.createElement("canvas"); c.width = w; c.height = h;
           const g = c.getContext("2d", { willReadFrequently: true });
-          const vw = v.videoWidth, vh = v.videoHeight, sc = Math.max(w / vw, h / vh);
-          const sw = w / sc, sh = h / sc, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+          const [sx, sy, sw, sh] = rectOf(w, h);
           const n = Math.max(2, Math.round(dur * fps)), frames = [];
           for (let i = 0; i < n; i++) {
             status.textContent = `Pegando os quadros… ${Math.round((i / n) * 100)}%`;
@@ -3602,10 +3673,20 @@ function openUserMenu(e, uid, fallback = {}) {
     const val = c.users[uid] ?? 100;
     const lab = el("label", null, `Volume: ${val}%`);
     const rng = el("input");
-    rng.type = "range"; rng.min = 0; rng.max = 100; rng.value = val;
+    rng.type = "range"; rng.min = 0; rng.max = 200; rng.step = 5; rng.value = val;
     rng.oninput = () => { lab.textContent = `Volume: ${rng.value}%`; saveAudio({ users: { ...audioCfg().users, [uid]: Number(rng.value) } }); applyOutputAll(); };
     box.append(lab, rng);
     m.append(box);
+    // volume da transmissao dessa pessoa (separado da voz), se ela estiver transmitindo
+    if ((S.voice[V.channel] || []).some((u) => u.uid === uid && u.screen)) {
+      const sb = el("div", "ctx-vol");
+      const sv = audioCfg().streamUsers?.[uid] ?? 100;
+      const sl = el("label", null, `Volume da transmissão: ${sv}%`);
+      const sr = Object.assign(el("input"), { type: "range", min: 0, max: 200, step: 5, value: sv });
+      sr.oninput = () => { sl.textContent = `Volume da transmissão: ${sr.value}%`; saveAudio({ streamUsers: { ...(audioCfg().streamUsers || {}), [uid]: Number(sr.value) } }); applyOutputAll(); document.querySelectorAll(".st-ctrl").forEach((b) => b._paint?.()); };
+      sb.append(sl, sr);
+      m.append(sb);
+    }
     // desativar o video dessa pessoa so para mim
     const hasCam = (S.voice[V.channel] || []).some((u) => u.uid === uid && u.cam);
     if (hasCam) item('<i class="ph-bold ph-video-camera-slash"></i>', V.hideCam.has(uid) ? "Ativar vídeo" : "Desativar vídeo", () => {
@@ -4731,6 +4812,7 @@ function hideVoiceLoading(now = false) {
 
 async function joinVoice(channelId) {
   if (V.channel === channelId) return;
+  window.lobbyDesktop?.voiceJoined?.();
   const moving = !!V.channel;
   showVoiceLoading(channelId);
   if (moving) { S.socket.emit("voice-leave"); cleanupVoice(false); }
@@ -4850,9 +4932,21 @@ function createPeer(id, initiator) {
     if (track.kind === "audio" && streams.length) {
       peer.gameAudioEl ||= Object.assign(new Audio(), { autoplay: true });
       peer.gameAudioEl.srcObject = new MediaStream([track]);
+      // o elemento so "puxa" o audio (mudo); quem toca e o motor de audio, com volume proprio da transmissao (ate 200%)
+      peer.gameAudioEl.muted = true;
+      try {
+        const ctx = audioCtx();
+        if (peer.gameNodes) { try { peer.gameNodes.src.disconnect(); } catch {} }
+        const src = ctx.createMediaStreamSource(peer.gameAudioEl.srcObject);
+        const gain = ctx.createGain();
+        const lim = ctx.createDynamicsCompressor();
+        lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+        src.connect(gain).connect(lim).connect(ctx.destination);
+        peer.gameNodes = { src, gain, lim };
+      } catch (e) { console.warn("som da transmissao", e); peer.gameAudioEl.muted = false; }
       applyOutput(peer);
       peer.gameAudioEl.play().catch(() => {});
-      track.onended = () => { if (peer.gameAudioEl) peer.gameAudioEl.srcObject = null; V.scrLevels.delete(id); renderStage(); };
+      track.onended = () => { if (peer.gameAudioEl) peer.gameAudioEl.srcObject = null; try { peer.gameNodes?.src.disconnect(); } catch {} peer.gameNodes = null; V.scrLevels.delete(id); renderStage(); };
       watchLevel(id, peer.gameAudioEl.srcObject, V.scrLevels);
       rxReport(peer, track);
       renderStage(); // o quadro da transmissao ganha o indicador de som
@@ -4863,6 +4957,7 @@ function createPeer(id, initiator) {
       try { if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = 80; } catch {}
       const ms = new MediaStream([track]);
       peer.audioEl.srcObject = ms;
+      applyOutput(peer); // volume da pessoa (pode passar de 100%)
       peer.audioEl.play().catch(() => {});
       watchLevel(id, ms);
       return;
@@ -5762,6 +5857,7 @@ function tileFor(w) {
     snd.title = st ? "Som da transmissão" : "Esta transmissão está sem som";
     label.append(snd);
   }
+  if (w.kind === "screen" && !w.isMe) streamControls(t, w.u);
   if (w.kind === "cam" && w.u.host) label.append(hostBadge());
   if (w.kind === "cam" && !w.u.mic) label.insertAdjacentHTML("beforeend", I.micOff);
   if (w.kind === "cam" && w.u.deaf) label.insertAdjacentHTML("beforeend", I.headOff);
@@ -6070,18 +6166,36 @@ const uidOfPeer = (peerId) => (S.voice[V.channel] || []).find((u) => u.id === pe
 function applyOutput(peer) {
   const c = audioCfg();
   const per = c.users[uidOfPeer(peer.id)] ?? 100;
-  peer.audioEl.volume = Math.max(0, Math.min(1, (c.outVol / 100) * (per / 100)));
-  peer.audioEl.muted = V.deaf;
+  const v = (c.outVol / 100) * (per / 100);
+  // acima de 100% (ate 200%, como no Discord): a voz passa pelo motor de audio com um limitador
+  if (v > 1 && peer.audioEl.srcObject && !peer.voiceNodes) {
+    try {
+      const ctx = audioCtx();
+      const src = ctx.createMediaStreamSource(peer.audioEl.srcObject);
+      const gain = ctx.createGain();
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+      src.connect(gain).connect(lim).connect(ctx.destination);
+      peer.voiceNodes = { src, gain, lim, stream: peer.audioEl.srcObject };
+    } catch (e) { console.warn("volume acima de 100%", e); }
+  }
+  if (peer.voiceNodes && (v <= 1 || peer.voiceNodes.stream !== peer.audioEl.srcObject)) { try { peer.voiceNodes.src.disconnect(); peer.voiceNodes.lim.disconnect(); } catch {} peer.voiceNodes = null; }
+  if (peer.voiceNodes) { peer.voiceNodes.gain.gain.value = V.deaf ? 0 : v; peer.audioEl.volume = 1; peer.audioEl.muted = true; }
+  else { peer.audioEl.volume = Math.max(0, Math.min(1, v)); peer.audioEl.muted = V.deaf; }
   if (peer.audioEl.setSinkId && (peer.audioEl.sinkId || "") !== (c.outputId || "")) peer.audioEl.setSinkId(c.outputId || "").catch(() => {});
   const g = peer.gameAudioEl;
+  // volume da transmissao (separado da voz, como no Discord): 100% = um pouco acima do volume cru, porque o som do PC chega baixo
+  const sv = (c.streamUsers?.[uidOfPeer(peer.id)] ?? 100) / 100;
+  if (peer.gameNodes) peer.gameNodes.gain.gain.value = V.deaf ? 0 : (c.outVol / 100) * sv * 2;
   if (g) {
-    g.volume = peer.audioEl.volume;
-    g.muted = V.deaf;
+    g.volume = peer.gameNodes ? 1 : Math.min(1, peer.audioEl.volume * sv);
+    g.muted = !!peer.gameNodes || V.deaf;
     if (g.setSinkId && (g.sinkId || "") !== (c.outputId || "")) g.setSinkId(c.outputId || "").catch(() => {});
   }
 }
 function applyOutputAll() {
   for (const p of V.peers.values()) applyOutput(p);
+  window.KittyMusic?.applyVolume?.();
   const c = audioCfg();
   if (V.audioCtx?.setSinkId) V.audioCtx.setSinkId(c.outputId || "").catch(() => {});
 }
@@ -6141,6 +6255,7 @@ function openKittyVolume(e) {
 }
 
 function openUserVolume(e, u) {
+  if (u?.uid === "bot:kitty") return openKittyVolume(e);
   document.querySelector(".uvol")?.remove();
   const box = el("div", "uvol");
   const c = audioCfg();
@@ -6148,7 +6263,7 @@ function openUserVolume(e, u) {
   box.append(el("b", null, u.name));
   const lab = el("label", null, `Volume: ${val}%`);
   const r = el("input");
-  r.type = "range"; r.min = 0; r.max = 100; r.value = val;
+  r.type = "range"; r.min = 0; r.max = 200; r.step = 5; r.value = val;
   r.oninput = () => {
     lab.textContent = `Volume: ${r.value}%`;
     saveAudio({ users: { ...audioCfg().users, [u.uid]: Number(r.value) } });
@@ -7590,23 +7705,15 @@ const Nav = {
     if (document.querySelector(".nav-leave")) return;
     document.body.append(el("div", "nav-leave"));
   },
+  // a pagina deste servidor continua ligada por tras (a call tambem): trocar de tela e na hora, sem carregar
   async go(id) {
-    if (!(await this.canLeave())) return;
-    this.leaving();
     const r = await window.lobbyDesktop.navOpen(id);
-    if (!r?.ok) { document.querySelector(".nav-leave")?.remove(); LobbyUI.alert(r?.erro || "Não deu para abrir esse servidor."); }
+    if (!r?.ok) LobbyUI.alert(r?.erro || "Não deu para abrir esse servidor.");
   },
-  async home() {
-    if (!(await this.canLeave())) return;
-    this.leaving();
-    window.lobbyDesktop.voltar();
-  },
+  home() { window.lobbyDesktop.voltar(); },
   async back() {
     if (!this.data?.podeVoltar) return;
-    if (!(await this.canLeave())) return;
-    this.leaving();
-    const r = await window.lobbyDesktop.navBack();
-    if (!r?.ok) document.querySelector(".nav-leave")?.remove();
+    await window.lobbyDesktop.navBack();
   },
   tip: null,
   showTip(btn, text) {
@@ -7656,6 +7763,11 @@ function srvColor(name) {
 if (window.lobbyDesktop?.navList) {
   Nav.load();
   window.lobbyDesktop.onNavBack?.(() => Nav.back());
+  // voltou para a frente: atualiza a barra; conversa pedida no Inicio abre na hora
+  window.lobbyDesktop.onNavShown?.(() => { Nav.load(); if (S.current) ReadMark?.force?.(S.current); });
+  window.lobbyDesktop.onNavGoto?.((id) => { if (id && S.channels.some((c) => c.id === id)) openChannel(id); });
+  // entrou numa call em outro servidor: sai desta
+  window.lobbyDesktop.onLeaveVoice?.(() => { if (V.channel) { leaveVoice(); toast("Você saiu desta call porque entrou em outra."); } });
   window.addEventListener("keydown", (e) => { if (e.altKey && e.key === "ArrowLeft" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) { e.preventDefault(); Nav.back(); } });
   window.addEventListener("mouseup", (e) => { if (e.button === 3) { e.preventDefault(); Nav.back(); } });
   // lembra o canal aberto em cada servidor
@@ -7711,3 +7823,190 @@ setInterval(async () => {
     }
   }
 }, 2000);
+
+// controles da transmissao (como no Discord): volume do som dela so para voce (0 a 200%) e tela cheia
+function streamControls(t, u) {
+  let box = t.querySelector(".st-ctrl");
+  if (!box) {
+    box = el("div", "st-ctrl");
+    box.onclick = (e) => e.stopPropagation();
+    box.ondblclick = (e) => e.stopPropagation();
+    const ic = el("button", "st-btn");
+    ic.type = "button";
+    const r = Object.assign(el("input", "st-vol"), { type: "range", min: 0, max: 200, step: 5 });
+    const pct = el("span", "st-pct");
+    const full = el("button", "st-btn");
+    full.type = "button";
+    full.title = "Tela cheia (clique duplo também)";
+    full.innerHTML = '<i class="ph-bold ph-corners-out"></i>';
+    full.onclick = () => toggleLiveFullscreen();
+    box.append(ic, r, pct, full);
+    t.append(box);
+    box._paint = () => {
+      const v = audioCfg().streamUsers?.[box._uid] ?? 100;
+      r.value = v;
+      pct.textContent = v + "%";
+      ic.innerHTML = `<i class="ph-fill ${v === 0 ? "ph-speaker-slash" : v < 70 ? "ph-speaker-low" : "ph-speaker-high"}"></i>`;
+      ic.title = v === 0 ? "Ligar o som da transmissão" : "Silenciar a transmissão";
+    };
+    const set = (v) => { saveAudio({ streamUsers: { ...(audioCfg().streamUsers || {}), [box._uid]: v } }); applyOutputAll(); box._paint(); };
+    r.oninput = () => set(Number(r.value));
+    ic.onclick = () => { const v = audioCfg().streamUsers?.[box._uid] ?? 100; if (v) { box._antes = v; set(0); } else set(box._antes || 100); };
+  }
+  box._uid = u.uid;
+  box._paint();
+}
+
+// =====================================================================
+// AVISO DE ATUALIZACAO NO VISUAL DO LOBBY (2026-11-30): aparece assim que a pessoa entra no app
+// =====================================================================
+const UpdModal = {
+  shownFor: null,
+  show(u) {
+    if (!u || this.shownFor === u.versao || document.querySelector(".upd-back")) return;
+    this.shownFor = u.versao;
+    const back = document.createElement("div");
+    back.className = "upd-back";
+    const card = document.createElement("div");
+    card.className = "upd-card2";
+    card.setAttribute("role", "dialog");
+    const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    card.innerHTML = `
+      <div class="upd-top">
+        <span class="upd-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></span>
+        <div class="upd-tt"><small>Versão nova disponível</small><b>Lobby ${esc(u.versao)}</b></div>
+      </div>
+      ${u.novidades?.length ? `<p class="upd-h">O que tem de novo</p><ul class="upd-list">${u.novidades.map((n) => `<li><i class="ph-bold ph-check"></i><span>${esc(n)}</span></li>`).join("")}</ul>` : ""}
+      <p class="upd-note">O Lobby fecha, baixa a versão nova e abre de novo sozinho. Leva menos de um minuto.</p>
+      <div class="upd-btns"><button type="button" class="upd-later">Depois</button><button type="button" class="upd-go">Atualizar agora</button></div>`;
+    back.append(card);
+    document.body.append(back);
+    const close = () => back.remove();
+    card.querySelector(".upd-later").onclick = close;
+    back.onclick = (e) => { if (e.target === back) close(); };
+    document.addEventListener("keydown", function esc2(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc2); } });
+    card.querySelector(".upd-go").onclick = async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      card.querySelector(".upd-later").disabled = true;
+      b.textContent = "Baixando…";
+      card.querySelector(".upd-note").textContent = "Baixando a versão nova. O Lobby fecha e abre de novo sozinho em instantes.";
+      const r = await window.lobbyDesktop?.updateGo?.().catch(() => null);
+      if (r?.status !== "baixando") { b.disabled = false; card.querySelector(".upd-later").disabled = false; b.textContent = "Tentar de novo"; card.querySelector(".upd-note").textContent = "Não deu para baixar agora. Confira a internet e tente de novo."; }
+    };
+    setTimeout(() => card.querySelector(".upd-go")?.focus(), 50);
+  },
+};
+window.lobbyDesktop?.onUpdateAvailable?.((u) => UpdModal.show(u));
+window.lobbyDesktop?.updateInfo?.().then((u) => u && UpdModal.show(u)).catch(() => {});
+
+// tamanho dos quadros da call medido pelo app (o navegador calculava antes de saber o tamanho da area
+// e empilhava todo mundo numa coluna so): cabe o maximo possivel em 16:9, com 12 px entre os quadros
+function fitStage() {
+  const st = document.querySelector("#stage");
+  if (!st || st.hidden || st.classList.contains("has-focus")) return;
+  const cs = getComputedStyle(st);
+  const cols = Number(cs.getPropertyValue("--cols")) || 1, rows = Number(cs.getPropertyValue("--rows")) || 1;
+  const W = st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const H = st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  if (W <= 0 || H <= 0) return;
+  const w = Math.floor(Math.min((W - (cols - 1) * 12) / cols, ((H - (rows - 1) * 12) / rows) * 16 / 9)) - 1;
+  st.style.setProperty("--tile-w", Math.max(120, w) + "px");
+}
+{
+  const st = document.querySelector("#stage");
+  if (st && window.ResizeObserver) new ResizeObserver(() => fitStage()).observe(st);
+  const renderStageFit = renderStage;
+  renderStage = function () { const r = renderStageFit.apply(this, arguments); fitStage(); return r; };
+}
+
+// =====================================================================
+// VITROLA DA KITTY (2026-11-30): a mensagem de "tocando" vira um cartao vivo com o disco girando (capa no meio)
+// e a fila num recibo. So o cartao mais novo de cada sala fica vivo; os antigos viram uma linha.
+// =====================================================================
+const npCover = (it) => it?.thumb || (it?.vid ? `https://i.ytimg.com/vi/${it.vid}/mqdefault.jpg` : "/kittybot.svg");
+const npDur = (ms) => { const s = Math.round((ms || 0) / 1000); return s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : ""; };
+function npLiveRows() {
+  // o mais novo de cada sala de voz
+  const last = new Map();
+  for (const row of document.querySelectorAll("#messages > .msg[data-np]")) last.set(row.dataset.np, row);
+  return last;
+}
+function npPaint() {
+  const list = S.messages[S.current] || [];
+  for (const row of document.querySelectorAll("#messages > .msg:not([data-npdone])")) {
+    row.dataset.npdone = "1";
+    const m = list.find((x) => x.id === row.dataset.mid);
+    if (!m?.np) continue;
+    row.dataset.np = m.np;
+    row._np = m;
+    row.classList.add("has-np");
+  }
+  const live = npLiveRows();
+  for (const row of document.querySelectorAll("#messages > .msg[data-np]")) {
+    const m = row._np;
+    if (!m) continue;
+    const isLive = live.get(row.dataset.np) === row;
+    row.querySelector(".np-card")?.remove();
+    row.querySelector(".np-line")?.remove();
+    if (!isLive) {
+      const line = el("div", "np-line");
+      line.innerHTML = '<i class="ph-fill ph-music-notes"></i>';
+      line.append(el("span", null, m.npQueued ? "Pediu " : "Tocou "), el("b", null, m.npTitle || "música"));
+      if (m.npAuthor) line.append(el("span", null, " — " + m.npAuthor));
+      row.append(line);
+      continue;
+    }
+    row.append(npCard(m.np));
+  }
+}
+function npCard(ch) {
+  const st = window.KittyMusic?.state?.get(ch);
+  const cur = st?.current;
+  const room = S.channels.find((c) => c.id === ch)?.name || "sala de voz";
+  const card = el("div", "np-card" + (cur ? "" : " off") + (st?.pausedAt ? " paused" : ""));
+  const vinyl = el("div", "np-vinyl");
+  const disc = el("span", "np-disc");
+  const label = el("span", "np-label");
+  label.style.backgroundImage = `url("${npCover(cur)}")`;
+  disc.append(label);
+  vinyl.append(disc);
+  const r = el("div", "np-r");
+  const status = el("span", "np-status");
+  if (cur) {
+    if (!st.pausedAt) status.innerHTML = '<span class="np-eq"><i></i><i></i><i></i></span>';
+    status.append(document.createTextNode(st.pausedAt ? `Pausado na vitrola da ${room}` : `Na vitrola da ${room}`));
+  } else status.textContent = `A vitrola da ${room} parou`;
+  r.append(status);
+  if (cur) {
+    r.append(el("b", "np-title", cur.title || "Música"));
+    r.append(el("span", "np-by", [cur.author, cur.by ? "pedido por " + cur.by : ""].filter(Boolean).join(" · ")));
+  } else r.append(el("span", "np-by", "Cola um link com /tocar para começar de novo."));
+  // a fila num recibo
+  const q = st?.queue || [];
+  if (cur) {
+    const t = el("div", "np-ticket");
+    t.append(el("h4", null, "★ SETLIST DA KITTY ★"));
+    if (!q.length) t.append(el("p", "np-empty", "fila vazia · /tocar <link> pra pedir"));
+    q.slice(0, 5).forEach((it, i) => {
+      const line = el("div", "np-q");
+      line.append(el("span", "np-qt", `${String(i + 2).padStart(2, "0")} ${it.title || "Música"}`), el("span", "np-qb", it.by || ""));
+      t.append(line);
+    });
+    if (q.length > 5) t.append(el("p", "np-more", `+ ${q.length - 5} músicas`));
+    const total = q.reduce((a, it) => a + (it.durationMs || 0), 0);
+    const tot = el("div", "np-q np-tot");
+    tot.append(el("span", null, q.length ? `${q.length} na fila` : "TOTAL"), el("span", null, total ? `${Math.round(total / 60000)} min` : (q.length ? "" : "—")));
+    t.append(tot);
+    r.append(t);
+  }
+  card.append(vinyl, r);
+  return card;
+}
+{
+  const rm = renderMessages;
+  renderMessages = function (...a) { const r = rm.apply(this, a); npPaint(); return r; };
+  const am = appendMessage;
+  appendMessage = function (...a) { const r = am.apply(this, a); npPaint(); return r; };
+
+}
