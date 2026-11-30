@@ -47,3 +47,8 @@ const up = (name, data, type) => gh(`https://uploads.github.com/repos/${REPO}/re
 await up("Lobby.exe", buf, "application/vnd.microsoft.portable-executable");
 await up("Lobby.exe.sha256", Buffer.from(`${sha}  Lobby.exe\n`), "text/plain");
 console.log(`Publicado: ${rel.html_url}`);
+// avisa na hora o Lobby de quem esta com o app aberto (ele confere o GitHub; o sinal sozinho nao instala nada)
+try {
+  const r = await fetch("https://ntfy.sh/lobby-app-versao-romllr", { method: "POST", body: String(build), headers: { Title: "lobby-versao" }, signal: AbortSignal.timeout(10000) });
+  console.log(r.ok ? "Aviso em tempo real enviado." : "Aviso em tempo real falhou (" + r.status + ").");
+} catch (e) { console.log("Aviso em tempo real falhou: " + e.message); }

@@ -852,7 +852,7 @@ $("#srvBannerFile").addEventListener("change", async (ev) => {
 });
 // ---- trecho de video -> GIF (capa do servidor) ----
 // escolhe comeco e duracao com o video tocando em loop; depois tira os quadros (12 por segundo) e monta o GIF
-function videoToGif(file, aspect) {
+function videoToGif(file, aspect, { as = "gif" } = {}) {
   return new Promise((resolve) => {
     const d = $("#clipDialog"), v = $("#clipVideo"), start = $("#clipStart"), status = $("#clipStatus"), okBtn = $("#clipOk");
     const url = URL.createObjectURL(file);
@@ -896,7 +896,10 @@ function videoToGif(file, aspect) {
     view.onpointerup = view.onpointercancel = () => { drag = null; view.classList.remove("grab"); };
     view.onwheel = (e) => { e.preventDefault(); z = Math.min(4, Math.max(1, z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); zoom.value = String(z); };
     zoom.oninput = () => { z = Number(zoom.value); };
-    $("#clipDialog h3").textContent = aspect > 2 ? "Escolher o trecho da capa do perfil" : "Escolher o trecho da capa";
+    $("#clipDialog h3").textContent = as === "video" ? "Ajustar o vídeo da foto de perfil" : aspect > 2 ? "Escolher o trecho da capa do perfil" : "Escolher o trecho da capa";
+    $("#clipDialog .sh-sub").textContent = as === "video" ? "Arraste para posicionar, use o zoom e escolha o trecho. Ele repete sem parar, sem som." : "Arraste o vídeo para posicionar e use o zoom. O trecho vira um GIF que repete sem parar, sem som.";
+    $(".clip-view").classList.toggle("round", as === "video" && aspect === 1);
+    $("#clipOk").textContent = as === "video" ? "Usar este trecho" : "Criar GIF";
     status.textContent = "";
     okBtn.disabled = false;
     v.onloadedmetadata = () => { clampStart(); v.currentTime = 0; v.play().catch(() => {}); };
@@ -911,6 +914,33 @@ function videoToGif(file, aspect) {
       busy = true; okBtn.disabled = true; v.pause();
       try {
         const t0 = Number(start.value), dur = Math.min(len(), (v.duration || len()) - t0);
+        // foto de perfil em video: grava o recorte escolhido como video (mais nitido que GIF), mais a imagem parada
+        if (as === "video") {
+          const W = 512, H = Math.round(W / aspect);
+          const c = document.createElement("canvas"); c.width = W; c.height = H;
+          const g = c.getContext("2d");
+          v.currentTime = t0;
+          await new Promise((r) => { const ok = () => { v.removeEventListener("seeked", ok); r(); }; v.addEventListener("seeked", ok); setTimeout(ok, 1500); });
+          g.drawImage(v, ...rectOf(W, H), 0, 0, W, H);
+          const poster = c.toDataURL("image/webp", 0.9);
+          const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
+          const rec = new MediaRecorder(c.captureStream(30), { mimeType: mime, videoBitsPerSecond: 2500000 });
+          const parts = [];
+          rec.ondataavailable = (ev) => ev.data.size && parts.push(ev.data);
+          const stopped = new Promise((r) => (rec.onstop = r));
+          let raf2 = 0;
+          const paint = () => { g.drawImage(v, ...rectOf(W, H), 0, 0, W, H); const left = Math.max(0, t0 + dur - v.currentTime); status.textContent = `Gravando o recorte… ${Math.ceil(left)} s`; if (v.currentTime >= t0 + dur || v.ended) { rec.state !== "inactive" && rec.stop(); return; } raf2 = requestAnimationFrame(paint); };
+          rec.start(250);
+          v.onended = null; v.ontimeupdate = null;
+          await v.play().catch(() => {});
+          raf2 = requestAnimationFrame(paint);
+          await stopped;
+          cancelAnimationFrame(raf2); v.pause();
+          const blob = new Blob(parts, { type: "video/webm" });
+          if (blob.size > 6 * 1024 * 1024) { status.textContent = "O vídeo ficou grande demais. Escolha um trecho mais curto."; busy = false; okBtn.disabled = false; return; }
+          const video = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+          return finish({ video, poster });
+        }
         // tenta grande; se passar de 15 MB, refaz menor
         for (const [w, fps] of [[640, 12], [480, 10], [360, 8]]) {
           const h = Math.round(w / aspect);
@@ -4252,7 +4282,8 @@ $("#avatarFile").addEventListener("change", async (e) => {
   e.target.value = "";
   if (!f) return;
   if (/^video\/(mp4|webm)$/.test(f.type)) {
-    const got = await readAvatarVideo(f);
+    if (f.size > 60 * 1024 * 1024) { toast("Vídeo grande demais: o limite é 60 MB (o recorte final fica bem menor)."); return; }
+    const got = await videoToGif(f, 1, { as: "video" });
     if (!got) return;
     draft.avatar = got.video; draft.avatarPoster = got.poster;
     return renderSettings();

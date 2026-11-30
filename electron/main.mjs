@@ -761,6 +761,35 @@ async function checkGithubUpdate(ask = true) {
   downloadAndSwap(exeA.browser_download_url, sha);
   return { status: "baixando" };
 }
+// aviso em tempo real: fica escutando o canal de versoes; quando chega um sinal, confere o GitHub na hora
+// (o sinal so faz conferir: a versao so e oferecida se o GitHub tiver mesmo uma mais nova, com o arquivo conferido)
+let releasesAbort = null;
+async function listenReleases() {
+  let wait = 5000;
+  for (;;) {
+    try {
+      releasesAbort = new AbortController();
+      const r = await fetch("https://ntfy.sh/lobby-app-versao-romllr/json", { signal: releasesAbort.signal });
+      if (!r.ok || !r.body) throw new Error("canal " + r.status);
+      wait = 5000;
+      const dec = new TextDecoder();
+      let buf = "";
+      for await (const chunk of r.body) {
+        buf += dec.decode(chunk, { stream: true });
+        let i;
+        while ((i = buf.indexOf(String.fromCharCode(10))) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 1);
+          try {
+            const ev = JSON.parse(line);
+            if (ev.event === "message" && Number(ev.message) > APP_BUILD) setTimeout(() => checkGithubUpdate(true).catch(() => {}), 3000 + Math.random() * 7000);
+          } catch {}
+        }
+      }
+    } catch {}
+    await new Promise((res) => setTimeout(res, wait));
+    wait = Math.min(wait * 2, 5 * 60 * 1000);
+  }
+}
 let pendingUpdate = null;
 const publicUpdate = () => (pendingUpdate ? { versao: pendingUpdate.versao, novidades: pendingUpdate.novidades } : null);
 ipcMain.handle("update:info", () => publicUpdate());
@@ -770,6 +799,7 @@ ipcMain.handle("update:github", () => checkGithubUpdate(false));
 app.whenReady().then(() => {
   if (process.env.RESENHA_SMOKE) return;
   setTimeout(() => checkGithubUpdate(true).catch(() => {}), 1500);
+  listenReleases();
   setInterval(() => checkGithubUpdate(true).catch(() => {}), 3 * 3600e3);
 });
 

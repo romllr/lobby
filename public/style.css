@@ -3881,3 +3881,6 @@ html .dialog.settings.full, html .dialog.settings.full > form { overflow: clip !
 .np-line i { color: var(--faint); }
 .np-line b { color: var(--text); font-weight: 600; }
 @media (max-width: 700px) { .np-card { grid-template-columns: 1fr; } .np-vinyl { margin: 0 auto; } }
+
+/* recorte da foto de perfil em video: mostra o circulo */
+.clip-view.round { border-radius: 50% !important; width: min(320px, 100%); align-self: center; }

@@ -171,6 +171,19 @@
   dialog .sub { color:var(--muted); font-size: var(--fs-md); margin:0 0 16px; }
   dialog label { display:flex; flex-direction:column; gap:8px; font-size: var(--fs-sm); font-weight:600; color:var(--muted); margin-bottom:12px; }
   dialog .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  /* ajustar foto/GIF/video (perfil) */
+  .adj-view { position:relative; width:100%; border-radius: var(--r-lg); overflow:hidden; background:var(--bg0); cursor:grab; touch-action:none; margin:0 auto 16px; }
+  .adj-view.round { width:min(320px, 100%); border-radius:50%; }
+  .adj-view.grab { cursor:grabbing; }
+  .adj-view canvas { display:block; width:100%; height:100%; }
+  .adj-row { display:grid; grid-template-columns: 96px 1fr 56px; align-items:center; gap:12px; margin-bottom:12px; font-size: var(--fs-md); color:var(--muted); }
+  .adj-row[hidden] { display:none; }
+  .adj-row input[type=range] { width:100%; accent-color:var(--accent); }
+  .adj-row b { font: 500 var(--fs-sm) var(--font-mono); color:var(--muted); text-align:right; }
+  .adj-len { display:flex; gap:8px; }
+  .adj-len button { height:32px; padding:0 12px; border-radius: var(--r-md); border:1px solid var(--line); background:var(--bg2); color:var(--text); font: 500 var(--fs-md) var(--font); cursor:pointer; }
+  .adj-len button.on { border-color:var(--accent); color:var(--accent); }
+  .adj-st { min-height:20px; margin:0 0 8px; font-size: var(--fs-sm); color:var(--muted); }
   .steps { margin:0 0 16px; padding-left:20px; color:var(--muted); font-size: var(--fs-md); display:flex; flex-direction:column; gap:8px; }
   .steps b { color:var(--text); }
   .steps a { color:var(--accent); }
@@ -564,6 +577,20 @@ body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
     <label>Nome do servidor <input id="sName" maxlength="40" /></label>
     <label>Senha (opcional, vazio = entra sem senha) <input id="sPass" maxlength="64" placeholder="sem senha" /></label>
     <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" value="ok">Salvar</button></div>
+  </form>
+</dialog>
+
+<!-- Ajustar foto, GIF ou video do perfil -->
+<dialog id="adjDlg" style="width:min(560px, calc(100% - 32px))">
+  <form method="dialog">
+    <h3 id="adjTitle">Ajustar foto</h3>
+    <p class="sub" id="adjSub">Arraste para posicionar e use o zoom</p>
+    <div class="adj-view" id="adjView"><canvas id="adjCv"></canvas></div>
+    <div class="adj-row"><span>Zoom</span><input type="range" id="adjZoom" min="1" max="4" step="0.01" value="1" aria-label="Zoom" /><b id="adjPct">100%</b></div>
+    <div class="adj-row" id="adjStartRow"><span>Começa em</span><input type="range" id="adjStart" min="0" max="1" step="0.05" value="0" aria-label="Começo do trecho" /><b id="adjStartTx">0,0 s</b></div>
+    <div class="adj-row" id="adjLenRow"><span>Duração</span><div class="adj-len" id="adjLen"><button type="button" data-s="2">2 s</button><button type="button" data-s="3" class="on">3 s</button><button type="button" data-s="4">4 s</button><button type="button" data-s="6">6 s</button></div><span></span></div>
+    <p class="adj-st" id="adjSt"></p>
+    <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="adjOk">Usar</button></div>
   </form>
 </dialog>
 
@@ -1472,79 +1499,185 @@ function paintProfile() {
 }
 for (const id of ["#pName", "#pSub", "#pBio"]) $(id).addEventListener("input", paintProfile);
 const readData = (f) => new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = () => r(null); fr.readAsDataURL(f); });
-// foto parada: recorta no centro (quadrada para a foto, 3:1 para a capa). GIF e video ficam como estao.
-async function cropCenter(f, aspect, outW) {
-  const url = URL.createObjectURL(f);
-  try {
-    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-    const sw = Math.min(img.width, img.height * aspect), sh = sw / aspect;
-    const c = document.createElement("canvas"); c.width = outW; c.height = Math.round(outW / aspect);
-    c.getContext("2d").drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, c.width, c.height);
-    return c.toDataURL("image/webp", 0.9);
-  } catch { return null; } finally { URL.revokeObjectURL(url); }
-}
-async function videoAvatar(f) {
-  if (f.size > 6 * 1024 * 1024) { setMsg("#pMsg", "Vídeo grande demais: o limite é 6 MB.", true); return null; }
-  const url = URL.createObjectURL(f);
-  try {
-    const v = document.createElement("video");
-    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
-    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
-    if (v.duration > 15.5) { setMsg("#pMsg", "Vídeo longo demais: use até 15 segundos.", true); return null; }
-    v.currentTime = Math.min(0.1, v.duration / 2 || 0);
-    await new Promise((res) => { v.onseeked = res; setTimeout(res, 1500); });
-    const s = Math.min(v.videoWidth, v.videoHeight), c = document.createElement("canvas");
-    c.width = c.height = 256;
-    c.getContext("2d").drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, 256, 256);
-    return { video: await readData(f), poster: c.toDataURL("image/webp", 0.9) };
-  } catch { setMsg("#pMsg", "Não deu para abrir esse vídeo. Use MP4 ou WebM.", true); return null; }
-  finally { URL.revokeObjectURL(url); }
-}
 $("#pAvatarFile").addEventListener("change", async (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f || !pf) return;
   setMsg("#pMsg", "");
-  if (/^video\//.test(f.type)) { const r = await videoAvatar(f); if (!r) return; pf.avatar = r.video; pf.avatarPoster = r.poster; }
-  else if (f.type === "image/gif") { if (f.size > 15 * 1024 * 1024) return setMsg("#pMsg", "GIF grande demais: o limite é 15 MB.", true); pf.avatar = await readData(f); pf.avatarPoster = null; }
-  else { pf.avatar = await cropCenter(f, 1, 512); pf.avatarPoster = null; }
+  const r = await adjustMedia(f, { aspect: 1, outW: 512, round: true });
+  if (!r) return;
+  pf.avatar = r.data; pf.avatarPoster = r.poster || null;
   paintProfile();
 });
 $("#pBannerFile").addEventListener("change", async (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f || !pf) return;
   setMsg("#pMsg", "");
-  if (/^video\//.test(f.type)) { const g = await videoBannerGif(f); if (!g) return; pf.capa = g; }
-  else if (f.type === "image/gif") { if (f.size > 15 * 1024 * 1024) return setMsg("#pMsg", "GIF grande demais: o limite é 15 MB.", true); pf.capa = await readData(f); }
-  else pf.capa = await cropCenter(f, 3, 1200);
+  const r = await adjustMedia(f, { aspect: 3, outW: 1200 });
+  if (!r) return;
+  pf.capa = r.data;
   paintProfile();
 });
-// capa em video: os primeiros 4 segundos viram GIF (3:1). Para escolher outro trecho, use as configuracoes dentro do servidor.
-async function videoBannerGif(f) {
-  const url = URL.createObjectURL(f);
-  try {
-    const v = document.createElement("video");
-    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
-    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
-    const dur = Math.min(4, v.duration || 4);
-    for (const [w, fps] of [[600, 12], [480, 10], [360, 8]]) {
-      const h = Math.round(w / 3), c = document.createElement("canvas"); c.width = w; c.height = h;
-      const g = c.getContext("2d", { willReadFrequently: true });
-      const sc = Math.max(w / v.videoWidth, h / v.videoHeight), sw = w / sc, sh = h / sc, sx = (v.videoWidth - sw) / 2, sy = (v.videoHeight - sh) / 2;
-      const n = Math.max(2, Math.round(dur * fps)), frames = [];
-      for (let i = 0; i < n; i++) {
-        setMsg("#pMsg", `Transformando o vídeo em GIF… ${Math.round((i / n) * 100)}%`);
-        v.currentTime = i / fps;
-        await new Promise((r) => { const ok = () => { v.removeEventListener("seeked", ok); r(); }; v.addEventListener("seeked", ok); setTimeout(ok, 1500); });
-        g.drawImage(v, sx, sy, sw, sh, 0, 0, w, h);
-        frames.push(g.getImageData(0, 0, w, h).data);
-      }
-      const bytes = await window.LobbyGif.encode(frames, w, h, { delay: Math.round(100 / fps) });
-      if (bytes.length <= 14.5 * 1024 * 1024) { setMsg("#pMsg", ""); return await readData(new Blob([bytes], { type: "image/gif" })); }
+// janela de ajuste (foto, GIF ou video): arrastar posiciona, zoom aproxima; video tambem escolhe o trecho.
+// foto -> webp recortado; GIF -> todos os quadros recortados (GIF); video -> avatar vira video webm, capa vira GIF.
+function adjustMedia(f, { aspect = 1, outW = 512, round = false } = {}) {
+  const kind = /^video\//.test(f.type) ? "video" : f.type === "image/gif" ? "gif" : /^image\/(png|jpeg|webp)$/.test(f.type) ? "img" : "";
+  if (!kind) { setMsg("#pMsg", "Use foto (PNG, JPG, WEBP), GIF ou vídeo (MP4, WebM).", true); return Promise.resolve(null); }
+  if (kind === "gif" && f.size > 15 * 1024 * 1024) { setMsg("#pMsg", "GIF grande demais: o limite é 15 MB.", true); return Promise.resolve(null); }
+  if (kind === "video" && f.size > 60 * 1024 * 1024) { setMsg("#pMsg", "Vídeo grande demais: o limite é 60 MB.", true); return Promise.resolve(null); }
+  return new Promise((resolve) => {
+    const d = $("#adjDlg"), view = $("#adjView"), cv = $("#adjCv"), zoom = $("#adjZoom"), start = $("#adjStart"), st = $("#adjSt"), okBtn = $("#adjOk");
+    const url = URL.createObjectURL(f);
+    const isVid = kind === "video";
+    const src = isVid ? document.createElement("video") : new Image();
+    if (isVid) { src.muted = true; src.playsInline = true; src.preload = "auto"; }
+    src.src = url;
+    const W0 = () => (isVid ? src.videoWidth : src.naturalWidth) || 0, H0 = () => (isVid ? src.videoHeight : src.naturalHeight) || 0;
+    let z = 1, cx = 0.5, cy = 0.5, raf = 0, busy = false, done = false, len = 3;
+    const rectOf = (w, h) => {
+      const iw = W0() || 1, ih = H0() || 1, sc = Math.max(w / iw, h / ih) * z, sw = w / sc, sh = h / sc;
+      return [Math.min(iw - sw, Math.max(0, cx * iw - sw / 2)), Math.min(ih - sh, Math.max(0, cy * ih - sh / 2)), sw, sh];
+    };
+    const fmt = (t) => t.toFixed(1).replace(".", ",") + " s";
+    const clampStart = () => { const max = Math.max(0, (src.duration || 0) - len); start.max = String(max); if (Number(start.value) > max) start.value = String(max); $("#adjStartTx").textContent = fmt(Number(start.value)); };
+    view.classList.toggle("round", round);
+    view.style.aspectRatio = String(aspect);
+    $("#adjStartRow").hidden = $("#adjLenRow").hidden = !isVid;
+    $("#adjTitle").textContent = (round ? "Ajustar foto de perfil" : "Ajustar capa") + (isVid ? " (vídeo)" : kind === "gif" ? " (GIF)" : "");
+    $("#adjSub").textContent = isVid ? (round ? "Arraste para posicionar, use o zoom e escolha o trecho. Ele repete sem parar, sem som." : "Arraste para posicionar, use o zoom e escolha o trecho. Ele vira um GIF que repete sem parar.") : "Arraste para posicionar e use o zoom para aproximar";
+    okBtn.textContent = isVid ? (round ? "Usar este trecho" : "Criar GIF") : "Usar";
+    zoom.value = "1"; start.value = "0"; st.textContent = ""; okBtn.disabled = false;
+    $("#adjPct").textContent = "100%";
+    for (const b of $("#adjLen").children) {
+      b.classList.toggle("on", b.dataset.s === "3");
+      b.onclick = () => { len = Number(b.dataset.s); for (const x of $("#adjLen").children) x.classList.toggle("on", x === b); clampStart(); src.currentTime = Number(start.value); };
     }
-    setMsg("#pMsg", "O GIF ficou grande demais. Tente um vídeo mais curto.", true);
-    return null;
-  } catch { setMsg("#pMsg", "Não deu para abrir esse vídeo. Use MP4 ou WebM.", true); return null; }
-  finally { URL.revokeObjectURL(url); }
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      if (!W0()) return;
+      if (isVid && !busy && src.currentTime >= Number(start.value) + len) src.currentTime = Number(start.value);
+      const r = view.getBoundingClientRect(), W = Math.round(r.width * devicePixelRatio), H = Math.round(r.height * devicePixelRatio);
+      if (!W || !H) return;
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      cv.getContext("2d").drawImage(src, ...rectOf(W, H), 0, 0, W, H);
+    };
+    raf = requestAnimationFrame(draw);
+    const loopBack = () => { src.currentTime = Number(start.value); src.play().catch(() => {}); };
+    if (isVid) {
+      src.onloadedmetadata = () => { clampStart(); src.currentTime = 0; src.play().catch(() => {}); };
+      src.onended = loopBack;
+      src.onerror = () => { st.textContent = "Não deu para abrir esse vídeo. Use MP4 ou WebM."; okBtn.disabled = true; };
+      start.oninput = () => { clampStart(); loopBack(); };
+    } else src.onerror = () => { st.textContent = "Não deu para abrir essa imagem."; okBtn.disabled = true; };
+    let drag = null;
+    view.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY, cx, cy }; view.setPointerCapture(e.pointerId); view.classList.add("grab"); };
+    view.onpointermove = (e) => {
+      if (!drag || !W0()) return;
+      const r = view.getBoundingClientRect(), [, , sw, sh] = rectOf(r.width, r.height);
+      cx = drag.cx - ((e.clientX - drag.x) * (sw / r.width)) / W0();
+      cy = drag.cy - ((e.clientY - drag.y) * (sh / r.height)) / H0();
+      const [sx, sy] = rectOf(r.width, r.height);
+      cx = (sx + sw / 2) / W0(); cy = (sy + sh / 2) / H0();
+    };
+    view.onpointerup = view.onpointercancel = () => { drag = null; view.classList.remove("grab"); };
+    const setZ = (v) => { z = Math.min(4, Math.max(1, v)); zoom.value = String(z); $("#adjPct").textContent = Math.round(z * 100) + "%"; };
+    view.onwheel = (e) => { e.preventDefault(); setZ(z * (e.deltaY < 0 ? 1.08 : 1 / 1.08)); };
+    zoom.oninput = () => setZ(Number(zoom.value));
+    const seek = (t) => new Promise((r) => { const ok = () => { src.removeEventListener("seeked", ok); r(); }; src.addEventListener("seeked", ok); src.currentTime = t; setTimeout(ok, 1500); });
+    const gifData = (bytes) => readData(new Blob([bytes], { type: "image/gif" }));
+    const finish = (val) => {
+      if (done) return;
+      done = true; cancelAnimationFrame(raf);
+      if (isVid) { src.pause(); src.removeAttribute("src"); src.load(); }
+      URL.revokeObjectURL(url);
+      if (d.open) d.close();
+      resolve(val);
+    };
+    okBtn.onclick = async (e) => {
+      e.preventDefault();
+      if (busy || !W0()) return;
+      busy = true; okBtn.disabled = true;
+      const H = Math.round(outW / aspect);
+      try {
+        if (kind === "img") {
+          const c = document.createElement("canvas"); c.width = outW; c.height = H;
+          const g = c.getContext("2d"); g.imageSmoothingQuality = "high";
+          g.drawImage(src, ...rectOf(outW, H), 0, 0, outW, H);
+          return finish({ data: c.toDataURL("image/webp", 0.9) });
+        }
+        if (kind === "gif") {
+          const r0 = rectOf(W0(), H0());
+          // nao mexeu e ja esta na proporcao: manda o GIF original, sem perder qualidade
+          if ((z === 1 && Math.abs(W0() / H0() - aspect) < 0.02) || !window.ImageDecoder) return finish({ data: await readData(f) });
+          st.textContent = "Ajustando o GIF…";
+          const dec = new ImageDecoder({ data: await f.arrayBuffer(), type: "image/gif" });
+          await dec.tracks.ready;
+          const count = Math.min(dec.tracks.selectedTrack?.frameCount || 1, 300), frames = [];
+          let total = 0;
+          for (let i = 0; i < count; i++) { const { image } = await dec.decode({ frameIndex: i }); frames.push(image); total += image.duration || 100000; }
+          const delay = Math.max(2, Math.round(total / frames.length / 10000));
+          for (const w of [Math.min(outW, 640), 480, 320]) {
+            const h = Math.round(w / aspect), c = document.createElement("canvas"); c.width = w; c.height = h;
+            const g = c.getContext("2d", { willReadFrequently: true }), out = [];
+            for (const fr of frames) { g.clearRect(0, 0, w, h); g.drawImage(fr, ...r0, 0, 0, w, h); out.push(g.getImageData(0, 0, w, h).data); }
+            const bytes = await window.LobbyGif.encode(out, w, h, { delay, onProgress: (p) => (st.textContent = `Montando o GIF… ${Math.round(p * 100)}%`) });
+            if (bytes.length <= 14.5 * 1024 * 1024) { frames.forEach((x) => x.close?.()); return finish({ data: await gifData(bytes) }); }
+          }
+          frames.forEach((x) => x.close?.());
+          st.textContent = "O GIF ficou grande demais depois do ajuste. Tente um GIF menor.";
+        } else {
+          const t0 = Number(start.value), dur = Math.min(len, (src.duration || len) - t0);
+          src.pause();
+          if (round) {
+            // foto de perfil em video: grava o recorte como video webm + imagem parada
+            const c = document.createElement("canvas"); c.width = outW; c.height = H;
+            const g = c.getContext("2d");
+            await seek(t0);
+            g.drawImage(src, ...rectOf(outW, H), 0, 0, outW, H);
+            const poster = c.toDataURL("image/webp", 0.9);
+            const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
+            const rec = new MediaRecorder(c.captureStream(30), { mimeType: mime, videoBitsPerSecond: 2500000 });
+            const parts = [];
+            rec.ondataavailable = (ev) => ev.data.size && parts.push(ev.data);
+            const stopped = new Promise((r) => (rec.onstop = r));
+            src.onended = null;
+            let raf2 = 0;
+            const paint = () => {
+              g.drawImage(src, ...rectOf(outW, H), 0, 0, outW, H);
+              st.textContent = `Gravando o recorte… ${Math.ceil(Math.max(0, t0 + dur - src.currentTime))} s`;
+              if (src.currentTime >= t0 + dur || src.ended) { if (rec.state !== "inactive") rec.stop(); return; }
+              raf2 = requestAnimationFrame(paint);
+            };
+            rec.start(250);
+            await src.play().catch(() => {});
+            raf2 = requestAnimationFrame(paint);
+            await stopped;
+            cancelAnimationFrame(raf2); src.pause();
+            const blob = new Blob(parts, { type: "video/webm" });
+            if (blob.size <= 6 * 1024 * 1024) return finish({ data: await readData(blob), poster });
+            st.textContent = "O vídeo ficou grande demais. Escolha um trecho mais curto.";
+            src.onended = loopBack;
+          } else {
+            let ok = false;
+            for (const [w, fps] of [[600, 12], [480, 10], [360, 8]]) {
+              const h = Math.round(w / aspect), c = document.createElement("canvas"); c.width = w; c.height = h;
+              const g = c.getContext("2d", { willReadFrequently: true }), r0 = rectOf(w, h);
+              const n = Math.max(2, Math.round(dur * fps)), frames = [];
+              for (let i = 0; i < n; i++) { st.textContent = `Pegando os quadros… ${Math.round((i / n) * 100)}%`; await seek(t0 + i / fps); g.drawImage(src, ...r0, 0, 0, w, h); frames.push(g.getImageData(0, 0, w, h).data); }
+              const bytes = await window.LobbyGif.encode(frames, w, h, { delay: Math.round(100 / fps), onProgress: (p) => (st.textContent = `Montando o GIF… ${Math.round(p * 100)}%`) });
+              if (bytes.length <= 14.5 * 1024 * 1024) { ok = true; return finish({ data: await gifData(bytes) }); }
+            }
+            if (!ok) st.textContent = "O GIF ficou grande demais. Escolha um trecho mais curto.";
+          }
+          loopBack();
+        }
+      } catch (err) { console.warn("ajuste", err); st.textContent = "Não deu para usar esse arquivo. Tente outro."; }
+      busy = false; okBtn.disabled = false;
+    };
+    // so cancela se a janela fechou mesmo (um fechamento atrasado da vez anterior nao conta)
+    const onClose = () => { if (d.open) return; d.removeEventListener("close", onClose); finish(null); };
+    d.addEventListener("close", onClose);
+    d.showModal();
+  });
 }
 $("#pAvatarDel").onclick = () => { if (!pf) return; pf.avatar = null; pf.avatarPoster = null; paintProfile(); };
 $("#pBannerDel").onclick = () => { if (!pf) return; pf.capa = null; paintProfile(); };
