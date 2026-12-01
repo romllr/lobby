@@ -5135,6 +5135,33 @@ function onRemoteVideo(peer, track, stream, key = stream.id) {
   renderStage();
 }
 
+// ---------- H.264 High pela placa de video (01-12-2026) ----------
+// O WebRTC pede H.264 "Baseline", que as placas (NVIDIA/AMD/Intel) nao codificam: a live ia pelo processador
+// (OpenH264) e travava com jogo aberto. Quando este PC tem codificador High pela placa (Electron 45+ mostra o
+// perfil 64xxxx), ele vai primeiro na lista do video que sai. Medido com a CPU 100% ocupada: 1080p 57 FPS + 720p 30 FPS
+// na NVIDIA, contra 9-30 FPS no processador. Sem perfil High na lista: nada muda. Electron 33 (exe antigo) tambem lista
+// um High mas continua no OpenH264 do mesmo jeito (testado: transmite e assiste normal, tambem misturando 33 e 45).
+const H264High = (() => {
+  try {
+    const caps = RTCRtpSender.getCapabilities?.("video")?.codecs || [];
+    const isH = (c) => c.mimeType.toLowerCase() === "video/h264";
+    const high = (c) => /profile-level-id=64/i.test(c.sdpFmtpLine || "");
+    if (!caps.some((c) => isH(c) && high(c))) return { on: false };
+    const order = (list) => { const h = list.filter(isH); if (!h.length) return list; h.sort((a, b) => high(b) - high(a)); return isH(list[0]) ? [...h, ...list.filter((c) => !isH(c))] : list; };
+    const T = RTCRtpTransceiver.prototype, setPrefs = T.setCodecPreferences;
+    // o LiveKit pode reordenar depois: o H.264 High continua na frente dentro do H.264
+    T.setCodecPreferences = function (codecs) { return setPrefs.call(this, order([...codecs])); };
+    const P = RTCPeerConnection.prototype, add = P.addTransceiver;
+    P.addTransceiver = function (t, init) {
+      const tr = add.call(this, t, init);
+      const kind = typeof t === "string" ? t : t?.kind;
+      if (kind === "video" && init?.direction !== "recvonly") { try { setPrefs.call(tr, order([...caps.filter(isH), ...caps.filter((c) => !isH(c))])); } catch {} }
+      return tr;
+    };
+    return { on: true };
+  } catch (e) { console.warn("H.264 High", e); return { on: false }; }
+})();
+
 // ---------- servidor de midia (LiveKit, no servidor do VPS) ----------
 // Quem fala ou transmite manda UMA vez para o servidor, que repassa para todos (como no Discord).
 // O microfone com IA, o som do jogo, a placa e a tela continuam os mesmos: so muda o caminho.
