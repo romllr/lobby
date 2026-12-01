@@ -879,8 +879,12 @@ io.use(async (socket, next) => {
     s = await discordUserFromToken(String(discordToken)).catch(() => null);
     if (!s) return next(new Error("discord"));
   }
+  // a dona entra sem a senha do servidor: o app dela manda a chave secreta que so ela tem (a mesma que a faz dona)
+  const { chave: chaveDona } = socket.handshake.auth || {};
+  const ehDona = !!db.ownerUid && !!chaveDona && String(chaveDona).length >= 16
+    && "u:" + crypto.createHash("sha256").update(String(chaveDona)).digest("hex").slice(0, 20) === db.ownerUid;
   // amigo da lista de permitidos entra so com o Discord; os demais tambem precisam da senha
-  if (config.senha && !(s && s.trusted) && !sameSecret(senha, config.senha)) {
+  if (config.senha && !ehDona && !(s && s.trusted) && !sameSecret(senha, config.senha)) {
     const f = authFails.get(ip) && Date.now() - authFails.get(ip).first < 10 * 60e3 ? authFails.get(ip) : { n: 0, first: Date.now() };
     f.n++;
     if (f.n >= 8) f.until = Date.now() + 15 * 60e3;
