@@ -5117,10 +5117,10 @@ const Sfu = {
     };
     const opts = {
       mic: () => ({ source: S.Microphone, red: true, dtx: false, audioPreset: { maxBitrate: VOICE_KBPS * 1000 } }),
-      cam: () => ({ source: S.Camera, name: V.cam.id, simulcast: false }),
+      cam: () => ({ source: S.Camera, name: V.cam.id, simulcast: false, videoCodec: "h264", backupCodec: false }),
       screen: () => ({
         source: S.ScreenShare, name: V.screen.id, simulcast: false,
-        videoCodec: fps >= 60 ? "h264" : "vp9", backupCodec: false,
+        videoCodec: "h264", backupCodec: false, // H.264 sempre: quase todo PC decodifica no chip de video (VP9 travava em PC mais fraco)
         screenShareEncoding: { maxBitrate: (SHARE_KBPS[res]?.[fps] || 4500) * 1000, maxFramerate: fps, priority: "high" },
         degradationPreference: fps >= 60 ? "maintain-framerate" : "maintain-resolution",
       }),
@@ -5181,9 +5181,8 @@ function preferScreenCodec(pc, sender) {
     // tela com texto (15/30 FPS): VP9 fica bem mais nitido que o H.264 quando a internet aperta (nao quadricula);
     // 60 FPS (jogo): H.264 na placa de video, que aguenta o movimento sem pesar o PC
     const h264 = (c) => (/profile-level-id=64/.test(fm(c)) ? 0 : /packetization-mode=1/.test(fm(c)) ? 1 : 2);
-    const motion = shareCfg().fps >= 60;
-    const rank = (c) => (/h264/i.test(c.mimeType) ? (motion ? 0 : 4) + h264(c)
-      : /vp9/i.test(c.mimeType) ? (motion ? 3 : 0) : /av1/i.test(c.mimeType) ? 7 : /vp8/i.test(c.mimeType) ? 8 : 9);
+    // H.264 sempre primeiro: quase todo PC codifica e decodifica no chip de video (VP9 pesava em PC mais fraco)
+    const rank = (c) => (/h264/i.test(c.mimeType) ? h264(c) : /vp9/i.test(c.mimeType) ? 3 : /av1/i.test(c.mimeType) ? 7 : /vp8/i.test(c.mimeType) ? 8 : 9);
     tx.setCodecPreferences([...caps].sort((a, b) => rank(a) - rank(b)));
   } catch (e) { console.warn("codec da tela", e); }
 }
