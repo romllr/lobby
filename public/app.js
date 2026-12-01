@@ -6938,18 +6938,30 @@ async function winVersion() {
 const voiceStat = new Map();
 setInterval(async () => {
   if (!V.channel) return voiceStat.clear();
+  // servidor de midia: a minha voz sai por um "sender" so (o mesmo para todos)
+  let mySender = null;
+  try { if (Sfu.on()) mySender = Sfu.room?.localParticipant?.getTrackPublication?.(Sfu.lib.Track.Source.Microphone)?.track?.sender || null; } catch {}
   for (const p of V.peers.values()) {
     try {
-      if (!p.pc) continue;
-      const tx = p.pc.getTransceivers()[0];
-      if (!tx) continue;
+      // conexao direta: transceiver da pessoa; servidor de midia (01-12-2026): a faixa do microfone dela no LiveKit
+      let receiver = null, sender = null, rede = "?";
+      if (p.pc) {
+        const tx = p.pc.getTransceivers()[0];
+        if (!tx) continue;
+        receiver = tx.receiver; sender = tx.sender; rede = p.pc.connectionState;
+      } else if (p.sfu && Sfu.on()) {
+        const part = Sfu.room?.remoteParticipants?.get(p.id);
+        const pub = part?.getTrackPublication?.(Sfu.lib.Track.Source.Microphone);
+        receiver = pub?.track?.receiver || null; sender = mySender; rede = String(Sfu.room?.state || "?");
+      }
+      if (!receiver) continue;
       let r = null, codec = "";
-      const st = await tx.receiver.getStats();
-      st.forEach((x) => { if (x.type === "inbound-rtp") r = x; });
+      const st = await receiver.getStats();
+      st.forEach((x) => { if (x.type === "inbound-rtp" && x.kind === "audio") r = x; });
       if (!r) continue;
       st.forEach((x) => { if (x.id === r.codecId) codec = x.mimeType; });
       let rtt = null, lostOut = null;
-      (await tx.sender.getStats()).forEach((x) => { if (x.type === "remote-inbound-rtp") { rtt = x.roundTripTime; lostOut = x.fractionLost; } });
+      if (sender) (await sender.getStats()).forEach((x) => { if (x.type === "remote-inbound-rtp") { rtt = x.roundTripTime; lostOut = x.fractionLost; } });
       const prev = voiceStat.get(p.id) || { recv: 0, lost: 0, conc: 0, tot: 0 };
       const cur = { recv: r.packetsReceived, lost: r.packetsLost, conc: r.concealedSamples - (r.silentConcealedSamples || 0), tot: r.totalSamplesReceived };
       voiceStat.set(p.id, cur);
@@ -6959,7 +6971,7 @@ setInterval(async () => {
         perdidoPct: +(100 * dl / Math.max(1, dr + dl)).toFixed(1), remendoPct: +(100 * (cur.conc - prev.conc) / Math.max(1, dt)).toFixed(1),
         atrasoMs: Math.round(1000 * r.jitterBufferDelay / Math.max(1, r.jitterBufferEmittedCount)), jitterMs: Math.round(1000 * (r.jitter || 0)),
         idaVoltaMs: rtt == null ? null : Math.round(rtt * 1000), perdaDoMeuPct: lostOut == null ? null : +(100 * lostOut).toFixed(1),
-        rede: p.pc.connectionState, meuMic: Math.round(Mic.level), ia: Mic.aiOn ? Mic.aiFallback || "leve" : "nao", volume: +p.audioEl.volume.toFixed(2),
+        rede, modo: p.sfu ? "servidor" : "direto", meuMic: Math.round(Mic.level), ia: Mic.aiOn ? Mic.aiFallback || "leve" : "nao", volume: +p.audioEl.volume.toFixed(2),
       });
     } catch {}
   }
