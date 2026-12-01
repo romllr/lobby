@@ -5103,7 +5103,9 @@ const Sfu = {
   disconnect() {
     const r = this.room;
     this.room = null; this.pubs = {}; this.subs.clear();
-    r?.disconnect().catch(() => {});
+    // false: NAO parar as faixas locais. O microfone (Mic.dest) e reaproveitado na proxima entrada;
+    // com o padrao do LiveKit (parar tudo) quem saia e voltava ficava mudo para os outros (01-12-2026)
+    r?.disconnect(false).catch(() => {});
   },
   // deixa o que esta publicado igual ao que a pessoa tem ligado agora (microfone, camera, tela, som da tela)
   async sync() {
