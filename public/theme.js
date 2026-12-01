@@ -15,10 +15,20 @@
       rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#f5c2e7", mauve: "#cba6f7", red: "#f38ba8", maroon: "#eba0ac", peach: "#fab387", yellow: "#f9e2af", green: "#a6e3a1", teal: "#94e2d5", sky: "#89dceb", sapphire: "#74c7ec", blue: "#89b4fa", lavender: "#b4befe",
       text: "#ede5d4", subtext1: "#a09890", subtext0: "#a09890", overlay0: "#8c847c", surface1: "#423c39", surface0: "#423c39",
       base: "#35312e", mantle: "#312d2b", crust: "#2b2725" },
+    // 01-12-2026: temas aprovados por ela: Oceano e Breu (texto >= 12:1, nenhum branco puro)
+    oceano: { label: "Oceano", kind: "azul-marinho", dark: true, nv: true, fam: "oceano", acc: "#5fd0e6", g: {"deep": "#0d1626", "side": "#111c30", "main": "#152238", "surf": "#22324d", "input": "#1a2942", "text": "#dbe7f5", "muted": "#8fa5c2", "faint": "#7a90ad", "acc": "#5fd0e6", "ink": "#0b1422", "strong": "#eef5fd", "shadow": "rgba(0,0,0,.4)", "lc": "#5fd0e6", "lp": "12%"},
+      rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#f5c2e7", mauve: "#cba6f7", red: "#f38ba8", maroon: "#eba0ac", peach: "#fab387", yellow: "#f9e2af", green: "#a6e3a1", teal: "#94e2d5", sky: "#89dceb", sapphire: "#74c7ec", blue: "#89b4fa", lavender: "#b4befe",
+      text: "#dbe7f5", subtext1: "#8fa5c2", subtext0: "#8fa5c2", overlay0: "#7a90ad", surface1: "#2b3d5c", surface0: "#22324d",
+      base: "#152238", mantle: "#111c30", crust: "#0d1626" },
+    // preto do modo "dark" do keyfla.me (#121212), texto creme e destaque cinza
+    breu: { label: "Breu", kind: "preto", dark: true, nv: true, fam: "breu", acc: "#bdbdbd", g: {"deep": "#121212", "side": "#161616", "main": "#1a1a1a", "surf": "#2a2a2a", "input": "#212121", "text": "#eae7dc", "muted": "#9aa09b", "faint": "#80857f", "acc": "#bdbdbd", "ink": "#121212", "strong": "#f4f1e8", "shadow": "rgba(0,0,0,.45)", "lc": "#bdbdbd", "lp": "12%"},
+      rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#e0a8c0", mauve: "#a48eaa", red: "#cf8d83", maroon: "#cf8d83", peach: "#c99672", yellow: "#bfa872", green: "#94ad8e", teal: "#86a5af", sky: "#86a5af", sapphire: "#8e94b4", blue: "#8e94b4", lavender: "#8e94b4",
+      text: "#eae7dc", subtext1: "#9aa09b", subtext0: "#9aa09b", overlay0: "#80857f", surface1: "#333333", surface0: "#2a2a2a",
+      base: "#1a1a1a", mantle: "#161616", crust: "#121212" },
   };
   // temas antigos salvos no perfil viram o novo mais parecido
   const OLD = { mocha: "lobby", latte: "lobby", mix: "lobby", mixDay: "lobby", y2k: "lobby", y2kNight: "lobby", w98: "lobby", w98Night: "lobby", win98: "lobby", heart: "brasa", heartNight: "brasa", carvao: "saturno", musgo: "lobby", neblina: "lobby", ambar: "brasa" };
-  const DEF = "lobby";
+  const DEF = "brasa"; // tema padrao (01-12-2026, escolha dela); quem salvou outro tema continua com o seu
   const pick = (f) => (P[f] ? f : OLD[f] || DEF);
   const ACCENTS = ["rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"];
   const NAMES = { rosewater: "Rosewater", flamingo: "Flamingo", pink: "Pink", mauve: "Mauve", red: "Red", maroon: "Maroon", peach: "Peach",

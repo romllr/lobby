@@ -24,10 +24,10 @@ for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     if (inRound(X, Y, 52, 62, 204, 166, 26) || inTri(X, Y, [78, 150], [124, 150], [74, 200])) fg++;
   }
   const a = bg / SS ** 2, f = fg / SS ** 2, i = (y * N + x) * 4;
-  // Catppuccin Mocha: fundo mauve #cba6f7, balao crust #11111b
-  px[i] = Math.round(203 * (1 - f) + 17 * f);
-  px[i + 1] = Math.round(166 * (1 - f) + 17 * f);
-  px[i + 2] = Math.round(247 * (1 - f) + 27 * f);
+  // tema Brasa (01-12-2026): fundo rosa #fda3bd, balao marrom #2b2725
+  px[i] = Math.round(253 * (1 - f) + 43 * f);
+  px[i + 1] = Math.round(163 * (1 - f) + 39 * f);
+  px[i + 2] = Math.round(189 * (1 - f) + 37 * f);
   px[i + 3] = Math.round(255 * a);
 }
 const raw = Buffer.alloc((N * 4 + 1) * N);

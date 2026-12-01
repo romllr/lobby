@@ -4504,7 +4504,7 @@ function renderCustomColors() {
     grid.append(row);
   }
 }
-$("#themeReset").onclick = () => { draft.tema = { flavor: "lobby", accent: "tema", custom: {} }; renderSettings(); };
+$("#themeReset").onclick = () => { draft.tema = { flavor: "brasa", accent: "tema", custom: {} }; renderSettings(); };
 $("#themeCopy").onclick = async () => {
   const code = T.exportCode(draft.tema);
   try { await navigator.clipboard.writeText(code); toast("Código do tema copiado!"); } catch { LobbyUI.prompt("Copie o código do tema:", code, { readOnly: true }); }
@@ -8181,7 +8181,17 @@ const Nav = {
     if (!rail) { rail = el("nav", "nav-rail"); rail.id = "navRail"; rail.setAttribute("aria-label", "Servidores"); document.body.append(rail); }
     document.documentElement.classList.add("has-nav-rail");
     rail.textContent = "";
-    if (d.podeVoltar) rail.append(this.pill(null, { cls: "back", tip: "Voltar (Alt+←)", html: '<i class="ph-bold ph-arrow-left"></i>', onClick: () => this.back() }));
+    // voltar fica na faixa de cima da janela (nao na barra): assim a barra tem os icones nos mesmos lugares do Inicio
+    document.querySelector("#lobby-tb .nav-back")?.remove();
+    if (d.podeVoltar) {
+      const tb = document.querySelector("#lobby-tb");
+      const back = el("button", "nav-back");
+      back.type = "button"; back.title = "Voltar (Alt+←)";
+      back.innerHTML = '<i class="ph-bold ph-arrow-left"></i>';
+      back.onclick = () => this.back();
+      if (tb) tb.append(back);
+      else rail.append(this.pill(null, { cls: "back", tip: "Voltar (Alt+←)", html: '<i class="ph-bold ph-arrow-left"></i>', onClick: () => this.back() }));
+    }
     rail.append(this.pill(null, { cls: "home", tip: "Início", html: '<i class="ph-fill ph-house-simple"></i>', onClick: () => this.home() }));
     rail.append(el("span", "nav-sep"));
     const mine = this.pill(d.mine, { cls: "mine", tip: d.mine.nome + (d.mine.online ? "" : " (desligado)"), onClick: () => (d.mine.atual ? null : this.go(d.mine.id)) });
