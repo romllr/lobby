@@ -17,7 +17,7 @@
   .t:hover { border-color: color-mix(in srgb, var(--ac) 50%, var(--ln)); }
   .av { width: 36px; height: 36px; border-radius: 50%; background: var(--ac) center / cover no-repeat; display: grid; place-items: center;
     color: #11111b; font: 700 15px "Figtree", sans-serif; overflow: hidden; }
-  .av.logo { border-radius: 9px; background: #cba6f7; }
+  .av.logo { border-radius: 9px; background: #fda3bd; }
   .av.logo svg { width: 20px; height: 20px; }
   .av.online::after { content: ""; position: absolute; left: 38px; top: 38px; width: 10px; height: 10px; border-radius: 50%; background: #a6e3a1; box-shadow: 0 0 0 3px var(--bg); }
   .tx { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -33,7 +33,7 @@
 <body>
 <script>
   const D = window.lobbyDesktop;
-  const LOGO = '<svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="#11111b"/></svg>';
+  const LOGO = '<svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="#2b2725"/></svg>';
   const X = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>';
   let hover = 0;
   const sync = () => D.toastMouse(hover > 0);

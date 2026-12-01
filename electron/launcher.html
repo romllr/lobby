@@ -49,7 +49,7 @@
     border-right:1px solid var(--line); cursor:crosshair; }
   #orb { position:absolute; inset:0; width:100%; height:100%; }
   .brand { position:absolute; top:26px; left:28px; display:flex; align-items:center; gap:12px; font:800 var(--fs-xl) var(--font-display); z-index:2; }
-  .mark { width:34px; height:34px; border-radius: var(--r-md); background:#cba6f7; display:grid; place-items:center; } /* logo: cor fixa, nao segue o tema */
+  .mark { width:34px; height:34px; border-radius: var(--r-md); background: var(--g-acc, #fda3bd); color: var(--g-ink, #2b2725); display:grid; place-items:center; } /* logo: segue a cor de destaque do tema */
   .mark svg { width:20px; height:20px; }
   .tag { position:absolute; left:28px; bottom:24px; z-index:2; font:500 var(--fs-sm) var(--font-mono); color:var(--faint); letter-spacing:.08em; }
   .tag b { color:var(--muted); font-weight:500; }
@@ -411,7 +411,7 @@
 .upd-back { position: fixed; inset: 0; z-index: 6000; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .6); backdrop-filter: blur(3px); animation: upd-fade .2s ease-out both; }
 .upd-card2 { width: min(440px, 100%); display: flex; flex-direction: column; gap: 16px; padding: 24px; border-radius: var(--r-lg); background: var(--bg1, #181825); border: 1px solid var(--line, #313244); box-shadow: 0 24px 64px rgba(0, 0, 0, .5); color: var(--text, #cdd6f4); font-family: var(--font, var(--font)); animation: upd-rise .28s cubic-bezier(.2, .8, .2, 1) both; }
 .upd-top { display: flex; align-items: center; gap: 16px; }
-.upd-mark { width: 52px; height: 52px; flex: none; border-radius: var(--r-lg); display: grid; place-items: center; background: #cba6f7; color: #11111b; box-shadow: 0 8px 24px color-mix(in srgb, #cba6f7 35%, transparent); }
+.upd-mark { width: 52px; height: 52px; flex: none; border-radius: var(--r-lg); display: grid; place-items: center; background: var(--g-acc, #fda3bd); color: var(--g-ink, #2b2725); box-shadow: 0 8px 24px color-mix(in srgb, var(--g-acc, #fda3bd) 35%, transparent); }
 .upd-mark svg { width: 28px; height: 28px; }
 .upd-tt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .upd-tt small { font-size: var(--fs-md); font-weight: 600; color: var(--accent, #cba6f7); }
@@ -457,7 +457,7 @@
 .boot.out { opacity: 0; visibility: hidden; pointer-events: none; }
 .boot-in { display: flex; flex-direction: column; align-items: center; gap: 12px; animation: boot-rise .5s cubic-bezier(.23,1,.32,1) both; }
 .boot.out .boot-in { transform: scale(.98); transition: transform .32s cubic-bezier(.32,0,.67,0); }
-.boot-mark { width: 56px; height: 56px; border-radius: var(--r-lg); display: grid; place-items: center; background: #cba6f7; color: #11111b;
+.boot-mark { width: 56px; height: 56px; border-radius: var(--r-lg); display: grid; place-items: center; background: var(--g-acc, #fda3bd); color: var(--g-ink, #2b2725);
   box-shadow: 0 8px 24px rgba(0,0,0,.35); }
 .boot-mark svg { width: 30px; height: 30px; }
 .boot-name { font: 800 var(--fs-2xl)/1.1 var(--font-display); color: var(--text, #cdd6f4); letter-spacing: -.01em; margin-top: 4px; }
@@ -473,6 +473,27 @@
 body { animation: page-in .35s cubic-bezier(.23,1,.32,1) both; }
 body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
 @keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* =====================================================================
+   MESMO MOLDE DO SERVIDOR (01-12-2026): o Inicio usa as mesmas medidas da pagina do servidor
+   (public/style.css), senao o app "pula" ao trocar de aba. Medidas conferidas no teste RESENHA_NAV.
+   barra 72 · coluna 264 · topo 80 · direita 264 · barra do usuario 88 · faixa da janela 34
+   ===================================================================== */
+.home { inset: 34px 0 0 0; border: 0; border-radius: 0; box-shadow: none; animation: none; }
+.rail { width: 72px; }
+.pill::before { left: -12px; }
+.pill.on::before { height: 40px; }
+.hcol { width: 264px; }
+.hsearch, .htop { height: 80px; }
+.active-now { width: 264px; }
+.hme { height: 88px; flex: none; }
+/* faixa de cima igual a das paginas do servidor (preload.cjs #lobby-tb); na entrada fica vazia */
+.drag { display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; color: var(--muted); font: 600 12.5px var(--font, "Inter", system-ui); user-select: none; }
+.drag > * { visibility: hidden; }
+body:has(#home:not([hidden])) .drag { right: 0; padding-right: 150px; background: var(--bg0); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+body:has(#home:not([hidden])) .drag > * { visibility: visible; }
+.tb-logo { width: 18px; height: 18px; border-radius: 5px; background: var(--g-acc, #fda3bd); color: var(--g-ink, #2b2725); display: grid; place-items: center; flex: none; }
+.tb-logo svg { width: 12px; height: 12px; display: block; }
 </style>
 <script>
 // abre o app com 2 s de carregamento (so na primeira vez; voltar de um servidor nao mostra de novo)
@@ -495,12 +516,12 @@ body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
   <div class="boot-bar"><i></i></div>
   <div class="boot-sub">carregando</div>
 </div></div>
-<div class="drag" aria-hidden="true"></div>
+<div class="drag" aria-hidden="true"><i class="tb-logo"><svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></i><span>Lobby</span></div>
 <main class="shell">
   <!-- arte: orbe ASCII -->
   <section class="art" id="art" aria-hidden="true">
     <canvas id="orb"></canvas>
-    <div class="brand"><div class="mark"><svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="#11111b"/></svg></div>Lobby</div>
+    <div class="brand"><div class="mark"><svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></div>Lobby</div>
     <div class="bubble"><span class="who" id="bWho">galera</span><span id="bText"></span><span class="caret"></span></div>
     <div class="tag"><b>chat</b> · <b>voz</b> · <b>câmera</b> · <b>tela</b> — com a sua galera</div>
   </section>
@@ -1402,7 +1423,8 @@ function renderRail() {
   const rail = $("#rail");
   rail.innerHTML = "";
   const h = state.host;
-  const homeB = pill({ key: "home", name: "Início", tip: "Início", onClick: () => showPage("servers") });
+  // cls ja na criacao: senao a casinha ganha uma cor sorteada pelo nome em vez da cor do tema
+  const homeB = pill({ key: "home", cls: "home-pill", name: "Início", tip: "Início", onClick: () => showPage("servers") });
   homeB.querySelector(".pic").innerHTML = '<i class="ph-fill ph-house-simple"></i>';
   homeB.classList.add("home-pill");
   rail.append(homeB, Object.assign(document.createElement("span"), { className: "rsep" }));

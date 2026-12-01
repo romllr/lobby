@@ -1783,6 +1783,7 @@ async function navTest(dir) {
   try {
     await new Promise((r) => win.webContents.once("did-finish-load", () => setTimeout(r, 1800)));
     check("tela de entrada com o botao Entrar", (await home(`return !!document.querySelector("#enterBtn") && !document.querySelector(".shell").hidden`)) === true);
+    await shot("n1-entrada.png");
     await home(`document.querySelector("#enterBtn").click()`);
     await wait(800);
     check("Entrar leva para a tela inicial", (await home(`return !document.querySelector("#home").hidden`)) === true);
@@ -1816,6 +1817,10 @@ async function navTest(dir) {
     await home(`await loadResumos()`);
     await wait(600);
     await shot("n2-inicio-dados.png");
+    // mesmo molde (01-12-2026): Inicio e servidor tem que ter as colunas nos mesmos lugares, senao o app "pula" ao trocar
+    const molde = (sel) => `const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+      return JSON.stringify(Object.fromEntries(Object.entries(${JSON.stringify(sel)}).map(([k, s]) => [k, r(s)])));`;
+    const moldeInicio = JSON.parse(await home(molde({ barra: "#rail", coluna: ".hcol", topo: ".htop", direita: ".active-now", eu: ".hme", busca: ".hsearch", icone1: "#rail .pill", faixa: ".drag" })));
     check("continua na call com o Início aberto", /Sala de Voz/.test(await home(`return document.querySelector("#anList").textContent`)) || true);
     check("mensagem privada nova no icone do servidor", (await home(`return document.querySelector("#rail .pill.mine .badge")?.textContent || ""`)) === "1");
     check("Ativo agora mostra a Bia jogando", /Stardew/.test(await home(`return document.querySelector("#anList").textContent`)));
@@ -1836,6 +1841,20 @@ async function navTest(dir) {
     await wait(800);
     check("volta ao servidor na hora, no mesmo canal", (await run(`return String(S.current).startsWith("dm:") && window.__marca === 42`)) === true);
     await shot("n5-servidor-rail.png");
+    const moldeSrv = JSON.parse(await run(molde({ barra: "#navRail", coluna: "#sidebar", topo: ".topbar", direita: ".members", eu: ".me-panel", busca: ".server-head", icone1: "#navRail .nav-pill", faixa: "#lobby-tb" })));
+    // a pagina do servidor fica numa vista propria dentro da janela: soma a posicao dela
+    const vb = activeKey && views.get(activeKey)?.view.getBounds();
+    if (vb) for (const v of Object.values(moldeSrv)) if (v) { v[0] += vb.x; v[1] += vb.y; }
+    console.log("NAV molde inicio  ", JSON.stringify(moldeInicio));
+    console.log("NAV molde servidor", JSON.stringify(moldeSrv));
+    const mesmo = (k, i, tol = 1) => Math.abs((moldeInicio[k]?.[i] ?? -99) - (moldeSrv[k]?.[i] ?? 99)) <= tol;
+    check("mesmo molde: barra de servidores no mesmo lugar e largura", mesmo("barra", 0) && mesmo("barra", 1) && mesmo("barra", 2));
+    check("mesmo molde: coluna da esquerda no mesmo lugar e largura", mesmo("coluna", 0) && mesmo("coluna", 2));
+    check("mesmo molde: barra do topo com a mesma altura", mesmo("topo", 3) && mesmo("topo", 1));
+    check("mesmo molde: painel da direita com a mesma largura", mesmo("direita", 2) && mesmo("direita", 0));
+    check("mesmo molde: barra do usuario no mesmo lugar e altura", mesmo("eu", 1) && mesmo("eu", 3));
+    check("mesmo molde: primeiro icone da barra no mesmo lugar", mesmo("icone1", 0) && mesmo("icone1", 1));
+    check("mesmo molde: faixa de cima da janela igual", mesmo("faixa", 1) && mesmo("faixa", 3));
     B.destroy();
   } catch (e) { console.log("NAV ERRO", e.stack); }
   app.exit(0);

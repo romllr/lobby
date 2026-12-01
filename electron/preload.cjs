@@ -92,7 +92,7 @@ window.addEventListener("DOMContentLoaded", () => {
     #lobby-tb { position: fixed; top: 0; left: 0; right: 0; height: ${TB}px; z-index: 900; display: flex; align-items: center; gap: 8px;
       padding: 0 150px 0 12px; background: var(--bg0, #11111b); color: var(--muted, #a6adc8); -webkit-app-region: drag; user-select: none;
       font: 600 12.5px "Inter", system-ui, sans-serif; border-bottom: 1px solid color-mix(in srgb, var(--line, #313244) 60%, transparent); }
-    #lobby-tb > i { width: 18px; height: 18px; border-radius: 5px; background: #cba6f7; display: grid; place-items: center; flex: none; }
+    #lobby-tb > i { width: 18px; height: 18px; border-radius: 5px; background: var(--g-acc, #fda3bd); color: var(--g-ink, #2b2725); display: grid; place-items: center; flex: none; }
     #lobby-tb > i svg { width: 12px; height: 12px; display: block; }
     #lobby-tb > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     body { padding-top: ${TB}px !important; box-sizing: border-box; }
@@ -102,9 +102,9 @@ window.addEventListener("DOMContentLoaded", () => {
   document.head.append(style);
   const bar = document.createElement("div");
   bar.id = "lobby-tb";
-  // a logo do Lobby (lilas com o balao escuro), igual ao icone do app; nao muda com o tema
+  // a logo do Lobby: pega a cor de destaque do tema
   const dot = document.createElement("i");
-  dot.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="#11111b"/></svg>';
+  dot.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg>';
   const title = document.createElement("span");
   const setTitle = () => (title.textContent = document.title && document.title !== "Lobby" ? `Lobby · ${document.title}` : "Lobby");
   setTitle();
