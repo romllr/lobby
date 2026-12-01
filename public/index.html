@@ -47,7 +47,7 @@
         </label>
       </div>
       <label id="passLabel">Senha do servidor
-        <input id="passInput" type="password" placeholder="Pede pra quem te mandou o link" autocomplete="current-password" />
+        <input id="passInput" type="password" placeholder="Vem junto com o convite" autocomplete="current-password" />
       </label>
       <p id="loginError" class="error" role="alert"></p>
       <button class="btn primary" type="submit">Entrar</button>
@@ -334,10 +334,10 @@
         <div class="inv-value" id="invCode"></div>
       </div>
       <div class="inv-block" id="invLinkBox">
-        <span class="inv-label">No navegador (este link muda quando o servidor religa)</span>
+        <span class="inv-label" id="invLinkLabel">No navegador (este link muda quando o servidor religa)</span>
         <div class="inv-value small" id="invLink"></div>
       </div>
-      <div class="inv-block">
+      <div class="inv-block" id="invShortcutBox">
         <span class="inv-label">Navegador sem se preocupar com o link</span>
         <p class="hint" style="margin:0">Baixe o atalho: ele sempre acha o servidor, mesmo depois de religar.</p>
         <a class="btn ghost" id="invShortcut" href="/atalho.html" download>Baixar atalho para o navegador</a>
@@ -356,6 +356,7 @@
         <nav class="tabs vertical">
           <button type="button" data-pane="geral" class="on">Visão geral</button>
           <button type="button" data-pane="cargos">Cargos</button>
+          <button type="button" data-pane="bots" id="srvBotsTab" hidden>Bots</button>
         </nav>
         <div class="set-cat">Moderação</div>
         <nav class="tabs vertical">
@@ -401,6 +402,47 @@
               </div>
             </div>
             <div class="banner-edit sv-bprev" id="srvBannerPreview"><span>Sem capa</span></div>
+          </div>
+        </section>
+        <section class="pane sv-dc" data-pane="bots" hidden>
+          <p class="pane-desc">Os bots rodam no servidor, ligados 24 h. Só você (a dona) vê esta aba. As chaves ficam guardadas no servidor e nunca aparecem aqui de novo.</p>
+          <div class="sv-sec">
+            <span class="sv-h"><img src="/kittybot.svg" alt="" class="bot-ico" /> KittyBot com Spotify <b class="bot-st" id="kbState"></b></span>
+            <p class="sv-note">Colar um link do Spotify faz a KittyBot achar cada música no YouTube e tocar para a sala. Já funciona sem chave; as chaves (grátis) deixam a busca mais rápida e estável.
+              Chave do YouTube: <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a> → ative a <b>YouTube Data API v3</b> → Credenciais → Chave de API.
+              App do Spotify: <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify for Developers</a> → Create app (marque Web API) → Settings → Client ID e Client Secret.</p>
+            <label class="bot-f">Chave do YouTube <input id="kbYt" type="password" class="text-in" autocomplete="off" placeholder="AIza..." /></label>
+            <div class="bot-row">
+              <label class="bot-f">Spotify Client ID <input id="kbSpId" class="text-in" autocomplete="off" /></label>
+              <label class="bot-f">Spotify Client Secret <input id="kbSpSecret" type="password" class="text-in" autocomplete="off" /></label>
+            </div>
+            <p class="sv-note" id="kbMsg" role="status"></p>
+            <div class="row-btns">
+              <button type="button" class="btn primary" id="kbSave">Testar e salvar</button>
+              <button type="button" class="link danger-txt" id="kbClear" hidden>Apagar chaves</button>
+            </div>
+          </div>
+          <div class="sv-sec">
+            <span class="sv-h"><i class="ph-fill ph-discord-logo"></i> Ponte com o Discord <b class="bot-st" id="pnState"></b></span>
+            <p class="sv-note">Os canais de texto do Lobby viram os mesmos de um servidor do Discord.
+              No <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a>: New Application → aba <b>Bot</b> → Reset Token e copie; na mesma página ligue <b>Message Content Intent</b>. Cole o token e clique em Verificar.</p>
+            <div class="row-btns">
+              <input id="pnToken" type="password" class="text-in" style="flex:1" autocomplete="off" placeholder="Token do bot" />
+              <button type="button" class="btn ghost" id="pnCheck">Verificar</button>
+            </div>
+            <div id="pnStep2" hidden>
+              <p class="sv-note" id="pnBot"></p>
+              <div class="row-btns">
+                <a class="btn ghost" id="pnInvite" target="_blank" rel="noopener">Convidar o bot para o meu servidor</a>
+                <button type="button" class="btn ghost" id="pnRefresh">Atualizar</button>
+              </div>
+              <label class="bot-f">Servidor do Discord <select id="pnGuild" class="text-in"></select></label>
+            </div>
+            <p class="sv-note" id="pnMsg" role="status"></p>
+            <div class="row-btns">
+              <button type="button" class="btn primary" id="pnSave" disabled>Salvar e ligar</button>
+              <button type="button" class="link danger-txt" id="pnClear" hidden>Desligar a ponte</button>
+            </div>
           </div>
         </section>
         <section class="pane" data-pane="bans" hidden>

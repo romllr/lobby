@@ -31,6 +31,7 @@ if (!/^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/.test(config.codigo || "")) {
 const NTFY_TOPIC = "https://ntfy.sh/lobby-" + config.codigo.replace(/-/g, "");
 let PORT = Number(process.env.PORT || config.porta || 3000);
 let inviteLink = null;
+let linkFixo = false; // true no VPS (PUBLIC_URL https)
 let publishTimer = null; // reaviso do link no ntfy (tunel ou endereco fixo)
 const DATA_DIR = opts.dataDir || path.join(ROOT, "data");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
@@ -431,6 +432,24 @@ const absoluteUrl = (u) => (!u ? null : /^https?:\/\//.test(u) ? u : inviteLink 
 // Le nome/artista no Spotify e acha a mesma musica no YouTube. O som sempre vem do player do YouTube.
 db.ytCache ||= {}; // id da musica no Spotify -> id do video no YouTube (economiza a cota)
 let spToken = null;
+// confere as chaves antes de salvar (Configuracoes do servidor → Bots)
+async function testKittyKeys({ youtubeKey, spotifyId, spotifySecret }) {
+  const out = { youtube: null, spotify: null };
+  if (youtubeKey) {
+    // videos.list custa 1 ponto da cota (a busca custa 100): so confere se a chave vale
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${encodeURIComponent(youtubeKey)}`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    out.youtube = !!r?.ok;
+  }
+  if (spotifyId && spotifySecret) {
+    const r = await fetch("https://accounts.spotify.com/api/token", {
+      method: "POST",
+      headers: { Authorization: "Basic " + Buffer.from(spotifyId + ":" + spotifySecret).toString("base64"), "Content-Type": "application/x-www-form-urlencoded" },
+      body: "grant_type=client_credentials", signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    out.spotify = !!r?.ok;
+  }
+  return out;
+}
 async function spotifyApi(path) {
   if (!config.spotifyClientId || !config.spotifyClientSecret) throw new Error("sem-spotify");
   if (!spToken || spToken.ate < Date.now()) {
@@ -547,9 +566,9 @@ function pickYt(item, found) {
   return best;
 }
 const spotifyErr = (e) => ({
-  "sem-youtube": "🐱 Para tocar link do Spotify, a dona do servidor precisa colocar a chave do YouTube (tela inicial → KittyBot → Configurar).",
-  "sem-spotify": "🐱 Para playlists e álbuns do Spotify, a dona do servidor precisa colocar o app do Spotify (tela inicial → KittyBot → Configurar).",
-  "spotify-chave": "🐱 A chave do Spotify não funcionou. Confere o Client ID e o Secret na tela inicial → KittyBot.",
+  "sem-youtube": "🐱 Para tocar link do Spotify, a dona do servidor precisa colocar a chave do YouTube (Configurações do servidor → Bots).",
+  "sem-spotify": "🐱 Para playlists e álbuns do Spotify, a dona do servidor precisa colocar o app do Spotify (Configurações do servidor → Bots).",
+  "spotify-chave": "🐱 A chave do Spotify não funcionou. Confere o Client ID e o Secret em Configurações do servidor → Bots.",
   "spotify-404": "🐱 Não consegui abrir esse link do Spotify. Se for playlist, ela precisa ser pública (não funciona com playlists privadas nem com as feitas pelo Spotify, tipo \"Daily Mix\").",
   "youtube-cota": "🐱 A cota grátis do YouTube de hoje acabou. Amanhã volta! Enquanto isso, links diretos do YouTube funcionam.",
 }[e.message] || "🐱 Deu um erro falando com o Spotify/YouTube (" + e.message + "). Tenta de novo daqui a pouco.");
@@ -758,6 +777,7 @@ app.get("/auth/config", (req, res) => {
     senha: !!config.senha,
     redirectUri: redirectUri(req),
     convite: inviteLink,
+    fixo: linkFixo, // endereco que nao muda (VPS): o convite nao precisa de atalho
     bridge: bridgeStatus(),
     discordApp: config.discordBot?.appId || null,
   });
@@ -1583,8 +1603,71 @@ io.on("connection", (socket) => {
     reply({ ok: true });
   });
 
+  // ---------- bots do servidor (KittyBot e Ponte com o Discord) ----------
+  // Rodam aqui no servidor; so a dona configura. As chaves nunca voltam para o navegador, so "tem / nao tem".
+  const botsInfo = () => ({
+    kitty: { youtube: !!config.youtubeKey, spotify: !!(config.spotifyClientId && config.spotifyClientSecret), spotifyId: config.spotifyClientId || "" },
+    ponte: { configured: !!config.discordBot?.token, guildName: config.discordBot?.guildName || "", bot: config.discordBot?.bot || "", ...bridgeStatus() },
+  });
+  const ownerOnly = (ack) => {
+    const reply = (x) => typeof ack === "function" && ack(x);
+    if (!me.owner) { reply({ ok: false, erro: "Só a dona do servidor mexe nos bots." }); return null; }
+    return reply;
+  };
+  const saveConfig = () => { try { fs.writeFileSync(configPath, JSON.stringify(config, null, 2)); } catch (e) { log("Nao salvei o config: " + e.message); } };
+  socket.on("bots-get", (ack) => { const reply = ownerOnly(ack); if (reply) reply({ ok: true, ...botsInfo() }); });
+  socket.on("kitty-save", async (data, ack) => {
+    const reply = ownerOnly(ack); if (!reply) return;
+    data = data && typeof data === "object" ? data : {};
+    const next = {
+      youtubeKey: clean(data.youtubeKey, 200) || config.youtubeKey || "",
+      spotifyId: clean(data.spotifyId, 200) || config.spotifyClientId || "",
+      spotifySecret: clean(data.spotifySecret, 200) || config.spotifyClientSecret || "",
+    };
+    const test = await testKittyKeys(next);
+    if (next.youtubeKey && test.youtube === false) return reply({ ok: false, erro: "A chave do YouTube não funcionou. Confere se copiou inteira e se ativou a \"YouTube Data API v3\" no projeto." });
+    if (next.spotifyId && test.spotify === false) return reply({ ok: false, erro: "O Client ID / Secret do Spotify não funcionaram. Confere no painel do Spotify for Developers." });
+    Object.assign(config, { youtubeKey: next.youtubeKey, spotifyClientId: next.spotifyId, spotifyClientSecret: next.spotifySecret });
+    spToken = null;
+    saveConfig();
+    reply({ ok: true, ...botsInfo() });
+  });
+  socket.on("kitty-clear", (ack) => {
+    const reply = ownerOnly(ack); if (!reply) return;
+    delete config.youtubeKey; delete config.spotifyClientId; delete config.spotifyClientSecret;
+    spToken = null;
+    saveConfig();
+    reply({ ok: true, ...botsInfo() });
+  });
+  socket.on("ponte-check", async (token, ack) => {
+    const reply = ownerOnly(ack); if (!reply) return;
+    const t = clean(token, 200) || config.discordBot?.token;
+    if (!t) return reply({ ok: false, erro: "Cole o token do bot." });
+    try { const { checkToken } = await import("./bridge.js"); reply({ ok: true, ...(await checkToken(t)) }); }
+    catch (e) { reply({ ok: false, erro: e.message }); }
+  });
+  socket.on("ponte-save", async (data, ack) => {
+    const reply = ownerOnly(ack); if (!reply) return;
+    data = data && typeof data === "object" ? data : {};
+    const t = clean(data.token, 200) || config.discordBot?.token;
+    const guildId = clean(data.guildId, 40);
+    if (!t || !guildId) return reply({ ok: false, erro: "Falta o token ou o servidor." });
+    config.discordBot = { token: t, guildId, guildName: clean(data.guildName, 100), bot: clean(data.bot, 100), appId: clean(data.appId, 40) || config.discordBot?.appId || null };
+    saveConfig();
+    await startBridgeFromConfig();
+    const st = bridgeStatus();
+    reply(st.erro ? { ok: false, erro: st.erro, ...botsInfo() } : { ok: true, ...botsInfo() });
+  });
+  socket.on("ponte-clear", async (ack) => {
+    const reply = ownerOnly(ack); if (!reply) return;
+    delete config.discordBot;
+    saveConfig();
+    await startBridgeFromConfig();
+    reply({ ok: true, ...botsInfo() });
+  });
+
   // ---------- personalizar o servidor: nome, foto e capa ----------
-  const serverInfo = () => ({ name: config.nomeDoServidor || "Lobby", icon: db.serverIcon || null, banner: db.serverBanner || null });
+  const serverInfo =() => ({ name: config.nomeDoServidor || "Lobby", icon: db.serverIcon || null, banner: db.serverBanner || null });
   socket.on("server-name", (name, ack) => {
     const reply = (x) => typeof ack === "function" && ack(x);
     const n = clean(name, 40);
@@ -1967,6 +2050,7 @@ if (opts.tunnel) await startTunnel();
 const fixedUrl = (opts.publicUrl || process.env.PUBLIC_URL || "").replace(/\/$/, "");
 if (!opts.tunnel && /^https:\/\//.test(fixedUrl)) {
   inviteLink = fixedUrl;
+  linkFixo = true;
   log("Endereco fixo: " + inviteLink + " · codigo " + config.codigo);
   opts.onLink?.(inviteLink);
   if (process.env.ANNOUNCE === "1") {

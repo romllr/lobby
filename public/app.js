@@ -3162,6 +3162,7 @@ function renderBans() {
 }
 function showServerPane(name) {
   if (name === "bans") renderBans();
+  if (name === "bots") renderBots();
   document.querySelectorAll("#serverSettings .tabs button").forEach((b) => b.classList.toggle("on", b.dataset.pane === name));
   document.querySelectorAll("#serverSettings .pane").forEach((p) => (p.hidden = p.dataset.pane !== name));
   $("#srvSetTitle").textContent = document.querySelector(`#serverSettings .tabs button[data-pane="${name}"]`)?.textContent || "";
@@ -3174,8 +3175,97 @@ function openServerSettings() {
   renderServerBanner();
   renderRoleEditor();
   renderServerIcon();
+  $("#srvBotsTab").hidden = !isServerOwner();
+  if ($("#srvBotsTab").hidden && !document.querySelector('#serverSettings .pane[data-pane="bots"]').hidden) showServerPane("geral");
   $("#serverSettings").showModal();
 }
+
+// ---------- bots do servidor (so a dona): KittyBot e Ponte com o Discord ----------
+// Antes ficavam na tela inicial do app de PC; com o servidor na VPS eles rodam la, entao a configuracao vem para ca.
+const isServerOwner = () => !!(S.me?.owner || (S.me?.uid && S.me.uid === S.roles?.owner));
+const botAsk = (ev, ...args) => new Promise((res) => {
+  const t = setTimeout(() => res({ ok: false, erro: "O servidor não respondeu. Tenta de novo." }), 20000);
+  S.socket.emit(ev, ...args, (r) => { clearTimeout(t); res(r || { ok: false, erro: "Sem resposta do servidor." }); });
+});
+const botMsg = (sel, text, err = false) => { const p = $(sel); p.textContent = text || ""; p.classList.toggle("error", !!err); };
+let pnCheck = null;
+function paintBots(b) {
+  if (!b?.kitty) return;
+  const k = b.kitty, p = b.ponte;
+  $("#kbState").textContent = k.youtube || k.spotify ? "com chaves" : "sem chaves";
+  $("#kbClear").hidden = !k.youtube && !k.spotify;
+  $("#kbYt").placeholder = k.youtube ? "Chave salva (cole outra para trocar)" : "AIza...";
+  $("#kbSpId").value = k.spotifyId || "";
+  $("#kbSpSecret").placeholder = k.spotify ? "Secret salvo (cole outro para trocar)" : "";
+  $("#pnState").textContent = p.on ? "ligada" : p.configured ? "configurada, desligada" : "desligada";
+  $("#pnClear").hidden = !p.configured;
+  $("#pnToken").placeholder = p.configured ? "Token salvo (cole outro para trocar)" : "Token do bot";
+  if (p.erro) botMsg("#pnMsg", p.erro, true);
+  else if (p.on) botMsg("#pnMsg", `Ligada: os canais de texto são os do servidor "${p.guild}" no Discord.`);
+}
+async function renderBots() {
+  if (!isServerOwner()) return;
+  botMsg("#kbMsg", "A cota grátis do YouTube dá umas 100 músicas novas por dia. Músicas repetidas não gastam.");
+  botMsg("#pnMsg", "");
+  const r = await botAsk("bots-get");
+  if (!r.ok) return botMsg("#kbMsg", r.erro, true);
+  paintBots(r);
+}
+$("#kbSave").onclick = async () => {
+  $("#kbSave").disabled = true;
+  botMsg("#kbMsg", "Testando as chaves...");
+  const r = await botAsk("kitty-save", { youtubeKey: $("#kbYt").value, spotifyId: $("#kbSpId").value, spotifySecret: $("#kbSpSecret").value });
+  $("#kbSave").disabled = false;
+  if (!r.ok) return botMsg("#kbMsg", r.erro, true);
+  $("#kbYt").value = ""; $("#kbSpSecret").value = "";
+  paintBots(r);
+  botMsg("#kbMsg", r.kitty.spotify ? "KittyBot pronta: Spotify (músicas, playlists e álbuns)!" : "Salvo!");
+};
+$("#kbClear").onclick = async () => {
+  if (!(await LobbyUI.confirm("A KittyBot volta a buscar sem chave (mais lenta).", { title: "Apagar as chaves?", ok: "Apagar", danger: true }))) return;
+  const r = await botAsk("kitty-clear");
+  if (!r.ok) return botMsg("#kbMsg", r.erro, true);
+  paintBots(r);
+  botMsg("#kbMsg", "Chaves apagadas.");
+};
+async function checkPonte() {
+  botMsg("#pnMsg", "Verificando...");
+  const r = await botAsk("ponte-check", $("#pnToken").value);
+  if (!r.ok) { $("#pnStep2").hidden = true; $("#pnSave").disabled = true; return botMsg("#pnMsg", r.erro, true); }
+  pnCheck = r;
+  $("#pnStep2").hidden = false;
+  $("#pnBot").textContent = `Bot: ${r.bot}.` + (r.contentIntent ? "" : " ⚠ Falta ligar o Message Content Intent na aba Bot!");
+  $("#pnBot").classList.toggle("error", !r.contentIntent);
+  $("#pnInvite").href = r.invite || "#";
+  const sel = $("#pnGuild");
+  sel.innerHTML = "";
+  for (const g of r.guilds || []) sel.append(Object.assign(document.createElement("option"), { value: g.id, textContent: g.name }));
+  if (!r.guilds?.length) sel.append(Object.assign(document.createElement("option"), { value: "", textContent: "O bot ainda não está em nenhum servidor" }));
+  $("#pnSave").disabled = !r.guilds?.length;
+  botMsg("#pnMsg", r.guilds?.length ? "Escolha o servidor e salve." : "Convide o bot e depois clique em Atualizar.");
+}
+$("#pnCheck").onclick = checkPonte;
+$("#pnRefresh").onclick = checkPonte;
+$("#pnSave").onclick = async () => {
+  const sel = $("#pnGuild");
+  if (!sel.value) return;
+  $("#pnSave").disabled = true;
+  botMsg("#pnMsg", "Ligando a ponte...");
+  const r = await botAsk("ponte-save", { token: $("#pnToken").value, guildId: sel.value, guildName: sel.selectedOptions[0].textContent, bot: pnCheck?.bot, appId: pnCheck?.appId });
+  $("#pnSave").disabled = false;
+  if (r.kitty) paintBots(r);
+  if (!r.ok) return botMsg("#pnMsg", r.erro, true);
+  $("#pnToken").value = "";
+  $("#pnStep2").hidden = true;
+  toast("Ponte ligada!");
+};
+$("#pnClear").onclick = async () => {
+  if (!(await LobbyUI.confirm("Os canais de texto voltam a ser os do Lobby.", { title: "Desligar a ponte?", ok: "Desligar", danger: true }))) return;
+  const r = await botAsk("ponte-clear");
+  if (!r.ok) return botMsg("#pnMsg", r.erro, true);
+  paintBots(r);
+  botMsg("#pnMsg", "Ponte desligada.");
+};
 // =====================================================================
 // CARGOS COMO NO DISCORD (2026-11-30): lista com membros e busca; editor com a lista a esquerda
 // e as abas Exibicao, Permissoes e Membros, com a barra de "alteracoes nao salvas"
@@ -4641,8 +4731,13 @@ $("#aPttKey").onclick = () => {
 
 // ---------- convite e app de PC ----------
 async function setupInvite() {
-  let link = null, codigo = null;
-  try { const c = await (await fetch("/auth/config")).json(); link = c.convite; codigo = c.codigo; } catch {}
+  let link = null, codigo = null, fixo = false;
+  try { const c = await (await fetch("/auth/config")).json(); link = c.convite; codigo = c.codigo; fixo = !!c.fixo; } catch {}
+  // servidor na VPS: o endereco nao muda mais, entao o link basta e o atalho perde o sentido
+  if (fixo && link) {
+    $("#invLinkLabel").textContent = "No navegador (endereço fixo, pode salvar nos favoritos)";
+    $("#invShortcutBox").hidden = true;
+  }
   if (!link && location.hostname.endsWith("trycloudflare.com")) link = location.origin;
   const b = $("#inviteBtn");
   b.hidden = !codigo;
