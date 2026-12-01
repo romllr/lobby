@@ -54,6 +54,7 @@ const check = (ok, msg) => { console.log((ok ? "ok    " : "FALHOU") + " " + msg)
   check(s.p.degradationPreference === "maintain-framerate", "60 FPS segura a fluidez");
 }
 // 4) nenhuma faixa de tela marcada como "detail" (no PC sem folga o WebRTC derrubava os FPS)
-check(!/contentHint = [^;]*"detail"/.test(app) && !/"maintain-resolution"/.test(app), "tela sempre \"motion\" + maintain-framerate no app.js");
+const code = app.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n"); // so codigo, sem comentarios
+check(!/contentHint = [^;]*"detail"/.test(code) && !/"maintain-resolution"/.test(code), "tela sempre \"motion\" + maintain-framerate no app.js");
 console.log(fail ? "RESULTADO: FALHOU" : "RESULTADO: OK");
 process.exit(fail ? 1 : 0);
