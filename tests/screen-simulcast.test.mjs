@@ -43,7 +43,7 @@ const check = (ok, msg) => { console.log((ok ? "ok    " : "FALHOU") + " " + msg)
   await tune(s);
   const e = s.p.encodings[0];
   check(e.scaleResolutionDownBy === 1 && e.maxBitrate === 3500000 && e.maxFramerate === 30, "conexao direta: uma camada ajustada como antes");
-  check(s.p.degradationPreference === "maintain-resolution", "30 FPS prioriza nitidez");
+  check(s.p.degradationPreference === "maintain-framerate", "30 FPS segura a fluidez (SHARE_FLUIDO: nunca derruba FPS para manter resolucao)");
 }
 // 3) sem encodings (navegador ainda nao preencheu)
 {
@@ -51,6 +51,9 @@ const check = (ok, msg) => { console.log((ok ? "ok    " : "FALHOU") + " " + msg)
   const s = sender(undefined);
   await tune(s);
   check(s.p.encodings?.[0]?.maxBitrate === 9000000, "sem encodings: cria uma e ajusta");
+  check(s.p.degradationPreference === "maintain-framerate", "60 FPS segura a fluidez");
 }
+// 4) nenhuma faixa de tela marcada como "detail" (no PC sem folga o WebRTC derrubava os FPS)
+check(!/contentHint = [^;]*"detail"/.test(app) && !/"maintain-resolution"/.test(app), "tela sempre \"motion\" + maintain-framerate no app.js");
 console.log(fail ? "RESULTADO: FALHOU" : "RESULTADO: OK");
 process.exit(fail ? 1 : 0);

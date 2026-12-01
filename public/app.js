@@ -5128,7 +5128,7 @@ const Sfu = {
         screenShareSimulcastLayers: [new L.VideoPreset(1280, 720, 2500 * 1000, Math.min(fps, 30))],
         videoCodec: "h264", backupCodec: false, // H.264 sempre: quase todo PC decodifica no chip de video (VP9 travava em PC mais fraco)
         screenShareEncoding: { maxBitrate: (SHARE_KBPS[res]?.[fps] || 4500) * 1000, maxFramerate: fps, priority: "high" },
-        degradationPreference: fps >= 60 ? "maintain-framerate" : "maintain-resolution",
+        degradationPreference: "maintain-framerate", // sempre fluidez (ver SHARE_FLUIDO)
       }),
       screenAudio: () => ({ source: S.ScreenShareAudio, name: V.screen.id, red: false, dtx: false, forceStereo: true, audioPreset: { maxBitrate: 128000 } }),
     };
@@ -5282,15 +5282,17 @@ async function tuneScreenSender(sender) {
     enc.maxFramerate = fps;
     enc.scaleResolutionDownBy = 1;
     for (const e of p.encodings) e.priority = e.networkPriority = "high";
-    // 60 FPS = jogo/video (prioriza fluidez); menos FPS = texto/codigo (prioriza nitidez)
-    p.degradationPreference = fps >= 60 ? "maintain-framerate" : "maintain-resolution";
+    // SHARE_FLUIDO (01-12-2026): sempre fluidez. Com "maintain-resolution" + "detail", quando o PC de quem transmite
+    // fica sem folga (jogo aberto) o WebRTC mantinha a resolucao e derrubava os FPS (medido: 14 FPS com a CPU cheia,
+    // 12 FPS na live do Heck). Com "maintain-framerate" + "motion" segura 30 FPS e so baixa a resolucao se precisar.
+    p.degradationPreference = "maintain-framerate";
     await sender.setParameters(p);
   } catch (e) { console.warn("qualidade da tela", e); }
 }
 async function applyShareQuality() {
   const track = V.screen?.getVideoTracks()[0];
   if (!track) return;
-  track.contentHint = shareCfg().fps >= 60 ? "motion" : "detail";
+  track.contentHint = "motion"; // SHARE_FLUIDO
   await track.applyConstraints(screenConstraints()).catch(() => {});
   retuneScreenSenders();
 }
@@ -5401,7 +5403,7 @@ async function switchScreenSource() {
     if (!V.screen) { fresh.getTracks().forEach((t) => t.stop()); return; } // parou de transmitir enquanto escolhia
     const track = fresh.getVideoTracks()[0];
     if (!track) { fresh.getTracks().forEach((t) => t.stop()); return; }
-    track.contentHint = shareCfg().fps >= 60 ? "motion" : "detail";
+    track.contentHint = "motion"; // SHARE_FLUIDO
     await track.applyConstraints(screenConstraints()).catch(() => {});
     const old = V.screen.getVideoTracks()[0];
     for (const p of V.peers.values()) if (p.senders.screen) { await p.senders.screen.replaceTrack(track).catch(() => {}); tuneScreenSender(p.senders.screen); }
@@ -5494,7 +5496,7 @@ async function toggleScreen() {
     } catch { V.screenSrc = null; stopScreenAudio(); return; }
   }
   const track = V.screen.getVideoTracks()[0];
-  track.contentHint = shareCfg().fps >= 60 ? "motion" : "detail";
+  track.contentHint = "motion"; // SHARE_FLUIDO
   await track.applyConstraints(screenConstraints()).catch(() => {});
   track.onended = stopScreen;
   syncDrawOverlay();
