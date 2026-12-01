@@ -6971,10 +6971,40 @@ setInterval(async () => {
         perdidoPct: +(100 * dl / Math.max(1, dr + dl)).toFixed(1), remendoPct: +(100 * (cur.conc - prev.conc) / Math.max(1, dt)).toFixed(1),
         atrasoMs: Math.round(1000 * r.jitterBufferDelay / Math.max(1, r.jitterBufferEmittedCount)), jitterMs: Math.round(1000 * (r.jitter || 0)),
         idaVoltaMs: rtt == null ? null : Math.round(rtt * 1000), perdaDoMeuPct: lostOut == null ? null : +(100 * lostOut).toFixed(1),
-        rede, modo: p.sfu ? "servidor" : "direto", meuMic: Math.round(Mic.level), ia: Mic.aiOn ? Mic.aiFallback || "leve" : "nao", volume: +p.audioEl.volume.toFixed(2),
+        rede, modo: p.sfu ? "servidor" : "direto", meuMic: Math.round(Mic.level), ia: realNoiseMode(), volume: +p.audioEl.volume.toFixed(2),
       });
     } catch {}
   }
+}, 60000);
+// filtro de ruido que esta rodando de verdade (antes o registro dizia "leve" para qualquer IA)
+function realNoiseMode() {
+  if (!Mic.rnn) return "nao";
+  return Object.entries(Mic.nodes || {}).find(([, n]) => n === Mic.rnn)?.[0] || "?";
+}
+// minha voz (01-12-2026): a voz do Heck saia a ~68% da velocidade real (7,6 s de som em 11,3 s, sem perda na rede).
+// O microfone passa pelo motor de audio (AudioContext), que anda no relogio do dispositivo de saida: se ele atrasa,
+// a voz sai devagar e picotada para todos. So mede (nao muda nada no audio): ritmo do motor, quanto da minha voz sai.
+const myVoice = { ctxT: 0, wallT: 0, sent: 0, at: 0 };
+setInterval(async () => {
+  if (!V.channel || !V.audioCtx) { myVoice.at = 0; return; }
+  try {
+    const ctx = V.audioCtx, now = performance.now();
+    let sent = null;
+    try {
+      const snd = Sfu.on() ? Sfu.room?.localParticipant?.getTrackPublication?.(Sfu.lib.Track.Source.Microphone)?.track?.sender : null;
+      if (snd) (await snd.getStats()).forEach((x) => { if (x.type === "outbound-rtp" && x.kind === "audio") sent = x.packetsSent; });
+    } catch {}
+    if (myVoice.at) {
+      const wall = (now - myVoice.wallT) / 1000, ctxAdv = ctx.currentTime - myVoice.ctxT;
+      diag("minha-voz", {
+        motorPct: +(100 * ctxAdv / Math.max(0.001, wall)).toFixed(1),
+        envioPct: sent == null || !myVoice.sent ? null : +(100 * (sent - myVoice.sent) / Math.max(1, wall * 50)).toFixed(1),
+        taxa: ctx.sampleRate, estado: ctx.state, latSaidaMs: Math.round(1000 * (ctx.outputLatency || 0)), latBaseMs: Math.round(1000 * (ctx.baseLatency || 0)),
+        saida: audioCfg().outputId ? "escolhida" : "padrao", ia: realNoiseMode(), aiTroca: Mic.aiFallback || "", meuMic: Math.round(Mic.level),
+      });
+    }
+    Object.assign(myVoice, { ctxT: ctx.currentTime, wallT: now, sent: sent ?? myVoice.sent, at: Date.now() });
+  } catch {}
 }, 60000);
 // nivel de uma faixa de audio: o mais alto em ~1 s
 function levelOf(track, ms = 1200) {
