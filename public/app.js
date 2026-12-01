@@ -6976,6 +6976,42 @@ setInterval(async () => {
     } catch {}
   }
 }, 60000);
+// ---------- protecao da voz (01-12-2026) ----------
+// A voz do Heck saia a ~68% da velocidade real (7,6 s de som em 11,3 s, sem perda na rede): picotada e robotica
+// para todos. A cada 5 s confere quanto da minha voz saiu de verdade (pacotes enviados; 50 por segundo = 100%).
+// Abaixo de 90% por 15 s seguidos: filtro mais leve (forte -> leve -> navegador). Quem esta bem fica sempre
+// perto de 100% (medido 99,6%), entao para essas pessoas nada muda.
+const VOICE_LOW_PCT = 90, VOICE_LOW_TICKS = 3;
+const VOICE_NEXT_FILTER = { forte: "leve", ultra: "leve", leve: "navegador" };
+function voiceGuardStep(g, sent, now) {
+  if (sent == null || g.t == null || sent < g.last) { Object.assign(g, { t: now, last: sent ?? 0, low: 0 }); return null; }
+  const pct = (100 * (sent - g.last)) / Math.max(1, (now - g.t) / 20);
+  Object.assign(g, { t: now, last: sent, low: pct < VOICE_LOW_PCT ? g.low + 1 : 0 });
+  if (g.low < VOICE_LOW_TICKS) return null;
+  g.low = 0;
+  return Math.round(pct);
+}
+const VoiceGuard = { t: null, last: 0, low: 0 };
+setInterval(async () => {
+  const reset = () => Object.assign(VoiceGuard, { t: null, last: 0, low: 0 });
+  if (!V.channel || !Sfu.on() || !Mic.raw || noiseMode(audioCfg()) !== "ia") return reset();
+  try {
+    const pub = Sfu.room?.localParticipant?.getTrackPublication?.(Sfu.lib.Track.Source.Microphone);
+    const snd = pub?.track?.sender;
+    if (!snd || pub.isMuted) return reset(); // mutado: nao manda nada de proposito
+    let sent = null;
+    (await snd.getStats()).forEach((x) => { if (x.type === "outbound-rtp" && x.kind === "audio") sent = x.packetsSent; });
+    const pct = voiceGuardStep(VoiceGuard, sent, performance.now());
+    if (pct == null) return;
+    const cur = Mic.aiFallback || "forte", next = VOICE_NEXT_FILTER[cur];
+    diag("voz-protecao", { envioPct: pct, de: cur, para: next || "nada (ja no mais leve)" });
+    if (!next) return;
+    Mic.aiFallback = next;
+    if (Mic.raw) Mic.openDevice();
+    toast("Seu PC ficou sem folga e a sua voz estava picotando: troquei o filtro de ruído para um mais leve.");
+  } catch {}
+}, 5000);
+
 // filtro de ruido que esta rodando de verdade (antes o registro dizia "leve" para qualquer IA)
 function realNoiseMode() {
   if (!Mic.rnn) return "nao";
