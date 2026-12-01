@@ -219,6 +219,10 @@ function connect() {
   S.socket = socket;
 
   socket.on("connect_error", (err) => {
+    // ja estava dentro e o servidor so caiu/reiniciou: o socket.io tenta de novo sozinho (active = true).
+    // Desligar aqui deixava a pessoa presa em "reconectando..." para sempre (01-12-2026).
+    // Senha/ban/sessao vem recusados pelo servidor (active = false) e continuam caindo no login.
+    if (S.me && socket.active) return;
     socket.disconnect();
     if (err.message === "senha") showLogin(pass ? "Senha errada." : "");
     else if (err.message === "tentativas") showLogin("Muitas senhas erradas seguidas. Espere 15 minutos e tente de novo.");
