@@ -8129,6 +8129,26 @@ setInterval(async () => {
     box.title = kbps < 1500 ? "Chegando pouca internet: a imagem fica borrada. Pode ser a internet de quem transmite (upload) ou a sua." : "Qualidade da transmissão chegando para você";
     if (Sfu.on()) Sfu.watchQuality(tr.id, st, kbps, t);
   }
+  // quem transmite: registro a cada 30 s (codificador, o que limita, FPS capturado e enviado por camada)
+  // para achar onde a live trava (01-12-2026: chegava a 12 FPS nas duas camadas, sem perda na rede)
+  if (V.screen && Date.now() - (ShareStats.txLogAt || 0) > 30000) {
+    ShareStats.txLogAt = Date.now();
+    const camadas = [], cap = {};
+    for (const r of reports) r.forEach((x) => {
+      if (x.type === "media-source" && x.kind === "video") Object.assign(cap, { capFps: Math.round(x.framesPerSecond || 0), capAlt: x.height || 0 });
+      if (x.type === "outbound-rtp" && x.kind === "video") {
+        const d = x.qualityLimitationDurations || {}, tot = Object.values(d).reduce((a, b) => a + b, 0) || 1;
+        camadas.push({ rid: x.rid || "-", alt: x.frameHeight || 0, fps: Math.round(x.framesPerSecond || 0), limita: x.qualityLimitationReason || "?",
+          cpuPct: Math.round((100 * (d.cpu || 0)) / tot), redePct: Math.round((100 * (d.bandwidth || 0)) / tot),
+          enc: x.encoderImplementation || "?", placa: x.powerEfficientEncoder ?? "?", msPorQuadro: x.framesEncoded ? +((1000 * (x.totalEncodeTime || 0)) / x.framesEncoded).toFixed(1) : 0 });
+      }
+    });
+    const { res, fps } = shareCfg();
+    // o registro do servidor so guarda texto/numero: uma linha curta por camada
+    const linhas = {};
+    camadas.slice(0, 3).forEach((c, i) => { linhas["c" + i] = `${c.rid} ${c.alt}p ${c.fps}fps lim=${c.limita} cpu${c.cpuPct}% rede${c.redePct}% ${c.msPorQuadro}ms/q placa=${c.placa} ${c.enc}`; });
+    diag("tx-tela", { modo: Sfu.on() ? "servidor" : "direto", pedido: res + "p" + fps, ...cap, ...linhas });
+  }
   // quem transmite: a internet esta limitando?
   if (V.screen) {
     let lim = false;
