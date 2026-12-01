@@ -5178,8 +5178,6 @@ function preferScreenCodec(pc, sender) {
     const caps = RTCRtpReceiver.getCapabilities?.("video")?.codecs;
     if (!tx?.setCodecPreferences || !caps) return;
     const fm = (c) => c.sdpFmtpLine || "";
-    // tela com texto (15/30 FPS): VP9 fica bem mais nitido que o H.264 quando a internet aperta (nao quadricula);
-    // 60 FPS (jogo): H.264 na placa de video, que aguenta o movimento sem pesar o PC
     const h264 = (c) => (/profile-level-id=64/.test(fm(c)) ? 0 : /packetization-mode=1/.test(fm(c)) ? 1 : 2);
     // H.264 sempre primeiro: quase todo PC codifica e decodifica no chip de video (VP9 pesava em PC mais fraco)
     const rank = (c) => (/h264/i.test(c.mimeType) ? h264(c) : /vp9/i.test(c.mimeType) ? 3 : /av1/i.test(c.mimeType) ? 7 : /vp8/i.test(c.mimeType) ? 8 : 9);
