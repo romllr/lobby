@@ -5271,10 +5271,17 @@ async function tuneScreenSender(sender) {
   try {
     const p = sender.getParameters();
     if (!p.encodings?.length) p.encodings = [{}];
-    p.encodings[0].maxBitrate = (SHARE_KBPS[res]?.[fps] || 4500) * 1000;
-    p.encodings[0].maxFramerate = fps;
-    p.encodings[0].scaleResolutionDownBy = 1;
-    p.encodings[0].priority = p.encodings[0].networkPriority = "high";
+    // servidor de midia (simulcast): ha uma camada 720p + a principal. So a principal (a de maior resolucao) recebe
+    // o ajuste; mexer na 720p a transformava em outra 1080p e o PC de quem transmite codificava duas (01-12-2026)
+    let top = 0;
+    p.encodings.forEach((e, i) => { if ((e.scaleResolutionDownBy || 1) < (p.encodings[top].scaleResolutionDownBy || 1)) top = i; });
+    // escalas iguais (ainda nao preenchidas): o LiveKit ordena da menor para a maior, a principal e a ultima
+    if (p.encodings.every((e) => (e.scaleResolutionDownBy || 1) === (p.encodings[0].scaleResolutionDownBy || 1))) top = p.encodings.length - 1;
+    const enc = p.encodings[top];
+    enc.maxBitrate = (SHARE_KBPS[res]?.[fps] || 4500) * 1000;
+    enc.maxFramerate = fps;
+    enc.scaleResolutionDownBy = 1;
+    for (const e of p.encodings) e.priority = e.networkPriority = "high";
     // 60 FPS = jogo/video (prioriza fluidez); menos FPS = texto/codigo (prioriza nitidez)
     p.degradationPreference = fps >= 60 ? "maintain-framerate" : "maintain-resolution";
     await sender.setParameters(p);
