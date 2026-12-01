@@ -4806,6 +4806,21 @@ function audioCtx() {
   if (V.audioCtx.state === "suspended") V.audioCtx.resume();
   return V.audioCtx;
 }
+// motor de audio SO do microfone (01-12-2026): a voz do Heck saia a ~70% da velocidade real (35 pacotes/s, 0% de perda).
+// O microfone rodava no motor acima, que segue o relogio da saida de som escolhida (fone/caixa): se o relogio dela
+// atrasa ou trava, a voz enviada atrasa junto. Este motor nao toca em nenhum aparelho ({type:"none"}): anda no
+// relogio do sistema, em tempo real, seja qual for o fone/caixa. Nunca recebe o setSinkId da saida escolhida.
+function micCtx() {
+  if (!Mic.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try { Mic.ctx = new AC({ sampleRate: 48000, latencyHint: "interactive", sinkId: { type: "none" } }); }
+    catch { try { Mic.ctx = new AC({ sampleRate: 48000, latencyHint: "interactive" }); } catch { Mic.ctx = new AC(); } }
+    // navegador que aceita a opcao mas ignora: tenta pelo metodo
+    if (typeof Mic.ctx.sinkId !== "object" && Mic.ctx.setSinkId) Mic.ctx.setSinkId({ type: "none" }).catch(() => {});
+  }
+  if (Mic.ctx.state === "suspended") Mic.ctx.resume();
+  return Mic.ctx;
+}
 // Sons de interface do Lobby: sintetizados aqui mesmo (originais, estilo "plin" curto e redondo).
 // Cada som e uma sequencia de notas: [frequencia Hz, quando comeca (s), duracao (s), volume relativo]
 const SFX = {
@@ -6352,7 +6367,7 @@ const noiseMode = (c) => (c.noise === false || c.noiseMode === "off" ? "off" : c
 
 // Microfone: aparelho -> volume de entrada -> portao (sensibilidade/PTT) -> o que os amigos recebem
 const Mic = {
-  raw: null, src: null, inGain: null, gate: null, dest: null, an: null, buf: null, timer: null,
+  ctx: null, raw: null, src: null, inGain: null, gate: null, dest: null, an: null, buf: null, timer: null,
   open: false, level: -100, holdUntil: 0, floor: -70, _ptt: false, monitor: null, users: 0, wgate: false, building: null,
 
   // aperte-para-falar: avisa o portao no motor de audio na hora
@@ -6367,7 +6382,7 @@ const Mic = {
 
   async start() {
     this.users++;
-    const ctx = audioCtx();
+    const ctx = micCtx();
     if (!this.dest) { this.building ||= this.build(ctx); await this.building; }
     this.applyGain();
     if (!this.raw) await this.openDevice();
@@ -6422,7 +6437,7 @@ const Mic = {
     if (mode !== "forte" && mode !== "leve" && mode !== "ultra") return null;
     if (this.nodes[mode] !== undefined) return this.nodes[mode];
     this.nodes[mode] = null;
-    const ctx = audioCtx();
+    const ctx = micCtx();
     if (ctx.sampleRate !== 48000 || !ctx.audioWorklet) return null;
     try {
       if (mode === "ultra") {
@@ -6486,10 +6501,10 @@ const Mic = {
     this.src?.disconnect();
     this.raw?.getTracks().forEach((t) => t.stop());
     this.raw = raw;
-    this.src = raw ? audioCtx().createMediaStreamSource(raw) : null;
+    this.src = raw ? micCtx().createMediaStreamSource(raw) : null;
     for (const n of Object.values(this.nodes)) { try { n?.disconnect(); } catch {} }
     this.rnn = rnn;
-    const ctx = audioCtx();
+    const ctx = micCtx();
     // corta o zumbido grave (ventilador, ar-condicionado, fonte do PC) antes da IA
     if (!this.hp) { this.hp = ctx.createBiquadFilter(); this.hp.type = "highpass"; this.hp.frequency.value = 85; this.hp.Q.value = 0.7; }
     // ajuste automatico de volume DEPOIS da IA (como no Discord): leva a fala para um volume certo,
@@ -6518,7 +6533,7 @@ const Mic = {
     if (this.agc !== undefined) return this.agc;
     this.agc = null;
     try {
-      const ctx = audioCtx();
+      const ctx = micCtx();
       await ctx.audioWorklet.addModule("/vendor/agc/agc-worklet.js");
       this.agc = new AudioWorkletNode(ctx, "lobby-agc", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit", processorOptions: { target: -17, maxGain: 30, floor: -56 } });
     } catch (e) { console.warn("ajuste de volume", e); this.agc = null; }
@@ -6568,15 +6583,16 @@ const Mic = {
     }
     if (want !== this.open) {
       this.open = want;
-      this.gate.gain.setTargetAtTime(want ? 1 : 0, audioCtx().currentTime, want ? 0.003 : 0.08);
+      this.gate.gain.setTargetAtTime(want ? 1 : 0, micCtx().currentTime, want ? 0.003 : 0.08);
     }
     Meter.update();
   },
 
   // ouvir o proprio microfone (teste)
   setMonitor(on) {
-    if (on && !this.monitor) { this.monitor = audioCtx().createGain(); this.gate.connect(this.monitor).connect(audioCtx().destination); }
-    if (!on && this.monitor) { this.monitor.disconnect(); try { this.gate.disconnect(this.monitor); } catch {} this.monitor = null; }
+    // o microfone roda no motor proprio (sem saida de som): para ouvir, a voz pronta vai para o motor dos sons
+    if (on && !this.monitor && this.dest) { this.monitor = audioCtx().createMediaStreamSource(this.dest.stream); this.monitor.connect(audioCtx().destination); }
+    if (!on && this.monitor) { try { this.monitor.disconnect(); } catch {} this.monitor = null; }
   },
 };
 
@@ -7026,11 +7042,13 @@ function realNoiseMode() {
 // minha voz (01-12-2026): a voz do Heck saia a ~68% da velocidade real (7,6 s de som em 11,3 s, sem perda na rede).
 // O microfone passa pelo motor de audio (AudioContext), que anda no relogio do dispositivo de saida: se ele atrasa,
 // a voz sai devagar e picotada para todos. So mede (nao muda nada no audio): ritmo do motor, quanto da minha voz sai.
-const myVoice = { ctxT: 0, wallT: 0, sent: 0, at: 0 };
+// Desde 01-12-2026 o microfone tem motor proprio (micCtx): motorPct = motor do microfone, saidaPct = motor dos sons
+// (segue o fone/caixa). saidaPct baixo com motorPct ~100 = a saida de som atrasa, mas a voz ja nao sofre com isso.
+const myVoice = { ctxT: 0, outT: 0, wallT: 0, sent: 0, at: 0 };
 setInterval(async () => {
-  if (!V.channel || !V.audioCtx) { myVoice.at = 0; return; }
+  if (!V.channel || !(Mic.ctx || V.audioCtx)) { myVoice.at = 0; return; }
   try {
-    const ctx = V.audioCtx, now = performance.now();
+    const ctx = Mic.ctx || V.audioCtx, out = V.audioCtx, now = performance.now();
     let sent = null;
     try {
       const snd = Sfu.on() ? Sfu.room?.localParticipant?.getTrackPublication?.(Sfu.lib.Track.Source.Microphone)?.track?.sender : null;
@@ -7040,12 +7058,13 @@ setInterval(async () => {
       const wall = (now - myVoice.wallT) / 1000, ctxAdv = ctx.currentTime - myVoice.ctxT;
       diag("minha-voz", {
         motorPct: +(100 * ctxAdv / Math.max(0.001, wall)).toFixed(1),
+        saidaPct: !out || !myVoice.outT ? null : +(100 * (out.currentTime - myVoice.outT) / Math.max(0.001, wall)).toFixed(1),
         envioPct: sent == null || !myVoice.sent ? null : +(100 * (sent - myVoice.sent) / Math.max(1, wall * 50)).toFixed(1),
         taxa: ctx.sampleRate, estado: ctx.state, latSaidaMs: Math.round(1000 * (ctx.outputLatency || 0)), latBaseMs: Math.round(1000 * (ctx.baseLatency || 0)),
         saida: audioCfg().outputId ? "escolhida" : "padrao", ia: realNoiseMode(), aiTroca: Mic.aiFallback || "", meuMic: Math.round(Mic.level),
       });
     }
-    Object.assign(myVoice, { ctxT: ctx.currentTime, wallT: now, sent: sent ?? myVoice.sent, at: Date.now() });
+    Object.assign(myVoice, { ctxT: ctx.currentTime, outT: out?.currentTime || 0, wallT: now, sent: sent ?? myVoice.sent, at: Date.now() });
   } catch {}
 }, 60000);
 // nivel de uma faixa de audio: o mais alto em ~1 s

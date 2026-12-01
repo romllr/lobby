@@ -60,7 +60,7 @@ try {
 
   // mede o ruido que sai do filtro: analisador ligado no fim da cadeia antes do volume/portao (Mic.inGain)
   const measure = () => page.evaluate(async () => {
-    const ctx = audioCtx(), an = ctx.createAnalyser(); an.fftSize = 2048;
+    const ctx = micCtx(), an = ctx.createAnalyser(); an.fftSize = 2048; // o filtro roda no motor do microfone
     Mic.inGain.connect(an);
     const buf = new Float32Array(an.fftSize); let sum = 0, k = 0;
     for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 50)); an.getFloatTimeDomainData(buf); for (const v of buf) { sum += v * v; k++; } }
