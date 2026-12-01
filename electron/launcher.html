@@ -404,6 +404,10 @@
 .hero .s-act { margin-left: auto; }
 
 /* aviso de atualizacao no visual do Lobby */
+.upd-pill-l { position: fixed; top: 5px; right: 158px; z-index: 6; -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--green); color: var(--on-color); font: 600 12.5px var(--font, "Inter", system-ui); cursor: pointer; }
+.upd-pill-l[hidden] { display: none; }
+.upd-pill-l:hover { filter: brightness(1.08); }
+.upd-pill-l i { font-size: 15px; }
 .upd-back { position: fixed; inset: 0; z-index: 6000; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .6); backdrop-filter: blur(3px); animation: upd-fade .2s ease-out both; }
 .upd-card2 { width: min(440px, 100%); display: flex; flex-direction: column; gap: 16px; padding: 24px; border-radius: var(--r-lg); background: var(--bg1, #181825); border: 1px solid var(--line, #313244); box-shadow: 0 24px 64px rgba(0, 0, 0, .5); color: var(--text, #cdd6f4); font-family: var(--font, var(--font)); animation: upd-rise .28s cubic-bezier(.2, .8, .2, 1) both; }
 .upd-top { display: flex; align-items: center; gap: 16px; }
@@ -1862,8 +1866,8 @@ loadFullProfile();
 // =====================================================================
 const UpdModal = {
   shownFor: null,
-  show(u) {
-    if (!u || this.shownFor === u.versao || document.querySelector(".upd-back")) return;
+  show(u, force = false) {
+    if (!u || (!force && this.shownFor === u.versao) || document.querySelector(".upd-back")) return;
     this.shownFor = u.versao;
     const back = document.createElement("div");
     back.className = "upd-back";
@@ -1897,8 +1901,18 @@ const UpdModal = {
     setTimeout(() => card.querySelector(".upd-go")?.focus(), 50);
   },
 };
-window.lobbyDesktop?.onUpdateAvailable?.((u) => UpdModal.show(u));
-window.lobbyDesktop?.updateInfo?.().then((u) => u && UpdModal.show(u)).catch(() => {});
+// versao nova: so um botao verde no topo, perto dos botoes da janela; clicar abre as novidades e o "Atualizar agora"
+const updPill = document.createElement("button");
+updPill.type = "button";
+updPill.className = "upd-pill-l";
+updPill.hidden = true;
+updPill.innerHTML = '<i class="ph-fill ph-arrow-circle-down"></i><span>Atualização disponível</span>';
+document.body.append(updPill);
+let ghUpdate = null;
+updPill.onclick = () => ghUpdate && UpdModal.show(ghUpdate, true);
+const offerUpdate = (u) => { if (!u) return; ghUpdate = u; updPill.hidden = false; updPill.title = "Lobby " + (u.versao || "nova") + ": clique para ver as novidades e atualizar"; };
+window.lobbyDesktop?.onUpdateAvailable?.(offerUpdate);
+window.lobbyDesktop?.updateInfo?.().then(offerUpdate).catch(() => {});
 document.fonts.ready.then(() => Orb.start());
 refresh().then(checkStatuses).then(() => setTimeout(loadResumos, 1500));
 setInterval(() => { if (!document.hidden) checkStatuses(); }, 30000);

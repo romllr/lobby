@@ -1143,6 +1143,7 @@ $("#patchBar").onclick = () => openPatchNotes(false);
 // "update" = tem versao nova para baixar (o app de quem entrou e mais velho que o do dono do servidor)
 // "notes"  = acabou de atualizar: mostra as novidades
 let updState = null;
+let ghUpdate = null; // versao nova no GitHub: fica so o botao; a janela abre quando a pessoa clica
 const updBtn = el("button", "upd-pill");
 updBtn.type = "button";
 updBtn.hidden = true;
@@ -1160,6 +1161,7 @@ function renderUpdBtn() {
 }
 updBtn.onclick = async () => {
   if (updState === "notes") { updState = null; renderUpdBtn(); openPatchNotes(false); return; }
+  if (updState === "update" && ghUpdate) { UpdModal.show(ghUpdate, true); return; }
   if (updState !== "update" || !window.lobbyDesktop?.updateNow) return;
   updBtn.disabled = true;
   updBtn.querySelector("span").textContent = "Baixando...";
@@ -5043,7 +5045,7 @@ function onRemoteVideo(peer, track, stream, key = stream.id) {
 // O microfone com IA, o som do jogo, a placa e a tela continuam os mesmos: so muda o caminho.
 // Cada pessoa do LiveKit tem a "identidade" = id da conexao no Lobby, entao os quadros e volumes sao os mesmos de sempre.
 const Sfu = {
-  room: null, pubs: {}, lib: null, connecting: null,
+  room: null, pubs: {}, lib: null, connecting: null, subs: new Map(), // subs: id da faixa de video -> { pub, track }
   on() { return !!this.room; },
   async load() {
     if (this.lib) return this.lib;
@@ -5074,14 +5076,14 @@ const Sfu = {
       const peer = this.peer(part.identity), mst = track.mediaStreamTrack;
       if (pub.source === S.Microphone) return onRemoteVoice(peer, mst, track.receiver);
       if (pub.source === S.ScreenShareAudio) return onRemoteGameAudio(peer, mst);
-      if (track.kind === "video") onRemoteVideo(peer, mst, new MediaStream([mst]), pub.trackName || pub.trackSid);
+      if (track.kind === "video") { this.subs.set(mst.id, { pub, track, low: 0, ok: 0, q: "alta", logAt: 0 }); onRemoteVideo(peer, mst, new MediaStream([mst]), pub.trackName || pub.trackSid); }
     });
     room.on(E.TrackUnsubscribed, (track, pub, part) => {
       const peer = V.peers.get(part.identity);
       if (!peer) return;
       if (pub.source === S.Microphone) { peer.audioEl.srcObject = null; V.levels.delete(peer.id); }
       else if (pub.source === S.ScreenShareAudio) endRemoteGameAudio(peer);
-      else { peer.streams.delete(pub.trackName || pub.trackSid); renderStage(); }
+      else { this.subs.delete(track.mediaStreamTrack?.id); peer.streams.delete(pub.trackName || pub.trackSid); renderStage(); }
     });
     room.on(E.ParticipantConnected, (part) => { this.peer(part.identity); renderStage(); });
     room.on(E.ParticipantDisconnected, (part) => { closePeer(part.identity); renderStage(); });
@@ -5100,7 +5102,7 @@ const Sfu = {
   },
   disconnect() {
     const r = this.room;
-    this.room = null; this.pubs = {};
+    this.room = null; this.pubs = {}; this.subs.clear();
     r?.disconnect().catch(() => {});
   },
   // deixa o que esta publicado igual ao que a pessoa tem ligado agora (microfone, camera, tela, som da tela)
@@ -5119,7 +5121,9 @@ const Sfu = {
       mic: () => ({ source: S.Microphone, red: true, dtx: false, audioPreset: { maxBitrate: VOICE_KBPS * 1000 } }),
       cam: () => ({ source: S.Camera, name: V.cam.id, simulcast: false, videoCodec: "h264", backupCodec: false }),
       screen: () => ({
-        source: S.ScreenShare, name: V.screen.id, simulcast: false,
+        // duas qualidades ao mesmo tempo (como no Discord): o servidor manda para cada pessoa a que a internet/PC dela aguenta
+        source: S.ScreenShare, name: V.screen.id, simulcast: true,
+        screenShareSimulcastLayers: [new L.VideoPreset(1280, 720, 2500 * 1000, Math.min(fps, 30))],
         videoCodec: "h264", backupCodec: false, // H.264 sempre: quase todo PC decodifica no chip de video (VP9 travava em PC mais fraco)
         screenShareEncoding: { maxBitrate: (SHARE_KBPS[res]?.[fps] || 4500) * 1000, maxFramerate: fps, priority: "high" },
         degradationPreference: fps >= 60 ? "maintain-framerate" : "maintain-resolution",
@@ -5142,6 +5146,27 @@ const Sfu = {
     }
   },
   screenSender() { return this.pubs.screen?.track?.sender || null; },
+  // quem assiste: se o PC/internet nao acompanha (FPS baixo, travadas, quadros jogados fora), pede a versao 720p so para si
+  watchQuality(trackId, st, kbps, tile) {
+    const s = this.subs.get(trackId);
+    if (!s || !this.lib) return;
+    const fps = st.framesPerSecond || 0, now = Date.now();
+    const dropped = (st.framesDropped || 0) - (s.prevDropped ?? st.framesDropped ?? 0);
+    const freezes = (st.freezeCount || 0) - (s.prevFreeze ?? st.freezeCount ?? 0);
+    s.prevDropped = st.framesDropped || 0; s.prevFreeze = st.freezeCount || 0;
+    const ruim = fps < 18 || dropped > 20 || freezes > 0;
+    s.low = ruim ? s.low + 1 : 0;
+    if (s.q === "alta" && s.low >= 3) {
+      s.q = "media";
+      try { s.pub.setVideoQuality(this.lib.VideoQuality.LOW); } catch {}
+      toast("A transmissão estava travando aqui: mudei para 720p só para você.");
+      diag("rx-qualidade", { de: tile?.querySelector(".label span")?.textContent || "?", para: "720p", fps: Math.round(fps), jogados: dropped, travadas: freezes, mbps: +(kbps / 1000).toFixed(1), decodificador: st.decoderImplementation || "?" });
+    }
+    if (now - s.logAt > 30000) {
+      s.logAt = now;
+      diag("rx-tela", { modo: "servidor", alt: st.frameHeight || 0, fps: Math.round(fps), mbps: +(kbps / 1000).toFixed(1), jogados: st.framesDropped || 0, travadas: st.freezeCount || 0, perdidos: st.packetsLost || 0, decodificador: st.decoderImplementation || "?", qualidade: s.q });
+    }
+  },
 };
 
 function attachVideo(peer) {
@@ -8072,6 +8097,10 @@ setInterval(async () => {
   if (!V.channel) return;
   const reports = [];
   for (const p of V.peers.values()) { try { if (p.pc) reports.push(await p.pc.getStats()); } catch {} }
+  if (Sfu.on()) {
+    for (const s of Sfu.subs.values()) { try { if (s.track.receiver) reports.push(await s.track.receiver.getStats()); } catch {} }
+    try { const snd = Sfu.screenSender(); if (snd) reports.push(await snd.getStats()); } catch {}
+  }
   // quem assiste: info de cada tela recebida
   for (const t of document.querySelectorAll(".tile.screen")) {
     const tr = t._stream?.getVideoTracks?.()[0];
@@ -8089,6 +8118,7 @@ setInterval(async () => {
     box.textContent = `${h ? h + "p" : "?"} · ${Math.round(st.framesPerSecond || 0)} FPS · ${(kbps / 1000).toFixed(1).replace(".", ",")} Mbps`;
     box.classList.toggle("low", kbps < 1500);
     box.title = kbps < 1500 ? "Chegando pouca internet: a imagem fica borrada. Pode ser a internet de quem transmite (upload) ou a sua." : "Qualidade da transmissão chegando para você";
+    if (Sfu.on()) Sfu.watchQuality(tr.id, st, kbps, t);
   }
   // quem transmite: a internet esta limitando?
   if (V.screen) {
@@ -8140,8 +8170,8 @@ function streamControls(t, u) {
 // =====================================================================
 const UpdModal = {
   shownFor: null,
-  show(u) {
-    if (!u || this.shownFor === u.versao || document.querySelector(".upd-back")) return;
+  show(u, force = false) {
+    if (!u || (!force && this.shownFor === u.versao) || document.querySelector(".upd-back")) return;
     this.shownFor = u.versao;
     const back = document.createElement("div");
     back.className = "upd-back";
@@ -8175,8 +8205,10 @@ const UpdModal = {
     setTimeout(() => card.querySelector(".upd-go")?.focus(), 50);
   },
 };
-window.lobbyDesktop?.onUpdateAvailable?.((u) => UpdModal.show(u));
-window.lobbyDesktop?.updateInfo?.().then((u) => u && UpdModal.show(u)).catch(() => {});
+// versao nova: so aparece o botao verde na barra de cima (sem janela no meio da tela); clicar abre as novidades
+const offerUpdate = (u) => { if (!u) return; ghUpdate = u; updState = "update"; renderUpdBtn(); };
+window.lobbyDesktop?.onUpdateAvailable?.(offerUpdate);
+window.lobbyDesktop?.updateInfo?.().then(offerUpdate).catch(() => {});
 
 // tamanho dos quadros da call medido pelo app (o navegador calculava antes de saber o tamanho da area
 // e empilhava todo mundo numa coluna so): cabe o maximo possivel em 16:9, com 12 px entre os quadros
