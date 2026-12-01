@@ -19,6 +19,8 @@ const api = {
   onLeaveVoice: (fn) => ipcRenderer.on("nav:leave-voice", () => fn()),
   getProfile: () => ipcRenderer.invoke("profile:get"),
   setProfile: (patch) => ipcRenderer.invoke("profile:set", patch),
+  // microfone/fone mudados em outra tela (Inicio ou outro servidor): a call aplica na hora
+  onAudioState: (fn) => ipcRenderer.on("audio:state", (_e, a) => fn(a)),
   idleSeconds: () => ipcRenderer.invoke("idle:seconds"),
   updateFromGithub: () => ipcRenderer.invoke("update:github"),
   updateInfo: () => ipcRenderer.invoke("update:info"),

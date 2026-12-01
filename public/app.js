@@ -4141,7 +4141,8 @@ function showPane(name) {
   $("#settings").classList.remove("popup");
   if (name === "voz") openVoicePane();
   else stopMicTest();
-  if (name === "atalhos") { kbRecording = null; renderKeysPane(); }
+  if (kbRecording) { kbRecording = null; syncGlobalKeys(); } // trocou de aba no meio da gravacao: devolve os atalhos globais
+  if (name === "atalhos") renderKeysPane();
   if (name === "avisos") { const c = audioCfg(); $("#nMsg").checked = c.notifMsg !== false; $("#nOnline").checked = c.notifOnline !== false; }
 }
 document.querySelectorAll("#settings .tabs button").forEach((b) => (b.onclick = () => showPane(b.dataset.pane)));
@@ -4416,6 +4417,7 @@ async function readAvatarVideo(f) {
 
 $("#settings").addEventListener("close", async () => {
   stopMicTest();
+  if (kbRecording) { kbRecording = null; syncGlobalKeys(); } // fechou no meio da gravacao: devolve os atalhos globais
   const d = $("#settings");
   if (d.returnValue !== "ok" || !draft) { T.apply(Profile.data.tema); draft = null; refreshColors(); return; }
   const nome = $("#setName").value.trim() || S.me.name;
@@ -7160,7 +7162,8 @@ window.addEventListener("keydown", (e) => {
 function syncGlobalKeys() {
   if (!window.lobbyDesktop?.setGlobalKeys) return;
   const keys = keysCfg();
-  const on = audioCfg().keysGlobal !== false && V.channel;
+  // gravando um atalho novo: solta os globais, senao o Windows rouba a combinacao (ex.: Ctrl+Shift+D ensurdecia em vez de gravar)
+  const on = audioCfg().keysGlobal !== false && V.channel && !kbRecording;
   window.lobbyDesktop.setGlobalKeys(on ? KEY_ACTIONS.filter((a) => a[3] && keys[a[0]]).map(([id]) => ({ id, combo: keys[id] })) : []);
 }
 window.lobbyDesktop?.onGlobalKey?.((id) => KEY_RUN[id]?.());
@@ -7189,7 +7192,7 @@ function renderKeysPane() {
     if (kbRecording === id) cap.textContent = "Aperte as teclas...";
     else if (!keys[id]) cap.textContent = "Sem atalho";
     else comboLabel(keys[id]).forEach((p, i) => { if (i) cap.append(el("span", "kb-plus", "+")); cap.append(el("kbd", null, p)); });
-    cap.onclick = () => { kbRecording = id; renderKeysPane(); };
+    cap.onclick = () => { kbRecording = id; renderKeysPane(); syncGlobalKeys(); };
     const reset = el("button", "icon-btn kb-reset");
     reset.type = "button";
     reset.title = "Voltar ao padrão: " + comboLabel(def).join(" + ");
@@ -7218,7 +7221,7 @@ window.addEventListener("keydown", (e) => {
   if (!kbRecording) return;
   e.preventDefault();
   e.stopPropagation();
-  if (e.code === "Escape") { kbRecording = null; return renderKeysPane(); }
+  if (e.code === "Escape") { kbRecording = null; syncGlobalKeys(); return renderKeysPane(); }
   if (e.code === "Backspace" || e.code === "Delete") return setKey(kbRecording, "");
   const combo = comboOf(e);
   if (!combo) return; // so apertou Ctrl/Shift ainda
@@ -8294,6 +8297,21 @@ if (window.lobbyDesktop?.navList) {
   // voltou para a frente: atualiza a barra; conversa pedida no Inicio abre na hora
   window.lobbyDesktop.onNavShown?.(() => { Nav.load(); if (S.current) ReadMark?.force?.(S.current); });
   window.lobbyDesktop.onNavGoto?.((id) => { if (id && S.channels.some((c) => c.id === id)) openChannel(id); });
+  // microfone/fone mudados no Inicio (ou em outro servidor): aplica aqui na hora, inclusive na call que esta ligada.
+  // Antes so o icone do Inicio mudava e as pessoas continuavam ouvindo/sendo ouvidas (01-12-2026)
+  window.lobbyDesktop.onAudioState?.((a) => {
+    if (!a || typeof a !== "object") return;
+    const c = audioCfg();
+    const deaf = !!a.surdo, mudo = !!a.micMudo;
+    c.surdo = deaf; c.micMudo = mudo; // ja foi salvo por quem mudou
+    if (V.channel) {
+      if (deaf !== !!V.deaf) { setDeaf(deaf); Sfx.play(deaf ? "deafen" : "undeafen"); }
+      const on = !!V.mic && !mudo && !deaf && !V.serverMuted;
+      if (on !== V.micOn) { V.micOn = on; V.mic?.getAudioTracks().forEach((t) => (t.enabled = on)); if (!deaf) Sfx.play(on ? "unmute" : "mute"); }
+      sendMediaState();
+    }
+    renderMediaButtons();
+  });
   // entrou numa call em outro servidor: sai desta
   window.lobbyDesktop.onLeaveVoice?.(() => { if (V.channel) { leaveVoice(); toast("Você saiu desta call porque entrou em outra."); } });
   window.addEventListener("keydown", (e) => { if (e.altKey && e.key === "ArrowLeft" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) { e.preventDefault(); Nav.back(); } });

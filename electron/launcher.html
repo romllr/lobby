@@ -1879,6 +1879,8 @@ document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.
 // voltar: botao lateral do mouse e Alt+Esquerda (na tela inicial nao tem call, pode ir direto)
 D0?.onNavBack?.(() => D0.navBack?.());
 // a tela inicial continua aberta por tras dos servidores: quando volta para a frente, atualiza tudo
+// mutou/desmutou na call: o painel de baixo do Inicio mostra igual (e nao salva por cima com o estado velho)
+D0?.onAudioState?.((a) => { if (a && typeof a === "object") { fullProfile = { ...(fullProfile || {}), audio: { ...(fullProfile?.audio || {}), ...a } }; paintMe(); } });
 D0?.onNavShown?.(() => { goHome(true); refresh().then(checkStatuses).then(loadResumos); });
 document.addEventListener("keydown", (e) => { if (e.altKey && e.key === "ArrowLeft" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) { e.preventDefault(); D0?.navBack?.(); } });
 loadFullProfile();

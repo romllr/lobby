@@ -859,6 +859,14 @@ ipcMain.handle("profile:set", (_e, patch = {}) => {
   for (const k of PROFILE_KEYS) if (k in patch) p.profile[k] = patch[k];
   if (typeof p.profile.avatar === "string" && p.profile.avatar.length > 12 * 1024 * 1024) { delete p.profile.avatar; delete p.profile.avatarPoster; }
   savePrefs(p);
+  // microfone/fone: o Inicio e as paginas dos servidores ficam iguais. Antes, mutar no Inicio so mudava o icone
+  // e a call (que continua ligada por tras) seguia com microfone e som abertos (01-12-2026)
+  if (patch.audio && typeof patch.audio === "object") {
+    const a = { ...patch.audio };
+    for (const wc of [win?.webContents, ...[...views.values()].map((v) => v.view.webContents)]) {
+      if (wc && wc !== _e.sender && !wc.isDestroyed()) wc.send("audio:state", a);
+    }
+  }
 });
 
 ipcMain.handle("login:get", (_e) => {
@@ -1107,7 +1115,8 @@ ipcMain.handle("games:running", async () => {
   return out.slice(0, 40);
 });
 
-ipcMain.on("voltar", () => { globalShortcut.unregisterAll(); showLauncher(); });
+// trocar de tela nao apaga os atalhos globais: a call continua ligada no Inicio e em outro servidor (01-12-2026)
+ipcMain.on("voltar", () => showLauncher());
 
 // ---------- barra de servidores dentro do servidor ----------
 // a pagina do servidor (que pode ser de um amigo) so recebe nome, foto e um id temporario de cada servidor; nunca os codigos
@@ -1139,14 +1148,12 @@ async function navOpenKey(key) {
 ipcMain.handle("nav:open", (_e, id) => {
   const key = navIds.get(String(id));
   if (!key) return { ok: false, erro: "Servidor não encontrado." };
-  globalShortcut.unregisterAll();
   return navOpenKey(key);
 });
 async function navBack() {
   if (navHist.length < 2) return { ok: false };
   navHist.pop(); // a tela atual
   const prev = navHist.pop();
-  globalShortcut.unregisterAll();
   if (prev.kind === "home") { showLauncher(); return { ok: true }; }
   const r = await navOpenKey(prev.host ? "mine" : prev.key);
   if (!r.ok) showLauncher();
@@ -1214,10 +1221,22 @@ function toAccel(combo) {
   return String(combo || "").split("+").map((p) => p === "Ctrl" ? "CommandOrControl" : p === "Alt" || p === "Shift" ? p
     : ACCEL_KEYS[p] || p.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Numpad(\d)$/, "num$1")).join("+");
 }
+// os atalhos globais sao da pagina que esta na call. Antes, ir ao Inicio (ou abrir outro servidor) apagava todos
+// e a pagina da call nao sabia: o microfone/som pelo teclado parava ate sair e entrar na call (01-12-2026)
+let keysOwner = null;
+const keysWatched = new WeakSet();
 ipcMain.on("keys:global", (e, list) => {
+  const items = Array.isArray(list) ? list.slice(0, 10) : [];
+  // pagina sem call dizendo "nenhum atalho" nao apaga os da pagina que esta na call
+  if (!items.length && keysOwner && keysOwner !== e.sender && !keysOwner.isDestroyed()) return;
   globalShortcut.unregisterAll();
+  keysOwner = items.length ? e.sender : null;
+  if (keysOwner && !keysWatched.has(e.sender)) {
+    keysWatched.add(e.sender);
+    e.sender.once("destroyed", () => { if (keysOwner === e.sender) { globalShortcut.unregisterAll(); keysOwner = null; } });
+  }
   const busy = [];
-  for (const { id, combo } of Array.isArray(list) ? list.slice(0, 10) : []) {
+  for (const { id, combo } of items) {
     // outro programa (ex.: o Discord, que usa Ctrl+Shift+M para mutar) ja tem esse atalho: avisa o app
     let ok = false;
     try { ok = globalShortcut.register(toAccel(combo), () => { if (!e.sender.isDestroyed()) e.sender.send("keys:fire", String(id)); }); } catch {}
