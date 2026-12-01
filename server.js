@@ -2017,7 +2017,8 @@ async function watchLink() {
   if (latest === inviteLink) return;
   // alguem apagou o meu aviso (outra copia do Lobby fechando mandou "offline", ou um link velho que nao responde):
   // o servidor no ar anuncia de novo, senao os amigos acham que esta desligado
-  if (!latest || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(latest)) {
+  // link de tunel ou endereco fixo (VPS); qualquer outra coisa conta como "sumiu"
+  if (!latest || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(latest)) {
     if (!opts.standIn) { log("O aviso do link tinha sumido: anunciando de novo."); publishLink(inviteLink); }
     return;
   }
