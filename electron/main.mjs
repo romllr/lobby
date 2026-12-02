@@ -1573,10 +1573,10 @@ async function smokeTest(dir) {
   win.webContents.once("did-finish-load", async () => {
     try {
       await wait(1500);
-      // janela escondida nao roda requestAnimationFrame: desenha um quadro do orbe na mao
-      await js(`Orb.frame(5200)`);
+      // janela escondida nao roda requestAnimationFrame: desenha um quadro do ceu na mao
+      await js(`Sky.frame(5.2)`);
       await wait(700);
-      await js(`Orb.frame(5200)`);
+      await js(`Sky.frame(5.2)`);
       await wait(700);
       await shot("1-launcher.png");
       const rows = await js(`return document.querySelectorAll(".side .srv").length`);
@@ -1773,7 +1773,7 @@ async function smokeTest(dir) {
       showLauncher();
       await wait(1500);
       check("foto do servidor na tela inicial", await js(`return document.querySelector(".srv.mine .ic").style.background.includes("url(")`));
-      await js(`Orb.frame(5200)`);
+      await js(`Sky.frame(5.2)`);
       await shot("4b-launcher-foto.png");
       await js(`await window.lobbyDesktop.startHost()`);
       await js(`await window.lobbyDesktop.openHost()`);
