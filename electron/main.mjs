@@ -1307,7 +1307,9 @@ async function fetchResumos() {
   const segredo = p.profile.segredo;
   const vistos = p.vistos || {};
   const alvos = [];
-  if (srv && cfg.codigo) alvos.push({ key: "mine", scope: cfg.codigo, url: `http://localhost:${srv.port}` });
+  // o meu servidor: no meu PC (srv) ou no Lobby (VPS, servidorRemoto); antes so o do PC entrava e o Inicio mostrava 0 pessoas (02-12-2026)
+  const mineUrl = srv ? `http://localhost:${srv.port}` : remoteHome();
+  if (mineUrl && cfg.codigo) alvos.push({ key: "mine", scope: cfg.codigo, url: mineUrl });
   for (const x of p.servers) if (x.url) alvos.push({ key: x.codigo || x.url, scope: x.codigo || x.url, url: x.url });
   const out = {};
   await Promise.all(alvos.map(async (a) => {

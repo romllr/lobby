@@ -290,8 +290,8 @@ body.deciding .shell { visibility: hidden; }
 /* Inicio aprovado (01-12-2026): o servidor principal em destaque + "Acontecendo agora" */
 .hero { border-radius: var(--r-xl); overflow: hidden; background: var(--bg1); border: 1px solid var(--line); flex: none; }
 .hero-cover { position: relative; height: 144px; background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 40%, var(--bg1)), var(--accent)) center / cover no-repeat; }
-.hero-cover h2 { position: absolute; left: 136px; bottom: 12px; margin: 0; max-width: calc(100% - 160px); font: 600 var(--fs-4xl)/1.1 var(--font-display); color: #fff; text-shadow: 0 2px 16px rgba(0,0,0,.4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hero-body { display: flex; align-items: flex-start; gap: 24px; padding: 0 24px 24px; }
+.hero-cover h2 { position: absolute; left: 24px; bottom: 12px; margin: 0; max-width: calc(100% - 48px); font: 600 var(--fs-4xl)/1.1 var(--font-display); color: #fff; text-shadow: 0 2px 16px rgba(0,0,0,.4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; padding: 0 24px 24px; }
 .hero-ic { position: relative; width: 88px; height: 88px; flex: none; margin-top: 8px; border-radius: var(--r-xl); display: grid; place-items: center; font: 600 var(--fs-3xl) var(--font-display); background-color: var(--accent); color: var(--accent-ink); }
 .hero-ic .st { border-color: var(--bg1); }
 .hero-chips { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 16px; min-width: 0; }
@@ -299,9 +299,9 @@ body.deciding .shell { visibility: hidden; }
 .chip i { color: var(--muted); font-size: var(--fs-md); }
 .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .chip .dot.on { background: var(--green); }
-.hero-go { margin-left: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 24px; }
+.hero-go { margin-left: auto; min-width: 0; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 24px; }
 .hero-row { display: flex; align-items: center; gap: 8px; }
-.hero-btn { height: 48px; padding: 0 24px; font-size: var(--fs-lg); display: inline-flex; align-items: center; gap: 12px; }
+.hero-btn { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 48px; padding: 0 24px; font-size: var(--fs-lg); display: inline-flex; align-items: center; gap: 12px; }
 .hero-row .more { width: 40px; height: 40px; }
 .hero-go small { font-size: var(--fs-sm); color: var(--faint); text-align: center; }
 .hnow-t { margin: 8px 0 0; font-size: var(--fs-sm); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
@@ -993,9 +993,10 @@ function renderHero(it) {
   if (it.checking) chip('<i class="ph-bold ph-circle-notch"></i>', "verificando…");
   else if (!it.online) chip('<i class="dot"></i>', "Desligado");
   else {
-    chip('<i class="dot on"></i>', /^https:/i.test(it.s?.url || "") ? "Online 24 h" : "Online", "on");
-    const n = r?.online ?? people[it.key] ?? 0;
-    chip('<i class="ph-bold ph-users"></i>', n === 1 ? "1 pessoa agora" : `${n} pessoas agora`);
+    chip('<i class="dot on"></i>', (it.mine ? state.host.remoto : /^https:/i.test(it.s?.url || "")) ? "Online 24 h" : "Online", "on");
+    // sem o resumo do servidor ainda: nao mostra "0 pessoas" (seria mentira)
+    const n = r?.online ?? (it.mine ? null : people[it.key]);
+    if (n != null) chip('<i class="ph-bold ph-users"></i>', n === 1 ? "1 pessoa agora" : `${n} pessoas agora`);
     if (r) chip('<i class="ph-bold ph-speaker-high"></i>', `${(r.voz || []).reduce((t, v) => t + v.pessoas.length, 0)} na voz`);
   }
   const go = document.createElement("div");
@@ -1004,7 +1005,8 @@ function renderHero(it) {
   rowB.className = "hero-row";
   const btn = document.createElement("button");
   btn.className = "btn primary hero-btn";
-  btn.innerHTML = (it.mine && !it.online ? "Ligar servidor" : `Entrar no ${escapeHtml(it.nome)}`) + ' <i class="ph-bold ph-arrow-right"></i>';
+  // nome longo nao cabe ao lado das informacoes (o nome ja esta grande na capa): "Entrar no servidor"
+  btn.innerHTML = (it.mine && !it.online ? "Ligar servidor" : String(it.nome).length > 14 ? "Entrar no servidor" : `Entrar no ${escapeHtml(it.nome)}`) + ' <i class="ph-bold ph-arrow-right"></i>';
   btn.onclick = () => heroEnter(it, btn);
   const more = document.createElement("button");
   more.className = "more";
