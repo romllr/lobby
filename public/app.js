@@ -67,7 +67,7 @@ const Profile = {
       if (!this.data.nome && store.get("nome")) this.data.nome = store.get("nome");
       if (!this.data.chave) { this.data.chave = randomKey(); this.persist(); }
     }
-    if (!T.ACCENTS.includes(this.data.cor)) this.data.cor = T.ACCENTS[Math.floor(Math.random() * T.ACCENTS.length)];
+    if (!T.ACCENTS.includes(this.data.cor) && !/^#[0-9a-f]{6}$/i.test(this.data.cor || "")) this.data.cor = T.ACCENTS[Math.floor(Math.random() * T.ACCENTS.length)];
     T.apply(this.data.tema);
   },
   async save(patch) {
@@ -122,18 +122,38 @@ async function boot() {
 }
 
 function buildColorPicker() {
-  const box = $("#colorPicker");
-  box.innerHTML = "";
-  for (const c of T.ACCENTS) {
-    const b = el("button");
-    b.type = "button";
-    b.title = T.NAMES[c];
-    b.style.background = T.color(c);
-    if (c === chosenColor) b.classList.add("sel");
-    b.onclick = () => { chosenColor = c; buildColorPicker(); };
-    box.append(b);
-  }
+  corPicker($("#colorPicker"), { chave: "perfil", padroes: ["mauve", "pink", "peach", "green", "blue"], valor: chosenColor,
+    pegar: (c) => { chosenColor = c; buildColorPicker(); mostraCores(false); } });
+  paintLoginMe();
 }
+// tela de entrada: a cor escolhida e a bolinha dentro do campo (clica e as cores abrem num balaozinho embaixo);
+// o avatar mostra a foto escolhida, ou a inicial do apelido na cor. Clicar no avatar escolhe a foto.
+let loginAvatar = null;
+function paintLoginMe() {
+  const cor = T.color(chosenColor);
+  $("#loginCorBtn").style.background = cor;
+  $("#nameInput").style.color = cor;
+  const av = $("#loginAv"), foto = loginAvatar || Profile.data.avatarPoster || (Profile.data.avatar && !isVideoAv(Profile.data.avatar) ? Profile.data.avatar : null);
+  av.style.backgroundColor = cor;
+  av.style.backgroundImage = foto ? `url("${foto}")` : "";
+  av.classList.toggle("img", !!foto);
+  $("#loginAvTx").textContent = foto ? "" : ($("#nameInput").value.trim()[0] || "?").toUpperCase();
+}
+function mostraCores(on = $("#colorPicker").hidden) {
+  $("#colorPicker").hidden = !on;
+  $("#loginCorBtn").setAttribute("aria-expanded", String(on));
+}
+$("#loginCorBtn").onclick = () => mostraCores();
+$("#nameInput").addEventListener("input", paintLoginMe);
+$("#loginAv").onclick = () => $("#loginAvFile").click();
+$("#loginAvFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  const data = await readImageFile(f, CROP.avatar);
+  if (data) { loginAvatar = data; paintLoginMe(); }
+});
+document.addEventListener("pointerdown", (e) => { if (!$("#colorPicker").hidden && !e.target.closest("#colorPicker, #loginCorBtn")) mostraCores(false); });
 
 // ---------- tela de carregamento: some com fade quando o app esta pronto ----------
 const BOOT_T0 = performance.now();
@@ -156,18 +176,18 @@ function showLogin(error = "") {
   $("#logoutDiscord").hidden = !inDiscord;
   $("#passLabel").hidden = !authCfg.senha;
   $("#discordInfo").hidden = !inDiscord;
-  if (inDiscord) $("#discordInfo").textContent = "Conta do Discord conectada. Falta só a senha do servidor.";
+  if (inDiscord) $("#discordInfo").textContent = "Conta do Discord conectada. Falta só o código de convite.";
   $("#loginError").textContent = error;
   if (authCfg.nome) $("#loginTitle").textContent = authCfg.nome;
-  const cover = $("#loginCover");
-  cover.style.backgroundImage = authCfg.capa ? `url("${authCfg.capa}")` : "";
-  cover.classList.toggle("img", !!authCfg.capa);
+  // fundo da tela de entrada: a capa do servidor, desfocada (sem capa: degrade na cor de destaque)
+  $("#login").style.setProperty("--lg-bg", authCfg.capa ? `url("${authCfg.capa}")` : "none");
   const ic = $("#loginIcon");
   if (authCfg.icone) { ic.style.backgroundImage = `url("${authCfg.icone}")`; ic.classList.add("img"); }
   const n = Number(authCfg.online) || 0;
   $("#loginSub").innerHTML = "";
   if (n) { const d = el("span", "lg-dot"); $("#loginSub").append(d, `${n} ${n === 1 ? "pessoa online" : "pessoas online"} agora`); }
   else $("#loginSub").textContent = "Entre para conversar com a galera.";
+  paintLoginMe();
 }
 
 $("#discordBtn").addEventListener("click", async (e) => {
@@ -186,6 +206,7 @@ $("#discordBtn").addEventListener("click", async (e) => {
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const patch = { cor: chosenColor };
+  if (loginAvatar) { patch.avatar = loginAvatar; patch.avatarPoster = null; }
   if (!discordMode()) {
     const name = $("#nameInput").value.trim();
     if (!name) return showLogin("Escolha um apelido.");
@@ -214,6 +235,7 @@ function connect() {
       sessao: store.get("sessao") || undefined,
       discordToken: discordToken || undefined,
       status: Profile.data.status || "online",
+      guid: Profile.data.guid || undefined, // identidade publica do Lobby central (so no app de PC)
     },
   });
   S.socket = socket;
@@ -224,8 +246,8 @@ function connect() {
     // Senha/ban/sessao vem recusados pelo servidor (active = false) e continuam caindo no login.
     if (S.me && socket.active) return;
     socket.disconnect();
-    if (err.message === "senha") showLogin(pass ? "Senha errada." : "");
-    else if (err.message === "tentativas") showLogin("Muitas senhas erradas seguidas. Espere 15 minutos e tente de novo.");
+    if (err.message === "senha") showLogin(pass ? "Código de convite errado. Confere com quem te chamou." : "");
+    else if (err.message === "tentativas") showLogin("Muitos códigos errados seguidos. Espere 15 minutos e tente de novo.");
     else if (err.message === "sessao") { store.set("sessao", null); showLogin("Sessão expirada, entre de novo."); }
     else if (err.message === "discord") {
       discordToken = null;
@@ -284,7 +306,7 @@ function connect() {
   });
 
   socket.on("profile", (p) => {
-    S.profiles[p.uid] = { name: p.name, color: p.color, avatar: p.avatar, style: p.style || null, banner: p.banner || null, perfil: p.perfil || null };
+    S.profiles[p.uid] = { name: p.name, color: p.color, avatar: p.avatar, style: p.style || null, banner: p.banner || null, perfil: p.perfil || null, guid: p.guid || null };
     if (p.uid === S.me?.uid) { Object.assign(S.me, p); renderMe(); }
     if (!$("#textView").hidden && S.messages[S.current]) renderMessages(true);
   });
@@ -352,6 +374,8 @@ function connect() {
       renderSeen();
     } else if (m.authorId !== S.me.id && notifMode(m.channelId) !== "none") {
       S.unread.add(m.channelId);
+      // conversa privada: conta as nao lidas para o icone na barra da esquerda (como no Discord)
+      if (S.channels.find((c) => c.id === m.channelId)?.dm) { (S.dmCount ||= new Map()).set(m.channelId, (S.dmCount.get(m.channelId) || 0) + 1); Nav.renderSoon(); }
       renderChannels();
     }
     if (m.authorId !== S.me.id && wantsAlert(m) && (document.hidden || m.channelId !== S.current)) Sfx.play("message");
@@ -684,11 +708,34 @@ $("#serverMenuBtn").onclick = (e) => {
   };
   const sep = () => m.append(el("div", "sep"));
   const manage = anyManage();
-  item('<i class="ph-bold ph-user-plus"></i>', "Convidar pessoas", () => $("#inviteBtn").click(), "accent");
-  sep();
+  const fecha = () => { m.remove(); $("#serverMenuBtn").classList.remove("open"); };
+  // cartao do servidor no topo (02-12-2026, opcao 5 dela): capa inteira, nome, quem esta online e os botoes principais
+  const seen = new Set();
+  const on = S.users.filter((u) => { const k = keyOf(u); if (seen.has(k) || u.uid?.startsWith("bot:")) return false; seen.add(k); return u.uid === S.me?.uid || statusOf(u) !== "invisible"; });
+  const onIds = new Set(on.map((u) => u.uid));
+  const membros = on.length + Object.entries(S.profiles || {}).filter(([uid, p]) => p?.name && !onIds.has(uid) && !uid.startsWith("bot:")).length;
+  const card = el("div", "lc-cover srv-card" + (S.serverBanner ? "" : " grad"));
+  if (S.serverBanner) card.style.backgroundImage = `url("${S.serverBanner}")`;
+  const tx = el("div", "srv-card-tx");
+  const st = el("div", "srv-card-st");
+  st.innerHTML = `<span><i class="srv-dot on"></i><b>${on.length}</b> online</span><span><i class="srv-dot"></i><b>${membros}</b> ${membros === 1 ? "membro" : "membros"}</span>`;
+  const avs = el("div", "srv-card-avs");
+  for (const u of on.slice(0, 6)) avs.append(avatarEl(u, "xs"));
+  const acts = el("div", "srv-card-acts");
+  const conv = el("button", "btn primary");
+  conv.type = "button";
+  conv.innerHTML = '<i class="ph-bold ph-user-plus"></i> Convidar';
+  conv.onclick = () => { fecha(); $("#inviteBtn").click(); };
+  const iconBtn = (icon, title, run) => { const b = el("button", "icon-btn"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.innerHTML = icon; b.onclick = run; acts.append(b); };
+  acts.append(conv);
+  iconBtn('<i class="ph-bold ph-link"></i>', "Copiar código do servidor", async () => {
+    try { const c = await (await fetch("/auth/config")).json(); await navigator.clipboard.writeText(c.codigo); toast("Código copiado!"); } catch {}
+  });
+  if (manage) iconBtn('<i class="ph-bold ph-gear"></i>', "Configurações do servidor", () => { fecha(); openServerSettings(); });
+  tx.append(el("b", "srv-card-name", $("#serverName").textContent || "Servidor"), st, avs, acts);
+  card.append(tx);
+  m.append(card);
   if (manage) {
-    item('<i class="ph-bold ph-gear"></i>', "Configurações do servidor", () => openServerSettings());
-    sep();
     item('<i class="ph-bold ph-plus-circle"></i>', "Criar canal", () => openNewChannel("text"));
     item('<i class="ph-bold ph-folder-plus"></i>', "Criar categoria", async () => {
       const g = await LobbyUI.prompt("Nome da categoria (ex.: 👋 — Information). Ela aparece quando tiver um canal dentro:", "", { ok: "Continuar" });
@@ -699,9 +746,6 @@ $("#serverMenuBtn").onclick = (e) => {
   item('<i class="ph-bold ph-bell"></i>', "Notificações", () => { openSettings(); showPane("avisos"); });
   item(Profile.data.ocultarSilenciados ? '<i class="ph-fill ph-check-square"></i>' : '<i class="ph-bold ph-square"></i>', "Ocultar canais silenciados", () => { Profile.save({ ocultarSilenciados: !Profile.data.ocultarSilenciados }); renderChannels(); });
   sep();
-  item('<i class="ph-bold ph-copy"></i>', "Copiar código do servidor", async () => {
-    try { const c = await (await fetch("/auth/config")).json(); await navigator.clipboard.writeText(c.codigo); toast("Código copiado!"); } catch {}
-  });
   item('<i class="ph-bold ph-pencil-simple"></i>', "Editar meu perfil", () => { openSettings(); showPane("perfil"); });
   if (PATCH_NOTES[0]) item('<i class="ph-bold ph-sparkle"></i>', "Novidades do Lobby", () => openPatchNotes(false));
   if (window.lobbyDesktop) { sep(); item('<i class="ph-bold ph-sign-out"></i>', "Sair do servidor", () => { leaveVoice(); window.lobbyDesktop.voltar(); }, "danger"); }
@@ -709,7 +753,7 @@ $("#serverMenuBtn").onclick = (e) => {
   const r = $("#serverMenuBtn").getBoundingClientRect();
   m.style.left = r.left + "px";
   m.style.top = r.bottom + 6 + "px";
-  m.style.width = Math.max(260, r.width) + "px";
+  m.style.width = Math.max(300, r.width) + "px";
   $("#serverMenuBtn").classList.add("open");
   setTimeout(() => document.addEventListener("pointerdown", function off(ev) {
     if (!m.contains(ev.target) && !$("#serverMenuBtn").contains(ev.target)) { m.remove(); $("#serverMenuBtn").classList.remove("open"); }
@@ -985,11 +1029,6 @@ $("#srvNameSave").onclick = () => {
 };
 
 // ---------- capa do perfil ----------
-function bannerFallback() {
-  const c = /^#/.test(draft.cor || "") ? draft.cor : T.color(draft.cor || "mauve");
-  const g = draft.estilo && draft.nsMode === "grad" ? draftStyle().gradient : [];
-  return g.length >= 2 ? `linear-gradient(120deg, ${g.join(", ")})` : `linear-gradient(120deg, ${c}, color-mix(in srgb, ${c} 55%, var(--bg0)))`;
-}
 function renderProfileBanner() {
   if (!draft) return;
   const src = draft.banner === undefined ? S.me.banner : draft.banner;
@@ -1017,6 +1056,7 @@ function openChannel(id) {
   S.current = id;
   store.set("canal", id);
   S.unread.delete(id);
+  if (S.dmCount?.delete(id)) Nav.renderSoon();
   renderChannels();
   $("#chanName").textContent = c.name;
   $("#chanTopic").textContent = c.topic || "";
@@ -1096,49 +1136,56 @@ function renderPatchBar() {
 }
 // cada novidade: texto simples (versoes antigas) ou { t: titulo curto, d: explicacao }
 const noteTitle = (x) => (typeof x === "string" ? x : x.t);
-function openPatchDetail(p, now) {
-  $("#pdtEyebrow").textContent = now ? "Esta versão · detalhes" : `${p.data} · detalhes`;
-  $("#pdtTitle").textContent = `Lobby v${p.v}`;
-  const box = $("#patchDetailList");
-  box.innerHTML = "";
-  for (const x of p.itens) {
-    const it = el("div", "pdd-item");
-    it.append(el("b", null, noteTitle(x)));
-    if (typeof x === "object" && x.d) it.append(el("p", null, x.d));
-    box.append(it);
-  }
-  $("#patchDetail").showModal();
-  box.scrollTop = 0;
-}
+// Janela de Novidades (02-12-2026, opcao 2 dela): capa com uma animacao em letrinhas que combina com a versao
+// ("capa" no patch-notes.json = public/novidades/<capa>.gif; sem capa, estrelinhas), na cor de destaque do tema.
+// Lista compacta: cada novidade numa linha (titulo + comeco da explicacao); clicar abre o texto inteiro.
+// Versoes anteriores ficam fechadas embaixo, so com os titulos.
 function openPatchNotes(isNew = false) {
+  const p0 = PATCH_NOTES[0];
+  const n = (k) => `${k} ${k === 1 ? "novidade" : "novidades"}`;
   $("#patchDialog").classList.toggle("is-new", isNew);
-  $("#pdEyebrow").textContent = isNew ? "Atualização nova" : "Novidades";
-  $("#pdTitle").textContent = `Lobby v${PATCH_NOTES[0].v}`;
-  $("#pdIntro").hidden = !isNew;
+  $("#pdEyebrow").textContent = isNew ? "Seu Lobby atualizou" : "Novidades";
+  $("#pdTitle").textContent = `v${p0.v}`;
+  $("#pdDate").textContent = `${p0.data} · ${n(p0.itens.length)}`;
+  const top = $("#pdTop");
+  top.querySelector(".pd-cover")?.remove(); // a capa antiga sai da pagina e a animacao dela para sozinha
+  const cover = el("div", "lc-cover pd-cover");
+  top.prepend(cover);
+  const capa = /^[a-z0-9-]+$/.test(p0.capa || "") ? p0.capa : "padrao";
+  asciiCover(cover, `/novidades/${capa}.gif`, getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#cba6f7");
   const list = $("#patchList");
   list.innerHTML = "";
-  // compacto: so os titulos; a versao atual aberta, as antigas fechadas numa linha. Os detalhes abrem em outra janela.
-  PATCH_NOTES.forEach((p, i) => {
-    const now = i === 0;
-    const sec = el(now ? "section" : "details", "pd-ver" + (now ? " now" : ""));
-    const h = el(now ? "div" : "summary", "pd-vh");
-    h.append(el("b", null, `v${p.v}`), el("span", null, now ? "esta versão" : p.data), el("small", "pd-n", `${p.itens.length} ${p.itens.length === 1 ? "novidade" : "novidades"}`));
-    const ul = el("ul", "pd-items");
-    for (const x of p.itens) { const li = el("li", null, noteTitle(x)); li.title = noteTitle(x); ul.append(li); }
-    sec.append(h, ul);
-    if (p.itens.some((x) => typeof x === "object" && x.d)) {
-      const more = el("button", "pd-more");
-      more.type = "button";
-      more.innerHTML = 'Ver detalhes <i class="ph-bold ph-arrow-up-right"></i>';
-      more.onclick = () => openPatchDetail(p, now);
-      sec.append(more);
+  const ul = el("ul", "pd-now");
+  for (const x of p0.itens) {
+    const li = el("li", "pd-it");
+    const b = el("button");
+    b.type = "button";
+    const tx = el("span", "pd-it-tx");
+    tx.append(el("b", null, noteTitle(x)));
+    if (typeof x === "object" && x.d) {
+      tx.append(el("span", "pd-it-d", x.d));
+      b.setAttribute("aria-expanded", "false");
+      b.onclick = () => b.setAttribute("aria-expanded", String(li.classList.toggle("open")));
     }
-    list.append(sec);
-  });
+    b.append(el("i", "ph-bold ph-" + (/^[a-z-]+$/.test(x?.i || "") ? x.i : "sparkle")), tx);
+    li.append(b);
+    ul.append(li);
+  }
+  list.append(ul);
+  if (PATCH_NOTES.length > 1) list.append(el("p", "pd-old-h", "Versões anteriores"));
+  for (const p of PATCH_NOTES.slice(1)) {
+    const d = el("details", "pd-old");
+    const sm = el("summary");
+    sm.append(el("b", null, `v${p.v}`), el("span", null, `${p.data} · ${n(p.itens.length)}`));
+    const ol = el("ul");
+    for (const x of p.itens) ol.append(el("li", null, noteTitle(x)));
+    d.append(sm, ol);
+    list.append(d);
+  }
   $("#patchDialog").showModal();
   list.scrollTop = 0;
   // viu esta versao: tira o selo de "nova" da barrinha
-  if (Profile.data.versaoVista !== PATCH_NOTES[0].v) Profile.save({ versaoVista: PATCH_NOTES[0].v });
+  if (Profile.data.versaoVista !== p0.v) Profile.save({ versaoVista: p0.v });
   if (updState === "notes") { updState = null; renderUpdBtn(); }
   $("#patchBar").classList.remove("unseen");
 }
@@ -1156,15 +1203,17 @@ function renderUpdBtn() {
   const host = tb || document.querySelector(".topbar");
   if (host && updBtn.parentNode !== host) host.append(updBtn);
   updBtn.classList.toggle("in-tb", !!tb);
-  updBtn.classList.toggle("update", updState === "update");
-  updBtn.classList.toggle("notes", updState === "notes");
-  updBtn.hidden = !updState;
+  // 02-12-2026 (pedido dela): "Novidades" fica sempre na barra, para conferir o que veio na ultima atualizacao
+  const st = updState || (PATCH_NOTES[0] ? "notes" : null);
+  updBtn.classList.toggle("update", st === "update");
+  updBtn.classList.toggle("notes", st === "notes");
+  updBtn.hidden = !st;
   updBtn.disabled = false;
-  if (updState === "update") { updBtn.innerHTML = '<i class="ph-fill ph-arrow-circle-down"></i><span>Atualização disponível</span>'; updBtn.title = "Baixar a versão nova do Lobby (ele fecha e abre sozinho)"; }
-  else if (updState === "notes") { updBtn.innerHTML = `<i class="ph-fill ph-sparkle"></i><span>Novidades da v${PATCH_NOTES[0]?.v || ""}</span>`; updBtn.title = "Ver o que mudou nesta versão"; }
+  if (st === "update") { updBtn.innerHTML = '<i class="ph-fill ph-arrow-circle-down"></i><span>Atualização disponível</span>'; updBtn.title = "Baixar a versão nova do Lobby (ele fecha e abre sozinho)"; }
+  else if (st === "notes") { updBtn.innerHTML = `<i class="ph-fill ph-sparkle"></i><span>Novidades da v${PATCH_NOTES[0]?.v || ""}</span>`; updBtn.title = "Ver o que mudou nesta versão"; }
 }
 updBtn.onclick = async () => {
-  if (updState === "notes") { updState = null; renderUpdBtn(); openPatchNotes(false); return; }
+  if (updState !== "update") { openPatchNotes(false); return; }
   if (updState === "update" && ghUpdate) { UpdModal.show(ghUpdate, true); return; }
   if (updState !== "update" || !window.lobbyDesktop?.updateNow) return;
   updBtn.disabled = true;
@@ -1192,6 +1241,7 @@ async function checkAppUpdate() {
   } catch {}
 }
 setInterval(checkAppUpdate, 5 * 60 * 1000);
+patchNotesReady.then(renderUpdBtn); // no navegador tambem (sem app de PC nao ha checkAppUpdate)
 
 // primeira vez nesta versao: abre as novidades sozinho (uma vez so)
 async function announceUpdate() {
@@ -1253,8 +1303,10 @@ function renderMessages(keepScroll = false) {
   const list = S.messages[S.current] || [];
   const c = S.channels.find((x) => x.id === S.current);
   const empty = el("div", "empty");
+  const h2 = el("h2", null, c?.dm ? `Conversa com ${c.name}` : "Bem-vindo a ");
+  if (!c?.dm) h2.append(el("b", null, "#" + (c?.name || ""))); // nome do canal na cor de destaque (Figma 02-12-2026)
   empty.append(
-    el("h2", null, c?.dm ? `Conversa com ${c.name}` : `Bem-vindo a #${c?.name || ""}`),
+    h2,
     el("div", null, c?.dm ? "Conversa privada: só vocês dois recebem estas mensagens." : c?.discord ? "Este canal é o mesmo do Discord: tudo aqui aparece lá também." : "Esse é o começo do canal. Manda a primeira!"),
   );
   box.append(empty);
@@ -1466,8 +1518,16 @@ function messageEl(m, prev) {
 // conversa privada = canal "dm:<uid>|<uid>" que so as duas pessoas recebem; entra na lista como um canal a mais
 function dmChannel(d) { const p = S.profiles?.[d.uid] || {}; return { id: d.id, name: p.name || "Conversa", type: "text", dm: true, uid: d.uid, group: "Mensagens privadas" }; }
 function withDms(list) { return [...(list || []).filter((c) => !c.dm), ...[...(S.dms || [])].sort((a, b) => (b.at || 0) - (a.at || 0)).map(dmChannel)]; }
-function openDm(uid) {
+function openDm(uid, texto) {
   if (!S.me || !uid || uid === S.me.uid) return;
+  // app de PC: a conversa privada e com a pessoa, no Inicio (Lobby central), nao dentro deste servidor (como no Discord)
+  const g = S.profiles?.[uid]?.guid;
+  if (g && window.lobbyDesktop?.centralOpen) {
+    const p = S.profiles[uid];
+    window.lobbyDesktop.centralOpen({ guid: g, nome: p.name, cor: p.color, texto: texto || "" });
+    closeDrawers();
+    return;
+  }
   const id = "dm:" + [S.me.uid, uid].sort().join("|");
   S.dms ||= [];
   if (!S.dms.some((d) => d.id === id)) { S.dms.push({ id, uid, at: Date.now() }); S.channels = withDms(S.channels); }
@@ -1948,6 +2008,7 @@ function markChannelRead(id) {
   const last = list?.length ? list[list.length - 1] : null;
   ReadMark.set(id, last ? last.at : Date.now());
   S.unread.delete(id);
+  if (S.dmCount?.delete(id)) Nav.renderSoon();
   S.mentions?.delete?.(id);
   renderChannels();
 }
@@ -2765,36 +2826,81 @@ function applyCardLook(card, pf) {
 }
 
 // =====================================================================
-// PERFIL "IDENTIDADE LOBBY" (2026-11-29): capa (imagem da pessoa ou arte em letrinhas), foto arredondada,
-// nome na fonte grande do app, informacoes na fonte de codigo, top 5 jogos e ultimas mensagens
+// PERFIL "IDENTIDADE LOBBY" (2026-11-29; card v1 em 01-12-2026): capa (imagem da pessoa ou degrade na cor dela), foto redonda,
+// nome na fonte grande do app, o que e da pessoa numa caixa so, ultimas mensagens e fotos em abas
 // =====================================================================
-const seedOf = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
-// arte em letrinhas (como o globo da tela inicial), sempre a mesma para cada pessoa
-function asciiArt(seed, w = 92, h = 16) {
-  let st = seed || 1;
-  const rnd = () => ((st = Math.imul(st ^ (st >>> 15), 1 | st) + 0x6d2b79f5) >>> 0) / 4294967296;
-  const chars = " .:-=+*#%@";
-  const cx = w * (0.25 + rnd() * 0.5), cy = h * (0.35 + rnd() * 0.5), r = Math.min(w / 2.2, h * 1.6) * (0.8 + rnd() * 0.5);
-  const tilt = rnd() * Math.PI;
-  let out = "";
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const dx = (x - cx) / 2.1, dy = (y - cy);
-      const d = Math.sqrt(dx * dx + dy * dy) / r;
-      const shade = d > 1 ? 0.08 * rnd() : (1 - d) * 0.85 + 0.15 * Math.cos(x * 0.35 * Math.cos(tilt) + y * 0.9 * Math.sin(tilt));
-      out += chars[Math.max(0, Math.min(chars.length - 1, Math.floor(shade * chars.length)))];
-    }
-    out += "\n";
-  }
-  return out;
-}
 function lobbyCover(p, uid, cls) {
   const c = el("div", "lc-cover " + cls);
-  if (p.banner) { c.style.backgroundImage = `url("${p.banner}")`; c.classList.add("img"); return c; }
   const col = (p.style?.gradient?.length >= 2 ? p.style.gradient[0] : null) || nameColor(uid, p.color);
+  if (p.banner && p.perfil?.capaAscii) { c.style.setProperty("--lc", col); asciiCover(c, p.banner, col); return c; }
+  if (p.banner) { c.style.backgroundImage = `url("${p.banner}")`; c.classList.add("img"); return c; }
   c.style.setProperty("--lc", col);
-  c.append(el("pre", "lc-ascii", asciiArt(seedOf(uid))));
+  // card v1 (01-12-2026, escolha dela): sem capa, um degrade na cor da pessoa (antes: arte de letrinhas)
+  c.classList.add("grad");
+  if (p.style?.gradient?.length >= 2) c.style.setProperty("--lc2", p.style.gradient[1]);
   return c;
+}
+// capa em letrinhas (01-12-2026, escolha dela): a foto/GIF da capa vira ASCII na cor da pessoa.
+// O canvas sempre desenha o 1o quadro de um GIF; os quadros vem do ImageDecoder (Electron/Chrome), no ritmo do GIF.
+// Para sozinho quando o card fecha. Foto parada (ou animacoes reduzidas no Windows): desenha uma vez.
+const ASCII_RAMP = " .:-=+*#%@";
+function asciiCover(c, url, color) {
+  const cv = el("canvas", "lc-ascii-cv");
+  c.append(cv);
+  const tiny = document.createElement("canvas");
+  const tctx = tiny.getContext("2d", { willReadFrequently: true });
+  const font = `700 8px ${getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace"}`;
+  const paint = (src, sw, sh) => {
+    const W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H || !sw || !sh) return false;
+    const dpr = devicePixelRatio || 1, cw = 5, ch = 8; // letra de 8 px
+    const cols = Math.floor(W / cw), rows = Math.floor(H / ch);
+    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    tiny.width = cols; tiny.height = rows;
+    const k = Math.max(W / sw, H / sh), vw = W / k, vh = H / k;
+    tctx.drawImage(src, (sw - vw) / 2, (sh - vh) / 2, vw, vh, 0, 0, cols, rows);
+    const px = tctx.getImageData(0, 0, cols, rows).data;
+    const g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.font = font;
+    g.textBaseline = "top";
+    g.fillStyle = color;
+    for (let i = 0; i < cols * rows; i++) {
+      const L = (0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255;
+      const chr = ASCII_RAMP[Math.min(ASCII_RAMP.length - 1, Math.floor(L * ASCII_RAMP.length))];
+      if (chr === " ") continue;
+      g.globalAlpha = 0.35 + 0.65 * L;
+      g.fillText(chr, (i % cols) * cw, Math.floor(i / cols) * ch);
+    }
+    g.globalAlpha = 1;
+    return true;
+  };
+  // espera o card aparecer na tela (ele e montado antes de entrar na pagina)
+  const shown = () => new Promise((ok) => { const t0 = performance.now(); const f = () => (cv.clientWidth ? ok(true) : performance.now() - t0 > 3000 ? ok(false) : requestAnimationFrame(f)); f(); });
+  const animate = isGif(url) && "ImageDecoder" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  (async () => {
+    if (!(await shown())) return;
+    if (animate) {
+      try {
+        const dec = new ImageDecoder({ data: (await fetch(url)).body, type: "image/gif" });
+        await dec.tracks.ready;
+        const n = dec.tracks.selectedTrack.frameCount || 1;
+        for (let i = 0; c.isConnected; i = (i + 1) % n) {
+          const { image } = await dec.decode({ frameIndex: i });
+          paint(image, image.displayWidth, image.displayHeight);
+          const ms = Math.max(66, (image.duration || 100000) / 1000); // no maximo ~15 quadros por segundo
+          image.close();
+          await new Promise((r) => setTimeout(r, ms));
+        }
+        dec.close();
+        return;
+      } catch {} // nao deu para ler os quadros: mostra parado
+    }
+    const img = new Image();
+    img.onload = () => paint(img, img.naturalWidth, img.naturalHeight);
+    img.src = url;
+  })();
 }
 function lcSection(title, cls = "") { const s = el("section", "lc-sec " + cls); s.append(el("h4", "lc-h", title)); return s; }
 function lcActivity(act) {
@@ -2907,6 +3013,7 @@ function lcDmBox(uid, p, card) {
     e.preventDefault();
     const t = inp.value.trim();
     card.remove(); closeBigCard();
+    if (S.profiles?.[uid]?.guid && window.lobbyDesktop?.centralOpen) return openDm(uid, t); // vai para o Inicio ja com a mensagem
     openDm(uid);
     if (t) S.socket.emit("message", { channelId: S.current, text: t });
   };
@@ -2958,18 +3065,22 @@ function openUserCard(e, uid, fallback = {}, opts = {}) {
   head.append(av, nm);
   const bub = lcBubble(uid, p, !!opts.preview);
   body.append(head);
-  if (bub) body.append(bub);
+  if (bub) head.append(bub); // v1: o balao fica ao lado da foto (posicao no style.css)
   if (isMe && !opts.preview) body.append(statusPicker(card));
+  // card v1 (01-12-2026): tudo numa caixa so embaixo do nome, como no Discord
+  const box = el("div", "lc-box");
   const act = isKitty ? kittyActivity() : (S.users.find((u) => u.uid === uid)?.activity || (isMe ? S.myActivity : null));
-  if (act) body.append(lcActivity(act));
-  if (pf.bio) { const s = lcSection("sobre mim"); const b = el("div", "lc-bio ucard-bio"); linkify(b, pf.bio); s.append(b); body.append(s); }
+  if (act) { const s = lcSection(act.type === "listening" ? "ouvindo agora" : "jogando agora"); s.append(lcActivity(act)); box.append(s); }
+  if (pf.bio) { const s = lcSection("sobre mim"); const b = el("div", "lc-bio ucard-bio"); linkify(b, pf.bio); s.append(b); box.append(s); }
   const since = !isKitty && lcSection("membro desde");
-  if (since) { since.hidden = true; body.append(since); }
-  if (!isKitty && !opts.preview) fillStats(uid, rest, (st) => { lcSince(since, st); since.hidden = false; }, state === "offline" && !isMe);
+  if (since) { since.hidden = true; box.append(since); }
+  if (!isKitty && !opts.preview) fillStats(uid, rest, (st) => { lcSince(since, st); since.hidden = false; box.hidden = false; }, state === "offline" && !isMe);
   const tags = lcTags(uid, p, card, opts, isKitty, true);
-  if (tags) { const s = lcSection("cargos"); s.append(tags); body.append(s); }
-  if (pf.mural?.length) { const s = lcSection("fotos"); s.append(lcPhotos(pf.mural, 3)); body.append(s); }
-  if (!isMe && !isKitty && !opts.preview) body.append(lcNote(uid));
+  if (tags) { const s = lcSection("cargos"); s.append(tags); box.append(s); }
+  if (pf.mural?.length) { const s = lcSection("fotos"); s.append(lcPhotos(pf.mural, 3)); box.append(s); }
+  if (!isMe && !isKitty && !opts.preview) box.append(lcNote(uid));
+  box.hidden = ![...box.children].some((c) => !c.hidden);
+  body.append(box);
   if (isKitty) {
     const help = lcSection("comandos");
     help.append(el("div", "kitty-help", "/tocar <link> · /pular · /pausar · /continuar · /parar · /fila\nou escreva: @KittyBot tocar <link>"));
@@ -3022,6 +3133,9 @@ function openUserCard(e, uid, fallback = {}, opts = {}) {
   }), 0);
 }
 
+// perfil completo v1 (01-12-2026, escolha dela, como o perfil completo do Discord):
+// capa larga em cima, foto grande por cima da capa com o status num balao, e embaixo duas colunas:
+// a esquerda o que e fixo (sobre mim, membro desde, cargos, nota) e a direita abas (Atividade, Fotos) + botoes
 function bigProfile(uid, fallback = {}) {
   const isMe = uid === S.me?.uid;
   const isKitty = uid === "bot:kitty";
@@ -3032,16 +3146,9 @@ function bigProfile(uid, fallback = {}) {
   card.dataset.uid = uid;
   const u = isKitty ? KITTY_MEMBER : visibleOnline(uid);
   const act = isKitty ? kittyActivity() : u?.activity || (isMe ? S.myActivity : null);
-  const left = el("div", "lbp-left");
-  left.append(lobbyCover(p, uid, "lbp-cover"));
-  const body = el("div", "lc-body");
-  // lado direito com abas, como o perfil do Discord
-  const side = el("div", "lbp-side");
-  const tabBar = el("div", "lbp-tabs");
-  const panes = {};
-  const showTab = (k) => { for (const [kk, pn] of Object.entries(panes)) pn.hidden = kk !== k; tabBar.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.k === k)); };
-  const tab = (k, label) => { const pn = el("div", "lbp-pane"); panes[k] = pn; const b = el("button", null, label); b.type = "button"; b.dataset.k = k; b.onclick = () => showTab(k); tabBar.append(b); return pn; };
-  const paneA = tab("a", "Atividade"), paneR = tab("r", "Últimas no chat"), paneF = tab("f", "Fotos");
+  // cabecalho: capa + foto + balao + nome
+  const top = el("div", "lbp-top");
+  top.append(lobbyCover(p, uid, "lbp-cover"));
   const head = el("div", "lc-head");
   const av = lcAvatar(p, uid, "lbp-av");
   const id = el("div", "lc-id");
@@ -3052,11 +3159,38 @@ function bigProfile(uid, fallback = {}) {
   id.append(name);
   if (handle) id.append(handle);
   id.append(meta);
-  head.append(av, id);
+  head.append(av);
   const bub = lcBubble(uid, p);
-  body.append(head);
-  if (bub) body.append(bub);
-  // acoes
+  if (bub) head.append(bub);
+  top.append(head, id);
+  // esquerda: o que e fixo, numa caixa so
+  const box = el("div", "lc-box lbp-box");
+  if (pf.bio) { const s = lcSection("sobre mim"); const b = el("div", "lc-bio ucard-bio"); linkify(b, pf.bio); s.append(b); box.append(s); }
+  const since = !isKitty && lcSection("membro desde");
+  if (since) { since.hidden = true; box.append(since); }
+  const tags = lcTags(uid, p, card, {}, isKitty, true);
+  if (tags) { const s = lcSection("cargos"); s.append(tags); box.append(s); }
+  if (!isMe && !isKitty) box.append(lcNote(uid));
+  if (isKitty) { const s = lcSection("comandos"); s.append(el("div", "kitty-help", "/tocar <link> · /pular · /pausar · /continuar · /parar · /fila\nou escreva: @KittyBot tocar <link>")); box.append(s); }
+  if (!box.children.length || (!pf.bio && !tags && isMe)) {
+    const s = lcSection("sobre mim");
+    s.append(el("p", "lc-empty", isMe ? "Seu perfil ainda está vazio. Conte um pouco de você em Editar perfil." : "Essa pessoa ainda não escreveu nada no perfil."));
+    box.prepend(s);
+  }
+  // direita: abas + botoes
+  const side = el("div", "lbp-side");
+  const tabBar = el("div", "lbp-tabs");
+  const panes = {};
+  const showTab = (k) => { for (const [kk, pn] of Object.entries(panes)) pn.hidden = kk !== k; tabBar.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.k === k)); };
+  const tab = (k, label) => { const pn = el("div", "lbp-pane"); panes[k] = pn; const b = el("button", null, label); b.type = "button"; b.dataset.k = k; b.onclick = () => showTab(k); tabBar.append(b); return pn; };
+  const paneA = tab("a", "Atividade"), paneF = tab("f", "Fotos");
+  if (act && (u || isKitty)) { const s = lcSection(act.type === "listening" ? "ouvindo agora" : "jogando agora"); s.append(lcActivity(act)); paneA.append(s); }
+  const recentSec = lcSection("últimas no chat", "lbp-recent");
+  recentSec.hidden = true;
+  paneA.append(recentSec);
+  const emptyA = el("p", "lc-empty lbp-r-empty", isKitty ? "A KittyBot toca música para a sala toda." : "Nada acontecendo agora.");
+  if (!act) paneA.append(emptyA);
+  if (pf.mural?.length) { const s = lcSection("fotos"); s.append(lcPhotos(pf.mural, 6)); paneF.append(s); } else paneF.append(el("p", "lc-empty", "Nenhuma foto ainda."));
   const acts = el("div", "lbp-acts");
   if (isMe) {
     const ed = el("button", "lbp-btn primary");
@@ -3067,7 +3201,7 @@ function bigProfile(uid, fallback = {}) {
   } else if (!isKitty) {
     const dm = el("button", "lbp-btn primary");
     dm.type = "button";
-    dm.innerHTML = '<i class="ph-bold ph-chat-circle-dots"></i> Mandar mensagem';
+    dm.innerHTML = '<i class="ph-bold ph-chat-circle-dots"></i> Mensagem';
     dm.onclick = () => { closeBigCard(); openDm(uid); };
     const more = el("button", "lbp-btn icon");
     more.type = "button";
@@ -3076,27 +3210,15 @@ function bigProfile(uid, fallback = {}) {
     more.onclick = (ev) => openUserMenu(ev, uid, p);
     acts.append(dm, more);
   }
-  if (acts.childNodes.length) body.append(acts);
-  if (act && (u || isKitty)) { const s = lcSection(act.type === "listening" ? "ouvindo agora" : "jogando agora"); s.append(lcActivity(act)); paneA.append(s); }
-  if (pf.bio) { const s = lcSection("sobre mim"); const b = el("div", "lc-bio ucard-bio"); linkify(b, pf.bio); s.append(b); paneA.append(s); }
-  const since = !isKitty && lcSection("membro desde");
-  if (since) { since.hidden = true; body.append(since); }
-  const tags = lcTags(uid, p, card, {}, isKitty, true);
-  if (tags) { const s = lcSection("cargos"); s.append(tags); body.append(s); }
-  if (pf.mural?.length) { const s = lcSection("fotos"); s.append(lcPhotos(pf.mural, 6)); paneF.append(s); } else paneF.append(el("p", "lc-empty", "Nenhuma foto ainda."));
-  if (isKitty) { const s = lcSection("comandos"); s.append(el("div", "kitty-help", "/tocar <link> · /pular · /pausar · /continuar · /parar · /fila\nou escreva: @KittyBot tocar <link>")); paneA.append(s); }
-  // ultimas mensagens da pessoa (so de canais que eu vejo; chegam do servidor)
-  const recentSec = lcSection("últimas no chat", "lbp-recent");
-  recentSec.hidden = true;
-  paneR.append(el("p", "lc-empty lbp-r-empty", "Nenhuma mensagem recente."), recentSec);
-  if (!isMe && !isKitty) body.append(lcNote(uid));
+  side.append(tabBar, ...Object.values(panes));
+  if (acts.childNodes.length) side.append(acts);
   if (!isKitty) fillStats(uid, rest, (st) => {
     lcSince(since, st);
     since.append(el("div", "lc-count", `${Number(st.msgs || 0).toLocaleString("pt-BR")} ${st.msgs === 1 ? "mensagem" : "mensagens"} no servidor`));
     since.hidden = false;
     const list = st.recent || [];
     if (!list.length) return;
-    const box = el("div", "lc-chat");
+    const chat = el("div", "lc-chat");
     for (const m of list) {
       const ch = S.channels.find((c) => c.id === m.channelId);
       const b = el("button", "lc-bubble");
@@ -3107,21 +3229,16 @@ function bigProfile(uid, fallback = {}) {
       linkify(t, m.text || (m.anexo ? "mandou um anexo" : ""));
       b.append(t);
       b.onclick = () => { closeBigCard(); jumpTo({ id: m.id, channelId: m.channelId }); };
-      box.append(b);
+      chat.append(b);
     }
-    recentSec.append(box);
+    recentSec.append(chat);
     recentSec.hidden = false;
-    paneR.querySelector(".lbp-r-empty")?.remove();
+    emptyA.remove();
   }, state === "offline" && !isMe);
-  if (!pf.bio && !pf.mural?.length && !act && !isKitty) {
-    const s = lcSection("sobre");
-    s.append(el("p", "lc-empty", isMe ? "Seu perfil ainda está vazio. Conte um pouco de você em Editar perfil." : "Essa pessoa ainda não escreveu nada no perfil."));
-    paneA.append(s);
-  }
-  left.append(body);
-  side.append(tabBar, ...Object.values(panes));
+  const cols = el("div", "lbp-cols");
+  cols.append(box, side);
+  card.append(top, cols);
   showTab("a");
-  card.append(left, side);
   return card;
 }
 
@@ -3164,8 +3281,54 @@ function renderBans() {
     box.append(row);
   }
 }
+// feedbacks que a galera mandou (botao "Enviar feedback" e janela de erro). So a dona ve; marca como resolvido.
+function renderFeedbacks() {
+  const box = $("#fbList");
+  box.innerHTML = "";
+  S.socket.emit("feedback-list", (r) => {
+    box.innerHTML = "";
+    if (!r?.ok) return box.append(el("p", "hint", "Só a dona do servidor vê os feedbacks."));
+    if (!r.itens.length) return box.append(el("p", "hint", "Nenhum feedback ainda."));
+    const TIPO = { erro: "Erro do app", bug: "Problema", ideia: "Ideia" };
+    for (const f of r.itens) {
+      const row = el("div", "role-row" + (f.feito ? " fb-feito" : ""));
+      const top = el("div", "ban-who");
+      top.append(el("b", null, f.nome || "Sem nome"), el("span", "hint", `${TIPO[f.tipo] || f.tipo} · ${new Date(f.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · build ${f.build || "?"}${f.origem === "web" ? " · navegador" : ""}`));
+      row.append(top);
+      if (f.texto) row.append(el("div", null, f.texto));
+      if (f.detalhes) { const d = el("details"); d.append(el("summary", "hint", "Detalhes técnicos"), el("pre", "md-pre", f.detalhes)); row.append(d); }
+      const lab = el("label", "chk-row");
+      const ck = el("input"); ck.type = "checkbox"; ck.checked = !!f.feito;
+      ck.onchange = () => S.socket.emit("feedback-feito", { id: f.id, feito: ck.checked }, (x) => { if (x?.ok) row.classList.toggle("fb-feito", ck.checked); else { ck.checked = !ck.checked; toast("Não deu para marcar."); } });
+      lab.append(ck, document.createTextNode(" Resolvido"));
+      row.append(lab);
+      box.append(row);
+    }
+  });
+}
+// "Enviar feedback": um texto livre + detalhes do app (versao, ultimos erros da pagina). No app de PC sai pelo
+// processo principal (vai para o servidor do Lobby mesmo estando no servidor de um amigo); no navegador, para este servidor.
+const ERROS_PAGINA = [];
+const guardaErro = (t) => { ERROS_PAGINA.push(new Date().toLocaleTimeString("pt-BR") + " " + String(t).slice(0, 600)); if (ERROS_PAGINA.length > 5) ERROS_PAGINA.shift(); };
+addEventListener("error", (e) => guardaErro(`${e.message} (${(e.filename || "").split("/").pop()}:${e.lineno})`));
+addEventListener("unhandledrejection", (e) => guardaErro("promessa: " + (e.reason?.message || e.reason)));
+async function openFeedback() {
+  const texto = await LobbyUI.text("Conta o que deu errado ou o que você queria que o Lobby tivesse. A gente lê tudo e vai corrigindo.", {
+    title: "Enviar feedback", placeholder: "Ex.: quando eu entro na call o som do Leo some...", note: "Vai junto: versão do app e os últimos erros desta tela (nada das suas conversas).", icon: "✉" });
+  if (!texto?.trim()) return;
+  const detalhes = [`servidor: ${location.host}`, `navegador: ${navigator.userAgent}`, ERROS_PAGINA.length ? "erros recentes:\n" + ERROS_PAGINA.join("\n") : "sem erros recentes"].join("\n");
+  const payload = { tipo: "bug", texto: texto.trim(), detalhes };
+  let r;
+  try {
+    r = window.lobbyDesktop?.feedbackSend ? await window.lobbyDesktop.feedbackSend(payload)
+      : await (await fetch("/app/feedback", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, nome: S.me?.name || "", origem: "web" }) })).json();
+  } catch { r = null; }
+  if (r?.ok) toast(r.guardado ? "Sem internet agora: o feedback sai sozinho depois." : "Valeu! Feedback enviado.");
+  else LobbyUI.alert(r?.erro || "Não deu para enviar agora. Tenta de novo daqui a pouco.", "Feedback não enviado");
+}
 function showServerPane(name) {
   if (name === "bans") renderBans();
+  if (name === "feedback") renderFeedbacks();
   if (name === "bots") renderBots();
   document.querySelectorAll("#serverSettings .tabs button").forEach((b) => b.classList.toggle("on", b.dataset.pane === name));
   document.querySelectorAll("#serverSettings .pane").forEach((p) => (p.hidden = p.dataset.pane !== name));
@@ -3181,6 +3344,8 @@ function openServerSettings() {
   renderServerIcon();
   $("#srvBotsTab").hidden = !isServerOwner();
   if ($("#srvBotsTab").hidden && !document.querySelector('#serverSettings .pane[data-pane="bots"]').hidden) showServerPane("geral");
+  $("#srvFeedbackTab").hidden = !isServerOwner();
+  if ($("#srvFeedbackTab").hidden && !document.querySelector('#serverSettings .pane[data-pane="feedback"]').hidden) showServerPane("geral");
   $("#serverSettings").showModal();
 }
 
@@ -3343,7 +3508,6 @@ function renderRoleEditor() {
   if (RoleUI.editing && !roles.some((r) => r.id === RoleUI.editing)) { RoleUI.editing = null; RoleUI.draft = null; }
   // ---------- lista (visao geral) ----------
   if (!RoleUI.editing) {
-    $("#srvSetTitle").textContent = "Cargos";
     box.append(el("p", "rl-desc", "Use cargos para organizar a galera e dar permissões. O cargo mais alto com cor pinta o nome da pessoa."));
     const bar = el("div", "rl-bar");
     const q = Object.assign(el("input", "text-in rl-q"), { placeholder: "Procurar cargos", value: RoleUI.q });
@@ -3391,7 +3555,6 @@ function renderRoleEditor() {
   const idx = roles.findIndex((r) => r.id === RoleUI.editing);
   const r = roles[idx];
   const d = RoleUI.draft;
-  $("#srvSetTitle").textContent = "Cargos";
   const wrap = el("div", "re-wrap");
   // coluna da esquerda: voltar, +, lista
   const side = el("aside", "re-side");
@@ -3468,21 +3631,9 @@ function renderRoleEditor() {
       const def = el("button", "re-big def" + (!d.color ? " on" : ""));
       def.type = "button"; def.title = "Padrão (a cor que cada pessoa escolheu)";
       def.onclick = () => { d.color = null; paint(); changed(); };
-      const custom = el("label", "re-big custom" + (d.color && !ROLE_COLORS.includes(d.color) ? " on" : ""));
-      custom.title = "Outra cor";
-      custom.style.background = d.color && !ROLE_COLORS.includes(d.color) ? d.color : "";
-      custom.innerHTML = '<i class="ph-bold ph-eyedropper"></i>';
-      const pick = Object.assign(el("input"), { type: "color", value: d.color || "#99aab5" });
-      pick.oninput = () => { d.color = pick.value; paint(); changed(); };
-      custom.append(pick);
       const grid = el("div", "re-grid");
-      for (const c of ROLE_COLORS) {
-        const b = el("button", "re-sw" + (d.color === c ? " on" : ""));
-        b.type = "button"; b.style.background = c; b.title = c;
-        b.onclick = () => { d.color = c; paint(); changed(); };
-        grid.append(b);
-      }
-      sw.append(def, custom, grid);
+      corPicker(grid, { chave: "cargo", padroes: ROLE_COLORS, valor: d.color, cor: (c) => c, btnCls: "re-sw", selCls: "on", pegar: (c) => { d.color = c; paint(); changed(); } });
+      sw.append(def, grid);
     };
     paint();
     s2.append(sw);
@@ -3642,10 +3793,11 @@ function styledName(p, uid, tag = "span") {
   const name = p?.name || "?";
   const base = nameColor(uid, p?.color);
   const grad = st?.gradient?.length >= 2 ? st.gradient : null;
-  node.style.setProperty("--nc", grad ? grad[0] : base);
-  if (grad) { node.classList.add("grad"); node.style.setProperty("--g", `linear-gradient(90deg, ${grad.join(", ")})`); }
-  else node.style.color = base;
   const anim = st?.anim || "none";
+  node.style.setProperty("--nc", grad ? grad[0] : base);
+  // degrade correndo: a primeira cor repete no fim, para a volta nao ter emenda
+  if (grad) { node.classList.add("grad"); node.style.setProperty("--g", `linear-gradient(90deg, ${(anim === "flow" ? [...grad, grad[0]] : grad).join(", ")})`); }
+  else node.style.color = base;
   if (anim !== "none") node.classList.add("a-" + anim);
   const nt = el("span", "nt");
   if (anim === "wave") {
@@ -3658,6 +3810,7 @@ function styledName(p, uid, tag = "span") {
     });
   } else nt.textContent = name;
   node.append(nt);
+  if (anim === "sparkle") for (let k = 0; k < 3; k++) { const sp = el("i", "sp", "✦"); sp.setAttribute("aria-hidden", "true"); node.append(sp); }
   return node;
 }
 
@@ -4092,6 +4245,12 @@ function syncProfile() {
 let draft = null;
 
 function openSettings() {
+  iniciaRascunho();
+  showPane("perfil");
+  $("#settings").showModal();
+  setTimeout(() => { setBase = setSnap(); checkSetDirty(); paintCardPreviews(); }, 60);
+}
+function iniciaRascunho() {
   draft = {
     nome: S.me.name,
     cor: Profile.data.cor,
@@ -4101,16 +4260,14 @@ function openSettings() {
   $("#setName").value = draft.nome;
   draft.perfil = JSON.parse(JSON.stringify(Profile.data.perfil || S.me.perfil || {}));
   draft.perfil.mural ||= [];
+  $("#pcCapaAscii").checked = !!draft.perfil.capaAscii;
   $("#pcBio").value = draft.perfil.bio || "";
   $("#pcSub").value = draft.perfil.sub || "";
   $("#pcSubCount").textContent = `${$("#pcSub").value.length}/60`;
   draft.banner = undefined;
   initStyleDraft();
   renderProfileBanner();
-  showPane("perfil");
   renderSettings();
-  $("#settings").showModal();
-  setTimeout(() => { setBase = setSnap(); checkSetDirty(); paintCardPreviews(); }, 60);
 }
 // ---- mudancas pendentes nas configuracoes (perfil e aparencia)
 let setBase = "";
@@ -4146,6 +4303,7 @@ function showPane(name) {
   if (name === "avisos") { const c = audioCfg(); $("#nMsg").checked = c.notifMsg !== false; $("#nOnline").checked = c.notifOnline !== false; }
 }
 document.querySelectorAll("#settings .tabs button").forEach((b) => (b.onclick = () => showPane(b.dataset.pane)));
+$("#feedbackBtn").onclick = () => openFeedback();
 
 // miniatura do app num tema: uma janelinha do Lobby (servidores, canais, chat) sobre o fundo do tema
 function themeMini(c) {
@@ -4179,25 +4337,12 @@ function renderSettings() {
   const avatarSrc = draft.avatar === undefined ? S.me.avatar : draft.avatar;
   $("#avatarRemove").hidden = !avatarSrc;
 
-  const sw = $("#setColors");
-  sw.innerHTML = "";
-  for (const c of T.ACCENTS) {
-    const b = el("button");
-    b.type = "button";
-    b.title = T.NAMES[c];
-    b.style.background = T.color(c);
-    b.classList.toggle("sel", c === draft.cor);
-    b.onclick = () => { draft.cor = c; renderSettings(); };
-    sw.append(b);
-  }
+  corPicker($("#setColors"), { chave: "perfil", padroes: ["mauve", "pink", "peach", "green", "blue"], valor: draft.cor, pegar: (c) => { draft.cor = c; renderSettings(); } });
   renderNameStyle();
-  $("#setCustomColor").value = /^#/.test(draft.cor) ? draft.cor : T.color(draft.cor);
-  const pick = $("#setCustomColor").parentElement;
-  pick.classList.toggle("filled", /^#/.test(draft.cor));
-  pick.classList.toggle("sel", /^#/.test(draft.cor));
-  pick.style.background = /^#/.test(draft.cor) ? draft.cor : "";
 
   const fl = $("#setFlavors");
+  // Aparencia "cartoes largos" (02-12-2026, opcao 19 dela): a Cor de destaque e o ultimo cartao da grade dos temas
+  const dest = document.querySelector('#settings .ap-sec[data-grupo="destaque"]');
   fl.innerHTML = "";
   const sameTema = (a, b) => a.flavor === b.flavor && a.accent === b.accent && JSON.stringify(a.custom || {}) === JSON.stringify(b.custom || {});
   const mine = Profile.data.meusTemas || [];
@@ -4240,6 +4385,7 @@ function renderSettings() {
     b.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); use(); } };
     fl.append(b);
   });
+  if (dest) fl.append(dest);
   $("#themeSave").onclick = async () => {
     const list = Profile.data.meusTemas || [];
     if (list.length >= 12) return LobbyUI.alert("Você já tem 12 temas salvos. Apague um para salvar outro.");
@@ -4259,15 +4405,11 @@ function renderSettings() {
   own.classList.toggle("sel", !draft.tema.accent || draft.tema.accent === "tema");
   own.onclick = () => { draft.tema.accent = "tema"; delete draft.tema.custom.accent; renderSettings(); };
   ac.append(own);
-  for (const c of T.ACCENTS) {
-    const b = el("button");
-    b.type = "button";
-    b.title = T.NAMES[c];
-    b.style.background = T.P[draft.tema.flavor][c];
-    b.classList.toggle("sel", c === draft.tema.accent);
-    b.onclick = () => { draft.tema.accent = c; delete draft.tema.custom.accent; renderSettings(); };
-    ac.append(b);
-  }
+  const cores = el("span", "cor-lista");
+  corPicker(cores, { chave: "destaque", padroes: ["pink", "mauve", "peach", "green", "sky"], valor: draft.tema.custom.accent || (draft.tema.accent !== "tema" ? draft.tema.accent : null),
+    cor: (c) => T.P[draft.tema.flavor][c] || c, previa: (h) => { draft.tema.custom.accent = h; T.apply(draft.tema); },
+    pegar: (c) => { if (/^#/.test(c)) { draft.tema.accent = "tema"; draft.tema.custom.accent = c; } else { draft.tema.accent = c; delete draft.tema.custom.accent; } renderSettings(); } });
+  ac.append(cores);
   renderCustomColors();
   renderProfileCard();
 }
@@ -4278,23 +4420,7 @@ function renderProfileCard() {
   if (!draft?.perfil) return;
   const pf = draft.perfil;
   $("#pcBioCount").textContent = `${($("#pcBio").value || "").length}/190`;
-  const bgs = $("#pcBgs");
-  bgs.innerHTML = "";
-  for (const c of CARD_BGS) {
-    const b = el("button");
-    b.type = "button";
-    b.style.background = c;
-    b.title = c;
-    b.classList.toggle("sel", pf.bg === c);
-    b.onclick = () => { pf.bg = c; renderProfileCard(); };
-    bgs.append(b);
-  }
-  const custom = pf.bg && !CARD_BGS.includes(pf.bg);
-  const pick = $("#pcBgPick").parentElement;
-  pick.classList.toggle("filled", !!custom);
-  pick.classList.toggle("sel", !!custom);
-  pick.style.background = custom ? pf.bg : "";
-  $("#pcBgPick").value = pf.bg || "#313244";
+  corPicker($("#pcBgs"), { chave: "fundoCartao", padroes: CARD_BGS, valor: pf.bg, cor: (c) => c, pegar: (c) => { pf.bg = c; renderProfileCard(); } });
   $("#pcBgReset").hidden = !pf.bg;
   const mural = $("#pcMural");
   mural.innerHTML = "";
@@ -4349,8 +4475,8 @@ function muralImage(file) {
 $("#pcBio").addEventListener("input", () => { if (draft?.perfil) { draft.perfil.bio = $("#pcBio").value; $("#pcBioCount").textContent = `${$("#pcBio").value.length}/190`; } });
 $("#pcSub").addEventListener("input", () => { if (draft?.perfil) { draft.perfil.sub = $("#pcSub").value; $("#pcSubCount").textContent = `${$("#pcSub").value.length}/60`; } });
 $("#pcBioEmoji").onclick = (e) => openEmojiPicker(e.currentTarget, (t) => insertAtCursor($("#pcBio"), t));
-$("#pcBgPick").addEventListener("input", (e) => { if (draft?.perfil) { draft.perfil.bg = e.target.value; renderProfileCard(); } });
 $("#pcBgReset").onclick = () => { if (draft?.perfil) { draft.perfil.bg = null; renderProfileCard(); } };
+$("#pcCapaAscii").onchange = (e) => { if (draft?.perfil) { draft.perfil.capaAscii = e.target.checked; renderProfileCard(); } };
 // ---------- editor do cartao: o cartao grande com previa ao vivo ao lado dos ajustes ----------
 function draftCardProfile() {
   return {
@@ -4393,33 +4519,31 @@ $("#avatarFile").addEventListener("change", async (e) => {
   renderSettings();
 });
 $("#avatarRemove").onclick = () => { draft.avatar = null; draft.avatarPoster = null; renderSettings(); };
-// foto de perfil em video curto: ate 6 MB e 15 segundos; a imagem parada sai do primeiro quadro (centro quadrado)
-const MAX_AVATAR_VIDEO = 6 * 1024 * 1024;
-async function readAvatarVideo(f) {
-  if (f.size > MAX_AVATAR_VIDEO) { toast("Vídeo grande demais: o limite é 6 MB."); return null; }
-  const url = URL.createObjectURL(f);
-  try {
-    const v = document.createElement("video");
-    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
-    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
-    if (v.duration > 15.5) { toast("Vídeo longo demais: use até 15 segundos."); return null; }
-    v.currentTime = Math.min(0.1, v.duration / 2 || 0);
-    await new Promise((res) => { v.onseeked = res; setTimeout(res, 1500); });
-    const s = Math.min(v.videoWidth, v.videoHeight), c = document.createElement("canvas");
-    c.width = c.height = 256;
-    c.getContext("2d").drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, 256, 256);
-    const poster = c.toDataURL("image/webp", 0.9);
-    const video = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(null); r.readAsDataURL(f); });
-    return video ? { video, poster } : null;
-  } catch { toast("Não deu para abrir esse vídeo. Use MP4 ou WebM."); return null; }
-  finally { URL.revokeObjectURL(url); }
-}
 
-$("#settings").addEventListener("close", async () => {
+$("#settings").addEventListener("close", () => {
   stopMicTest();
   if (kbRecording) { kbRecording = null; syncGlobalKeys(); } // fechou no meio da gravacao: devolve os atalhos globais
-  const d = $("#settings");
-  if (d.returnValue !== "ok" || !draft) { T.apply(Profile.data.tema); draft = null; refreshColors(); return; }
+  T.apply(Profile.data.tema);
+  draft = null;
+  refreshColors();
+});
+// barra "Cuidado: voce tem alteracoes..." (02-12-2026, escolha dela): Salvar grava e continua aberto; Desfazer volta tudo
+$("#setUndo").onclick = () => {
+  if (!draft) return;
+  T.apply(Profile.data.tema);
+  iniciaRascunho();
+  setBase = setSnap();
+  checkSetDirty();
+  paintCardPreviews();
+};
+$("#setSave").onclick = async () => {
+  if (!draft) return;
+  await salvarConfig();
+  setBase = setSnap();
+  checkSetDirty();
+  toast("Salvo!");
+};
+async function salvarConfig() {
   const nome = $("#setName").value.trim() || S.me.name;
   const estilo = draftStyle();
   const patch = { nome, cor: draft.cor, tema: draft.tema, estilo, perfil: draft.perfil };
@@ -4431,9 +4555,11 @@ $("#settings").addEventListener("close", async () => {
   if (draft.avatar !== undefined) { payload.avatar = draft.avatar; if (draft.avatarPoster) payload.avatarPoster = draft.avatarPoster; }
   if (draft.banner !== undefined) payload.banner = draft.banner;
   S.socket.emit("profile", payload);
-  draft = null;
+  // salvo: o rascunho continua aberto a partir do que acabou de salvar
+  if (draft.avatar !== undefined) draft.avatar = undefined;
+  if (draft.banner !== undefined) draft.banner = undefined;
   refreshColors();
-});
+}
 
 // re-pinta o que usa cores de usuario depois de trocar o tema
 function refreshColors() {
@@ -4447,6 +4573,42 @@ function refreshColors() {
 }
 $("#settingsBtn").onclick = openSettings;
 
+// ---------- escolher cor (02-12-2026, pedido dela): no maximo 5 cores prontas + a roda de cores no fim ----------
+// A cor tirada da roda entra no comeco e empurra a mais antiga para fora: as 5 viram o historico daquele lugar
+// (salvo neste aparelho). A cor atual sempre aparece. valor: nome de cor do tema (mauve...) ou #rrggbb.
+function corPicker(box, { chave, padroes, valor, cor = T.color, pegar, previa, btnCls = "", selCls = "sel" }) {
+  const k = "coresRecentes:" + chave;
+  let lista = null;
+  try { lista = JSON.parse(store.get(k) || "null"); } catch {}
+  if (!Array.isArray(lista) || !lista.length) lista = padroes.slice(0, 5);
+  lista = lista.slice(0, 5);
+  if (valor && !lista.includes(valor)) lista = [valor, ...lista].slice(0, 5);
+  box.innerHTML = "";
+  for (const v of lista) {
+    const b = el("button", btnCls || null);
+    b.type = "button";
+    b.style.background = cor(v);
+    b.title = T.NAMES?.[v] || v;
+    b.classList.toggle(selCls, v === valor);
+    b.onclick = () => pegar(v);
+    box.append(b);
+  }
+  const roda = el("label", "cor-roda");
+  roda.title = "Outra cor";
+  const inp = el("input");
+  inp.type = "color";
+  inp.setAttribute("aria-label", "Escolher outra cor");
+  const atual = valor ? cor(valor) : "";
+  inp.value = /^#[0-9a-f]{6}$/i.test(atual) ? atual : "#cba6f7";
+  if (previa) inp.oninput = () => previa(inp.value);
+  inp.onchange = () => {
+    const h = inp.value.toLowerCase();
+    store.set(k, JSON.stringify([h, ...lista.filter((x) => x !== h)].slice(0, 5)));
+    pegar(h);
+  };
+  roda.append(inp);
+  box.append(roda);
+}
 // ---------- configuracoes: cores personalizadas do tema ----------
 // campo de codigo de cor: aceita #cba6f7, cba6f7 ou #abc (colar ou digitar)
 function parseHex(t) {
@@ -4524,7 +4686,6 @@ $("#themePaste").onclick = async () => {
   draft.tema = t;
   renderSettings();
 };
-$("#setCustomColor").addEventListener("input", (e) => { draft.cor = e.target.value; renderSettings(); });
 
 // ---------- configuracoes: voz e video ----------
 const Settings = { recordingKey: false, testing: false };
@@ -5819,7 +5980,12 @@ function renderVoiceBar() {
   $("#voiceBar").hidden = !V.channel;
   const c = S.channels.find((x) => x.id === V.channel);
   $("#vbChannel").textContent = c ? c.name : "";
+  // o Inicio mostra o mesmo painel "Voz conectada" (como no Discord, ele fica em todas as telas)
+  const st = V.channel ? { canal: c?.name || "", servidor: $("#serverName")?.textContent || "" } : null;
+  const key = JSON.stringify(st);
+  if (key !== renderVoiceBar.last) { renderVoiceBar.last = key; window.lobbyDesktop?.voiceState?.(st); }
 }
+window.lobbyDesktop?.onVoiceLeaveReq?.(() => V.channel && leaveVoice());
 
 const tiles = new Map(); // key -> element
 // a tela chegou mas com outro codigo de identificacao (o quadro ficava escondido): pega o video vivo que nao e a camera
@@ -6689,30 +6855,6 @@ function openKittyVolume(e) {
   }), 0);
 }
 
-function openUserVolume(e, u) {
-  if (u?.uid === "bot:kitty") return openKittyVolume(e);
-  document.querySelector(".uvol")?.remove();
-  const box = el("div", "uvol");
-  const c = audioCfg();
-  const val = c.users[u.uid] ?? 100;
-  box.append(el("b", null, u.name));
-  const lab = el("label", null, `Volume: ${val}%`);
-  const r = el("input");
-  r.type = "range"; r.min = 0; r.max = 200; r.step = 5; r.value = val;
-  r.oninput = () => {
-    lab.textContent = `Volume: ${r.value}%`;
-    saveAudio({ users: { ...audioCfg().users, [u.uid]: Number(r.value) } });
-    applyOutputAll();
-  };
-  box.append(lab, r);
-  const x = Math.min(e.clientX, innerWidth - 230), y = Math.min(e.clientY, innerHeight - 110);
-  box.style.left = x + "px";
-  box.style.top = y + "px";
-  document.body.append(box);
-  setTimeout(() => document.addEventListener("pointerdown", function off(ev) {
-    if (!box.contains(ev.target)) { box.remove(); document.removeEventListener("pointerdown", off); }
-  }), 0);
-}
 
 // medidor de volume na tela de configuracoes
 const Meter = {
@@ -7259,7 +7401,7 @@ window.addEventListener("beforeunload", () => V.channel && S.socket?.emit("voice
 boot();
 
 // seletores de cor fixos da tela ganham o campo de codigo
-["setCustomColor", "pcBgPick", "pcInkPick", "pcTitlePick", "nsC1", "nsC2", "nsC3"].forEach((id) => attachHex(document.getElementById(id)));
+["pcInkPick", "pcTitlePick", "nsC1", "nsC2", "nsC3"].forEach((id) => attachHex(document.getElementById(id)));
 { const rs = renderSettings; renderSettings = function (...a) { const r = rs.apply(this, a); syncHexInputs(); return r; }; }
 
 // escolhas (cor, tema, estilo pronto, fundo do card): o pulinho de "selecionado" so acontece quando a escolha muda.
@@ -8136,7 +8278,6 @@ function steamInfo(name) {
   return SteamCache.get(k);
 }
 const steamHeader = (appid) => `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/header.jpg`;
-const steamCapsule = (appid) => `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/capsule_184x69.jpg`;
 function openSteam(appid) {
   if (window.lobbyDesktop?.steamRun) window.lobbyDesktop.steamRun(appid);
   else window.open(`https://store.steampowered.com/app/${appid}/`, "_blank", "noopener");
@@ -8247,13 +8388,31 @@ const Nav = {
     this.tip = t;
   },
   hideTip() { this.tip?.remove(); this.tip = null; },
+  renderSoon() { if (!this.data) return; clearTimeout(this.rt); this.rt = setTimeout(() => this.render(), 50); },
+  // conversa privada nao lida: foto da pessoa com o numero (como no Discord)
+  dmPill({ nome, avatar, cor, n, onClick }) {
+    const b = el("button", "nav-pill dm");
+    b.type = "button";
+    const ic = el("span", "nav-ic");
+    const foto = avatar && !/^data:video/.test(avatar) ? stillAv(avatar) : null; // foto em video: a imagem parada
+    if (foto) ic.style.background = `center / cover url("${String(foto).replace(/"/g, "%22")}")`;
+    else { ic.textContent = (nome || "?").trim()[0]?.toUpperCase() || "?"; ic.style.background = T.color(cor); ic.style.color = T.ink(T.color(cor)); }
+    if (n > 0) ic.append(el("b", "nav-badge", n > 99 ? "99+" : String(n)));
+    b.append(ic);
+    b.onmouseenter = () => this.showTip(b, nome);
+    b.onmouseleave = () => this.hideTip();
+    b.onclick = () => { this.hideTip(); onClick(); };
+    return b;
+  },
   pill(item, { cls = "", tip, onClick, html } = {}) {
     const b = el("button", "nav-pill " + cls + (item?.atual ? " on" : ""));
     b.type = "button";
     const ic = el("span", "nav-ic");
     if (html) ic.innerHTML = html;
     else if (item.icone) ic.style.background = `center / cover url("${item.icone}")`;
+    else if (cls.includes("mine")) { ic.textContent = (item.nome || "?").trim()[0]?.toUpperCase() || "?"; ic.style.background = "var(--accent)"; ic.style.color = "var(--accent-ink)"; } // como no Inicio
     else { ic.textContent = (item.nome || "?").trim()[0]?.toUpperCase() || "?"; ic.style.background = srvColor(item.nome); }
+    if (item && item.online !== undefined) ic.append(el("i", "st" + (item.online ? " on" : ""))); // igual ao Inicio
     b.append(ic);
     b.onmouseenter = () => this.showTip(b, tip || item.nome);
     b.onmouseleave = () => this.hideTip();
@@ -8274,14 +8433,25 @@ const Nav = {
       back.type = "button"; back.title = "Voltar (Alt+←)";
       back.innerHTML = '<i class="ph-bold ph-arrow-left"></i>';
       back.onclick = () => this.back();
+      // nunca dentro da barra (empurrava os icones e a barra pulava na troca de tela): espera a faixa de cima existir
       if (tb) tb.append(back);
-      else rail.append(this.pill(null, { cls: "back", tip: "Voltar (Alt+←)", html: '<i class="ph-bold ph-arrow-left"></i>', onClick: () => this.back() }));
+      else setTimeout(() => this.renderSoon(), 200);
     }
     rail.append(this.pill(null, { cls: "home", tip: "Início", html: '<i class="ph-fill ph-house-simple"></i>', onClick: () => this.home() }));
+    // conversas privadas nao lidas: as deste servidor ao vivo, as dos outros pelo app (so nome, foto e quantas)
+    const own = S.channels.filter((c) => c.dm && S.unread.has(c.id)).map((c) => {
+      const p = S.profiles?.[c.uid] || {};
+      return this.dmPill({ nome: p.name || c.name, avatar: p.avatar, cor: p.color, n: S.dmCount?.get(c.id) || 1, onClick: () => openChannel(c.id) });
+    });
+    const other = (d.dms || []).map((x) => this.dmPill({ nome: x.nome, avatar: x.avatar, cor: x.cor, n: x.naoLidas, onClick: async () => { const r = await window.lobbyDesktop.navDm?.(x.id); if (r && !r.ok) LobbyUI.alert(r.erro || "Não deu para abrir essa conversa."); } }));
+    // ate 3 (como no Inicio): nao lidas primeiro, depois as conversas recentes que o Inicio mandou
+    const conversas = [...own.map((b) => [b, 1]), ...other.map((b, i) => [b, (d.dms[i]?.naoLidas || 0) > 0 ? 1 : 0])];
+    for (const [b] of conversas.sort((a, b) => b[1] - a[1]).slice(0, 3)) rail.append(b);
     rail.append(el("span", "nav-sep"));
     const mine = this.pill(d.mine, { cls: "mine", tip: d.mine.nome + (d.mine.online ? "" : " (desligado)"), onClick: () => (d.mine.atual ? null : this.go(d.mine.id)) });
     rail.append(mine);
     for (const s of d.servers) rail.append(this.pill(s, { onClick: () => (s.atual ? null : this.go(s.id)) }));
+    rail.append(this.pill(null, { cls: "add", tip: "Entrar no servidor de um amigo", html: '<i class="ph-bold ph-plus"></i>', onClick: () => window.lobbyDesktop.navAdd?.() }));
   },
 };
 // cor fixa para cada servidor sem foto (a mesma na tela inicial)
@@ -8296,7 +8466,15 @@ if (window.lobbyDesktop?.navList) {
   window.lobbyDesktop.onNavBack?.(() => Nav.back());
   // voltou para a frente: atualiza a barra; conversa pedida no Inicio abre na hora
   window.lobbyDesktop.onNavShown?.(() => { Nav.load(); if (S.current) ReadMark?.force?.(S.current); });
+  // troca de tela (02-12-2026, opcao 10 dela): a barra fica parada e o conteudo do servidor entra subindo (os servidores
+  // ficam abaixo do Inicio na barra). Escondida, a pagina ja espera na posicao de partida: aparece sem piscar.
+  document.addEventListener("visibilitychange", () => {
+    const a = $("#app");
+    if (document.hidden) a.classList.add("nav-out");
+    else requestAnimationFrame(() => requestAnimationFrame(() => a.classList.remove("nav-out")));
+  });
   window.lobbyDesktop.onNavGoto?.((id) => { if (id && S.channels.some((c) => c.id === id)) openChannel(id); });
+  window.lobbyDesktop.onNavRefresh?.(() => Nav.load());
   // microfone/fone mudados no Inicio (ou em outro servidor): aplica aqui na hora, inclusive na call que esta ligada.
   // Antes so o icone do Inicio mudava e as pessoas continuavam ouvindo/sendo ouvidas (01-12-2026)
   window.lobbyDesktop.onAudioState?.((a) => {
@@ -8498,7 +8676,6 @@ function fitStage() {
 // e a fila num recibo. So o cartao mais novo de cada sala fica vivo; os antigos viram uma linha.
 // =====================================================================
 const npCover = (it) => it?.thumb || (it?.vid ? `https://i.ytimg.com/vi/${it.vid}/mqdefault.jpg` : "/kittybot.svg");
-const npDur = (ms) => { const s = Math.round((ms || 0) / 1000); return s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : ""; };
 function npLiveRows() {
   // o mais novo de cada sala de voz
   const last = new Map();

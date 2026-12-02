@@ -5,6 +5,10 @@ const isLocal = location.protocol === "file:";
 // Paginas do chat (inclusive de servidores de amigos): voltar, perfil e senha salva DESTE servidor.
 const api = {
   voltar: () => ipcRenderer.send("voltar"),
+  // feedback e janela de erro (02-12-2026): o texto vai para o servidor do Lobby; erroAcao so vale na janela de erro
+  feedbackSend: (p) => ipcRenderer.invoke("feedback:send", p),
+  erroAcao: (acao) => ipcRenderer.send("erro:acao", acao),
+  onErroDados: (fn) => ipcRenderer.on("erro:dados", (_e, d) => fn(d)),
   // barra de servidores e voltar (dentro de qualquer servidor)
   navList: () => ipcRenderer.invoke("nav:list"),
   navOpen: (id) => ipcRenderer.invoke("nav:open", id),
@@ -14,9 +18,29 @@ const api = {
   navCanalSet: (id) => ipcRenderer.invoke("nav:canal-set", id),
   onNavBack: (fn) => ipcRenderer.on("nav:back-request", () => fn()),
   onNavShown: (fn) => ipcRenderer.on("nav:shown", () => fn()),
+  onNavAway: (fn) => ipcRenderer.on("nav:away", () => fn()), // Inicio: um servidor foi para a frente
+  onNavAdd: (fn) => ipcRenderer.on("nav:add", () => fn()),
+  navAdd: () => ipcRenderer.invoke("nav:add"), // "+" da barra de dentro do servidor
+  navStatus: (m) => ipcRenderer.send("nav:status", m), // so o Inicio manda (ligado/desligado de cada servidor)
   onNavGoto: (fn) => ipcRenderer.on("nav:goto", (_e, id) => fn(id)),
+  // conversa privada nao lida de outro servidor, na barra da esquerda (id temporario, nunca o codigo do servidor)
+  navDm: (id) => ipcRenderer.invoke("nav:dm", id),
+  // Lobby central (conversas privadas com a pessoa, fora dos servidores): o servidor so manda abrir pelo guid publico
+  centralOpen: (a) => ipcRenderer.send("central:open", a),
+  settingsOpen: (pane) => ipcRenderer.invoke("settings:open", pane), // engrenagem do Inicio: so responde ao Inicio
+  centralInfo: () => ipcRenderer.invoke("central:info"), // so responde para o Inicio
+  onCentralOpen: (fn) => ipcRenderer.on("central:open", (_e, a) => fn(a)),
+  centralUnread: (list) => ipcRenderer.send("central:unread", list),
+  onNavRefresh: (fn) => ipcRenderer.on("nav:refresh", () => fn()),
   voiceJoined: () => ipcRenderer.send("voice:joined"),
   onLeaveVoice: (fn) => ipcRenderer.on("nav:leave-voice", () => fn()),
+  // painel "Voz conectada" no Inicio: a pagina da call conta o estado; o Inicio pode sair da call ou abrir ela
+  voiceState: (st) => ipcRenderer.send("voice:state", st && { canal: String(st.canal || ""), servidor: String(st.servidor || "") }),
+  onVoiceState: (fn) => ipcRenderer.on("voice:state", (_e, st) => fn(st)),
+  voiceLeave: () => ipcRenderer.send("voice:leave-req"),
+  onVoiceLeaveReq: (fn) => ipcRenderer.on("voice:leave-req", () => fn()),
+  voiceOpen: () => ipcRenderer.invoke("voice:open"),
+  voiceGet: () => ipcRenderer.invoke("voice:get"),
   getProfile: () => ipcRenderer.invoke("profile:get"),
   setProfile: (patch) => ipcRenderer.invoke("profile:set", patch),
   // microfone/fone mudados em outra tela (Inicio ou outro servidor): a call aplica na hora

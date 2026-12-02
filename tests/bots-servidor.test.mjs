@@ -52,8 +52,8 @@ try {
   ok(dona.placeholder === "Vem junto com o convite", "dica da senha no login: " + dona.placeholder);
 
   // 1) convite
-  await dona.click("#serverMenuBtn"); // caminho real: menu do servidor → Convidar pessoas
-  await dona.getByText("Convidar pessoas").click();
+  await dona.click("#serverMenuBtn"); // caminho real: menu do servidor → botao Convidar no cartao do servidor
+  await dona.click(".srv-card .btn.primary");
   await dona.waitForSelector("#inviteDialog[open]");
   ok(await dona.isHidden("#invShortcutBox"), "convite: atalho do navegador escondido no endereco fixo");
   ok(/endereço fixo/.test(await dona.textContent("#invLinkLabel")), "convite: link marcado como endereco fixo");
@@ -62,8 +62,8 @@ try {
   await dona.click("#inviteDialog button[value=close]");
 
   // 3) aba Bots para a dona
-  await dona.click("#serverMenuBtn"); // caminho real: menu do servidor → Configurações do servidor
-  await dona.getByText("Configurações do servidor", { exact: true }).click();
+  await dona.click("#serverMenuBtn"); // caminho real: menu do servidor → engrenagem no cartao do servidor
+  await dona.click(".srv-card .icon-btn[title='Configurações do servidor']");
   await dona.waitForSelector("#serverSettings[open]");
   ok(await dona.isVisible("#srvBotsTab"), "dona ve a aba Bots");
   await dona.click("#srvBotsTab");

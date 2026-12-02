@@ -6,7 +6,7 @@
   <title>Lobby</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%23cba6f7'/><path d='M8 10h16v9H15l-5 4v-4H8z' fill='%2311111b'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Tiny5&family=DotGothic16&family=Bricolage+Grotesque:wght@700;800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Pixelify+Sans:wght@400;500;700&family=Lora:wght@500;600&family=Caveat:wght@500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..800&family=Source+Serif+Pro:wght@600&family=JetBrains+Mono:wght@400;500;600&family=Tiny5&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/phosphor/regular/style.css" />
   <link rel="stylesheet" href="/vendor/phosphor/fill/style.css" />
   <link rel="stylesheet" href="/vendor/phosphor/bold/style.css" />
@@ -22,7 +22,6 @@
   <!-- LOGIN -->
   <section id="login" class="login" hidden>
     <form id="loginForm" class="login-card" autocomplete="on">
-      <div class="lg-cover" id="loginCover"></div>
       <div class="lg-head">
         <div class="brand-mark logo" id="loginIcon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></div>
         <div class="lg-id">
@@ -39,14 +38,20 @@
       <div id="orLine" class="or" hidden><span>ou</span></div>
 
       <div id="guestFields">
-        <label>Seu apelido
-          <input id="nameInput" maxlength="32" placeholder="Como a galera te chama" />
-        </label>
-        <label>Sua cor
-          <div id="colorPicker" class="colors"></div>
-        </label>
+        <!-- foto (clica no avatar) + apelido com a cor numa bolinha dentro do campo (02-12-2026, escolha dela) -->
+        <div class="lg-me">
+          <button type="button" class="lg-av" id="loginAv" title="Escolher foto de perfil" aria-label="Escolher foto de perfil"><span id="loginAvTx"></span><i class="ph-fill ph-camera"></i></button>
+          <input id="loginAvFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+          <label class="lg-name">Seu apelido
+            <span class="lg-field">
+              <input id="nameInput" maxlength="32" placeholder="Como a galera te chama" />
+              <button type="button" class="lg-cor" id="loginCorBtn" title="Escolher sua cor" aria-label="Escolher sua cor" aria-expanded="false"></button>
+            </span>
+          </label>
+          <div id="colorPicker" class="colors" hidden></div>
+        </div>
       </div>
-      <label id="passLabel">Senha do servidor
+      <label id="passLabel">Código de convite
         <input id="passInput" type="password" placeholder="Vem junto com o convite" autocomplete="current-password" />
       </label>
       <p id="loginError" class="error" role="alert"></p>
@@ -361,47 +366,29 @@
         <div class="set-cat">Moderação</div>
         <nav class="tabs vertical">
           <button type="button" data-pane="bans">Banimentos</button>
+          <button type="button" data-pane="feedback" id="srvFeedbackTab" hidden>Feedbacks</button>
         </nav>
       </div></aside>
       <div class="set-main" tabindex="-1" autofocus><div class="set-main-in">
         <h2 class="set-title" id="srvSetTitle">Visão geral</h2>
         <section class="pane sv-dc" data-pane="geral">
-          <div class="sv-top">
-            <div class="sv-icon">
-              <label class="sv-icon-wrap" title="Mudar ícone">
-                <div id="srvIconPreview" class="server-icon-lg">L</div>
-                <span class="sv-icon-hover">Mudar<br>ícone</span>
-                <input id="srvIconFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
-              </label>
-              <button type="button" id="srvIconRemove" class="link sv-rm">Remover</button>
+          <div class="sg">
+            <div class="sg-row"><span class="sg-l"><b>Ícone do servidor</b><small>De pelo menos 512×512. Pode ser GIF animado de até 15 MB.</small></span>
+              <span class="sg-c">
+                <button type="button" id="srvIconRemove" class="btn ghost sm">Remover</button>
+                <label class="sv-icon-wrap" title="Mudar ícone">
+                  <div id="srvIconPreview" class="server-icon-lg">L</div>
+                  <span class="sv-icon-hover">Mudar</span>
+                  <input id="srvIconFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+                </label>
+              </span></div>
+            <label class="sg-row"><span class="sg-l"><b>Nome do servidor</b><small>Aparece no topo da lista de canais</small></span><span class="sg-c"><input id="srvNameInput" maxlength="40" class="text-in" /><button type="button" class="btn primary sm" id="srvNameSave" hidden>Salvar</button></span></label>
+            <label class="sg-row"><span class="sg-l"><b>Avisos da Steam</b><small>O bot posta neste canal as atualizações e promoções dos jogos da galera.</small></span><span class="sg-c"><select id="srvSteamChannel" class="text-in"></select></span></label>
+            <div class="sg-row col">
+              <div class="sg-top"><span class="sg-l"><b>Capa do servidor</b><small>Aparece atrás do nome, no topo da lista de canais, e no cartão grande da tela inicial. Foto, GIF de até 15 MB, ou um vídeo (vira GIF).</small></span>
+                <span class="sg-c"><button type="button" id="srvBannerRemove" class="btn ghost sm">Remover</button><label class="btn ghost sm">Mudar<input id="srvBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label></span></div>
+              <div class="banner-edit sv-bprev" id="srvBannerPreview"><span>Sem capa</span></div>
             </div>
-            <div class="sv-icon-txt">
-              <p>Recomendamos uma imagem de pelo menos 512×512 para o servidor. Pode ser GIF animado de até 15 MB.</p>
-              <label class="btn ghost sv-up" for="srvIconFile">Enviar imagem</label>
-            </div>
-            <div class="sv-name">
-              <label class="sv-h" for="srvNameInput">Nome do servidor</label>
-              <div class="row-btns">
-                <input id="srvNameInput" maxlength="40" class="text-in" style="flex:1" />
-                <button type="button" class="btn primary" id="srvNameSave" hidden>Salvar nome</button>
-              </div>
-            </div>
-          </div>
-          <div class="sv-sec">
-            <label class="sv-h" for="srvSteamChannel">Canal de avisos da Steam</label>
-            <p class="sv-note">O bot posta neste canal as atualizações dos jogos que a galera joga e as promoções desses jogos.</p>
-            <select id="srvSteamChannel" class="text-in"></select>
-          </div>
-          <div class="sv-sec sv-banner">
-            <div class="sv-btxt">
-              <span class="sv-h">Capa do servidor</span>
-              <p class="sv-note">Aparece atrás do nome, no topo da lista de canais, e no cartão grande da tela inicial. Foto, GIF de até 15 MB, ou um vídeo: você escolhe um trecho curto e ele vira GIF.</p>
-              <div class="row-btns">
-                <label class="btn primary">Enviar capa<input id="srvBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label>
-                <button type="button" id="srvBannerRemove" class="link">Remover capa</button>
-              </div>
-            </div>
-            <div class="banner-edit sv-bprev" id="srvBannerPreview"><span>Sem capa</span></div>
           </div>
         </section>
         <section class="pane sv-dc" data-pane="bots" hidden>
@@ -445,6 +432,10 @@
             </div>
           </div>
         </section>
+        <section class="pane" data-pane="feedback" hidden>
+          <p class="pane-desc">O que a galera mandou pelo botão "Enviar feedback" e pela janela de erro do app. Marque como resolvido quando corrigir.</p>
+          <div id="fbList" class="role-list"></div>
+        </section>
         <section class="pane" data-pane="bans" hidden>
           <p class="pane-desc">Quem está aqui não consegue entrar no servidor. Para banir, clique com o botão direito no nome da pessoa.</p>
           <div id="banList" class="role-list"></div>
@@ -461,22 +452,12 @@
 
   <dialog id="patchDialog" class="dialog patch-dialog">
     <form method="dialog">
-      <div class="pd-head">
-        <div class="pd-ttl"><small id="pdEyebrow">Novidades</small><h3 id="pdTitle">Lobby</h3></div>
-        <button value="close" class="icon-btn pd-x" title="Fechar (Esc)"><i class="ph-bold ph-x"></i></button>
+      <div class="pd-top" id="pdTop">
+        <div class="pd-ttl"><small id="pdEyebrow">Novidades</small><h3 id="pdTitle">Lobby</h3><span id="pdDate"></span></div>
+        <button value="close" class="icon-btn pd-x" title="Fechar (Esc)" aria-label="Fechar"><i class="ph-bold ph-x"></i></button>
       </div>
-      <p class="pd-intro" id="pdIntro" hidden>Seu Lobby foi atualizado. Esta lista abre de novo pela barrinha do topo.</p>
       <div id="patchList" class="pd-list" tabindex="-1" autofocus></div>
-    </form>
-  </dialog>
-
-  <dialog id="patchDetail" class="dialog patch-dialog pd-detail">
-    <form method="dialog">
-      <div class="pd-head">
-        <div class="pd-ttl"><small id="pdtEyebrow">Detalhes</small><h3 id="pdtTitle">Lobby</h3></div>
-        <button value="close" class="icon-btn pd-x" title="Voltar (Esc)"><i class="ph-bold ph-x"></i></button>
-      </div>
-      <div id="patchDetailList" class="pd-list pdd-list" tabindex="-1" autofocus></div>
+      <div class="pd-foot"><button value="close" class="btn primary">Continuar</button></div>
     </form>
   </dialog>
 
@@ -606,6 +587,9 @@
           <button type="button" data-pane="atalhos">Atalhos</button>
           <button type="button" data-pane="avisos">Notificações</button>
         </nav>
+        <nav class="tabs vertical">
+          <button type="button" id="feedbackBtn">Enviar feedback</button>
+        </nav>
         <div class="set-sep"></div>
         <div class="set-ver">Lobby · chat, voz e tela com a galera</div>
       </div></aside>
@@ -615,82 +599,63 @@
       <section class="pane" data-pane="perfil">
         <div class="pf-grid dc">
         <div class="pf-form">
-          <div class="pf-sec">
-            <label class="pf-h" for="setName">Nome de exibição</label>
-            <input id="setName" class="text-in" maxlength="32" autocomplete="off" />
+          <!-- linhas: nome e explicacao a esquerda, o controle a direita (opcao 3 dela, 02-12-2026) -->
+          <div class="sg">
+            <label class="sg-row"><span class="sg-l"><b>Nome de exibição</b><small>Como a galera te vê</small></span><span class="sg-c"><input id="setName" class="text-in" maxlength="32" autocomplete="off" /></span></label>
+            <label class="sg-row"><span class="sg-l"><b>Status</b><small>Embaixo do seu nome · <span id="pcSubCount">0/60</span></small></span><span class="sg-c"><input id="pcSub" maxlength="60" class="text-in" placeholder="O que você está fazendo?" autocomplete="off" /></span></label>
+            <div class="sg-row"><span class="sg-l"><b>Avatar</b><small>Foto, GIF ou vídeo. Você ajusta o enquadramento.</small></span><span class="sg-c"><button type="button" id="avatarRemove" class="btn ghost sm">Remover</button><label class="btn ghost sm">Mudar<input id="avatarFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label></span></div>
+            <div class="sg-row"><span class="sg-l"><b>Capa</b><small>Foto, GIF de até 15 MB ou vídeo. Sem capa, o perfil usa a cor abaixo.</small></span><span class="sg-c"><button type="button" id="setBannerRemove" class="btn ghost sm">Remover</button><label class="btn ghost sm">Mudar<input id="setBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label></span></div>
+            <label class="sg-row"><span class="sg-l"><b>Capa em letrinhas</b><small>A capa aparece em ASCII, na sua cor. O GIF continua se mexendo.</small></span><input type="checkbox" class="sw" id="pcCapaAscii" /></label>
+            <div class="sg-row"><span class="sg-l"><b>Cor do perfil</b><small><button type="button" class="link" id="pcBgReset">Usar a do tema</button></small></span><span class="sg-c"><div id="pcBgs" class="swatches"></div></span></div>
           </div>
-          <div class="pf-sec">
-            <label class="pf-h" for="pcSub">Status <span class="count" id="pcSubCount">0/60</span></label>
-            <input id="pcSub" maxlength="60" class="text-in" placeholder="O que você está fazendo?" autocomplete="off" />
-          </div>
-          <div class="pf-sec">
-            <span class="pf-h">Avatar</span>
-            <div class="pf-btns">
-              <label class="btn primary sm">Mudar avatar<input id="avatarFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label>
-              <button type="button" id="avatarRemove" class="btn ghost sm">Remover avatar</button>
-            </div>
-            <p class="pf-hint">Foto, GIF ou vídeo. Você ajusta o enquadramento (e escolhe o trecho do vídeo).</p>
-          </div>
-          <div class="pf-sec">
-            <span class="pf-h">Capa</span>
-            <div class="pf-btns">
-              <label class="btn primary sm">Mudar capa<input id="setBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label>
-              <button type="button" id="setBannerRemove" class="btn ghost sm">Remover capa</button>
-            </div>
-            <p class="pf-hint">Foto, GIF de até 15 MB ou vídeo (você escolhe um trecho curto e ele vira GIF). Sem capa, o perfil usa a cor abaixo.</p>
-          </div>
-          <div class="pf-sec">
-            <span class="pf-h">Cor do perfil <button type="button" class="link" id="pcBgReset">Usar a do tema</button></span>
-            <div class="ns-row">
-              <div id="pcBgs" class="swatches"></div>
-              <label class="swatch-pick" title="Outra cor"><input type="color" id="pcBgPick" /><span>+</span></label>
-            </div>
-          </div>
-          <div class="pf-sec">
-            <label class="pf-h" for="pcBio">Sobre mim <span class="count" id="pcBioCount">0/190</span></label>
-            <p class="pf-hint">Dá para usar os emojis do servidor.</p>
-            <div class="pc-bio">
-              <textarea id="pcBio" maxlength="190" rows="4" class="text-in"></textarea>
-              <button type="button" class="icon-btn" id="pcBioEmoji" title="Emojis do servidor" aria-label="Emojis do servidor"><i class="ph-bold ph-smiley"></i></button>
-            </div>
-          </div>
-          <div class="pf-sec" id="nsCard">
-            <div class="pf-h">Estilo do nome
-              <div class="seg-mini" id="nsMode">
-                <label><input type="radio" name="nsMode" value="cor" /><span>Cor única</span></label>
-                <label><input type="radio" name="nsMode" value="grad" /><span>Degradê</span></label>
+          <div class="sg">
+            <div class="sg-row col" id="nsCard">
+              <div class="sg-top">
+                <span class="sg-l"><b>Estilo do nome</b><small>Cor, degradê e animação do seu nome</small></span>
+                <div class="seg-mini" id="nsMode">
+                  <label><input type="radio" name="nsMode" value="cor" /><span>Cor única</span></label>
+                  <label><input type="radio" name="nsMode" value="grad" /><span>Degradê</span></label>
+                </div>
+              </div>
+              <div class="ns-preview"><div id="nsPrevAvatar"></div><span class="preview-name" id="setPreview"></span></div>
+              <div id="nsColorBox" class="ns-row">
+                <div id="setColors" class="swatches"></div>
+              </div>
+              <div id="nsGradBox" class="ns-row col">
+                <div class="ns-presets" id="nsPresets"></div>
+                <div class="ns-stops">
+                  <span class="ns-sub">Suas cores</span>
+                  <label class="swatch-pick filled"><input type="color" id="nsC1" title="Cor 1" /></label>
+                  <label class="swatch-pick filled"><input type="color" id="nsC2" title="Cor 2" /></label>
+                  <label class="swatch-pick filled" id="nsC3wrap"><input type="color" id="nsC3" title="Cor 3" /></label>
+                  <button type="button" class="chip-btn" id="nsUse3Btn">+ 3ª cor</button>
+                </div>
+              </div>
+              <div class="ns-row anim">
+                <span class="ns-sub">Animação</span>
+                <div class="chips-mini" id="nsAnim">
+                  <label><input type="radio" name="nsAnim" value="none" /><span>Nenhuma</span></label>
+                  <label><input type="radio" name="nsAnim" value="shimmer" /><span>Brilho</span></label>
+                  <label><input type="radio" name="nsAnim" value="rainbow" /><span>Arco-íris</span></label>
+                  <label><input type="radio" name="nsAnim" value="glow" /><span>Neon</span></label>
+                  <label><input type="radio" name="nsAnim" value="wave" /><span>Onda</span></label>
+                  <label><input type="radio" name="nsAnim" value="breathe" /><span>Respirar</span></label>
+                  <label><input type="radio" name="nsAnim" value="flow" /><span>Degradê correndo</span></label>
+                  <label><input type="radio" name="nsAnim" value="sparkle" /><span>Estrelinhas</span></label>
+                </div>
               </div>
             </div>
-            <div class="ns-preview"><div id="nsPrevAvatar"></div><span class="preview-name" id="setPreview"></span></div>
-            <div id="nsColorBox" class="ns-row">
-              <div id="setColors" class="swatches"></div>
-              <label class="swatch-pick" title="Outra cor"><input type="color" id="setCustomColor" /><span>+</span></label>
-            </div>
-            <div id="nsGradBox" class="ns-row col">
-              <div class="ns-presets" id="nsPresets"></div>
-              <div class="ns-stops">
-                <span class="ns-sub">Suas cores</span>
-                <label class="swatch-pick filled"><input type="color" id="nsC1" title="Cor 1" /></label>
-                <label class="swatch-pick filled"><input type="color" id="nsC2" title="Cor 2" /></label>
-                <label class="swatch-pick filled" id="nsC3wrap"><input type="color" id="nsC3" title="Cor 3" /></label>
-                <button type="button" class="chip-btn" id="nsUse3Btn">+ 3ª cor</button>
+            <div class="sg-row col">
+              <div class="sg-top"><label class="sg-l" for="pcBio"><b>Sobre mim</b><small>Dá para usar os emojis do servidor.</small></label><span class="count" id="pcBioCount">0/190</span></div>
+              <div class="pc-bio">
+                <textarea id="pcBio" maxlength="190" rows="4" class="text-in"></textarea>
+                <button type="button" class="icon-btn" id="pcBioEmoji" title="Emojis do servidor" aria-label="Emojis do servidor"><i class="ph-bold ph-smiley"></i></button>
               </div>
             </div>
-            <div class="ns-row anim">
-              <span class="ns-sub">Animação</span>
-              <div class="chips-mini" id="nsAnim">
-                <label><input type="radio" name="nsAnim" value="none" /><span>Nenhuma</span></label>
-                <label><input type="radio" name="nsAnim" value="shimmer" /><span>Brilho</span></label>
-                <label><input type="radio" name="nsAnim" value="rainbow" /><span>Arco-íris</span></label>
-                <label><input type="radio" name="nsAnim" value="glow" /><span>Neon</span></label>
-                <label><input type="radio" name="nsAnim" value="wave" /><span>Onda</span></label>
-                <label><input type="radio" name="nsAnim" value="breathe" /><span>Respirar</span></label>
-              </div>
+            <div class="sg-row col">
+              <div class="sg-top"><span class="sg-l"><b>Fotos</b><small>Até 6, imagens ou GIFs.</small></span></div>
+              <div id="pcMural" class="pc-mural"></div>
             </div>
-          </div>
-          <div class="pf-sec">
-            <span class="pf-h">Fotos <span class="count">até 6, imagens ou GIFs</span></span>
-            <div id="pcMural" class="pc-mural"></div>
           </div>
         </div>
         <aside class="pf-preview">
@@ -837,9 +802,9 @@
       </section>
 
       <footer class="set-save">
-        <span>Você tem alterações que ainda não foram salvas.</span>
-        <button value="cancel" class="btn ghost" formnovalidate>Descartar</button>
-        <button value="ok" class="btn primary">Salvar</button>
+        <span>Cuidado: você tem alterações que não foram salvas</span>
+        <button type="button" class="btn ghost" id="setUndo">Desfazer</button>
+        <button type="button" class="btn primary" id="setSave">Salvar</button>
       </footer>
       </div></div>
       <div class="set-close"><button value="cancel" formnovalidate title="Fechar (Esc)"><i class="ph-bold ph-x"></i></button></div>

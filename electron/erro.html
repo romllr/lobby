@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'" />
+<title>Lobby</title>
+<link rel="stylesheet" href="../public/vendor/phosphor/bold/style.css" />
+<link rel="stylesheet" href="../public/vendor/phosphor/fill/style.css" />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..800&family=Source+Serif+Pro:wght@600&display=swap" rel="stylesheet" />
+<style>
+/* Janela de erro do Lobby (02-12-2026): mesmas fontes, escala e cores do tema da pessoa (theme.js) */
+:root {
+  --font: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Source Serif Pro", "Source Serif 4", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --fs-xs: 11px; --fs-sm: 12px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 24px;
+  --r-sm: 4px; --r-md: 8px; --r-lg: 12px; --r-xl: 20px;
+  /* Brasa enquanto o tema nao chega */
+  --g-deep: #2b2725; --g-side: #312d2b; --g-main: #35312e; --g-surf: #423c39; --g-input: #393431; --g-text: #ede5d4; --g-muted: #a09890; --g-faint: #8c847c;
+  --g-acc: #fda3bd; --g-ink: #2f2b29; --g-strong: #f6efe0; --red: #f38ba8; --green: #a6e3a1;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--g-deep); color: var(--g-text); font: var(--fs-md)/1.5 var(--font); }
+body { display: flex; flex-direction: column; }
+[hidden] { display: none !important; }
+.drag { height: 32px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; gap: 8px; padding: 0 16px; color: var(--g-muted); font: 600 var(--fs-sm) var(--font); }
+.mark { width: 20px; height: 20px; border-radius: 6px; background: var(--g-acc); color: var(--g-ink); display: grid; place-items: center; font-size: 12px; }
+main { flex: 1; overflow: auto; padding: 16px 32px 24px; display: flex; flex-direction: column; gap: 24px; }
+.top { display: flex; flex-direction: column; gap: 8px; }
+.ic { width: 48px; height: 48px; border-radius: var(--r-lg); display: grid; place-items: center; margin-bottom: 8px; font-size: 24px;
+  background: color-mix(in srgb, var(--g-acc) 16%, transparent); color: var(--g-acc); }
+h1 { margin: 0; font: 600 var(--fs-2xl)/1.2 var(--font-display); color: var(--g-strong); }
+.top p { margin: 0; color: var(--g-muted); font-size: var(--fs-lg); }
+.box { background: var(--g-side); border: 1px solid color-mix(in srgb, var(--g-text) 9%, transparent); border-radius: var(--r-lg); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.box h2 { margin: 0; font: 600 var(--fs-lg)/1.3 var(--font-display); color: var(--g-strong); }
+.box small { color: var(--g-muted); font-size: var(--fs-sm); }
+textarea { width: 100%; min-height: 88px; resize: vertical; padding: 8px 12px; border: 1px solid transparent; border-radius: var(--r-md); background: var(--g-input); color: var(--g-text); font: var(--fs-md)/1.45 var(--font); outline: none; }
+textarea:focus { border-color: var(--g-acc); }
+textarea::placeholder { color: var(--g-faint); }
+.chk { display: flex; align-items: center; gap: 8px; color: var(--g-muted); font-size: var(--fs-sm); cursor: pointer; }
+.chk input { accent-color: var(--g-acc); margin: 0; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row .sp { flex: 1; }
+.btn { height: 36px; padding: 0 16px; border: 0; border-radius: var(--r-md); font: 600 var(--fs-md) var(--font); display: inline-flex; align-items: center; gap: 8px; cursor: pointer; background: var(--g-surf); color: var(--g-text); transition: filter .1s ease-out; }
+.btn:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: .6; cursor: progress; }
+.btn.pri { background: var(--g-acc); color: var(--g-ink); }
+.btn:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--g-acc); outline-offset: 2px; }
+.st { font-size: var(--fs-sm); color: var(--green); }
+.st.err { color: var(--red); }
+details { color: var(--g-muted); }
+summary { cursor: pointer; font-size: var(--fs-sm); width: fit-content; }
+pre { margin: 8px 0 0; max-height: 160px; overflow: auto; padding: 12px; border-radius: var(--r-md); background: var(--g-input); color: var(--g-muted); font: 500 var(--fs-xs)/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+footer { flex: none; display: flex; gap: 8px; justify-content: flex-end; padding: 16px 32px; border-top: 1px solid color-mix(in srgb, var(--g-text) 9%, transparent); background: var(--g-side); }
+</style>
+</head>
+<body>
+<div class="drag"><span class="mark"><i class="ph-fill ph-chat-circle"></i></span>Lobby</div>
+<main>
+  <section class="top">
+    <div class="ic"><i class="ph-bold ph-wrench"></i></div>
+    <h1 id="titulo">Ops, algo deu errado aqui dentro</h1>
+    <p id="texto">Uma parte do Lobby travou. Suas conversas estão salvas e, se você estava numa call, ela continua. Se alguma coisa parar de funcionar, é só reiniciar o app.</p>
+  </section>
+  <section class="box" aria-labelledby="fbH">
+    <h2 id="fbH">Conta pra gente o que aconteceu</h2>
+    <textarea id="fbTexto" maxlength="2000" placeholder="O que você estava fazendo quando deu o erro? (opcional)"></textarea>
+    <label class="chk"><input type="checkbox" id="fbDet" checked /> Mandar junto os detalhes técnicos (ajuda a gente a achar o problema)</label>
+    <div class="row">
+      <button type="button" class="btn pri" id="fbEnviar"><i class="ph-bold ph-paper-plane-tilt"></i>Enviar feedback</button>
+      <span class="st" id="fbSt" role="status"></span>
+    </div>
+  </section>
+  <details id="det">
+    <summary>Ver detalhes técnicos</summary>
+    <pre id="detTxt"></pre>
+  </details>
+</main>
+<footer>
+  <button type="button" class="btn" id="reiniciar"><i class="ph-bold ph-arrow-clockwise"></i>Reiniciar o Lobby</button>
+  <button type="button" class="btn pri" id="continuar">Continuar usando</button>
+</footer>
+<script src="../public/theme.js"></script>
+<script>
+  const D = window.lobbyDesktop;
+  const $ = (s) => document.querySelector(s);
+  let dados = {};
+  try { dados = JSON.parse(new URLSearchParams(location.search).get("d") || "{}"); } catch {}
+  const tecnico = () => [dados.detalhe, `Lobby build ${dados.build || "?"} (v${dados.versao || "?"}) · ${dados.so || ""} · Electron ${dados.electron || ""}`].filter(Boolean).join("\n\n");
+  function mostrar(d) {
+    dados = d || {};
+    try { window.LobbyTheme?.apply(dados.tema || {}); } catch {}
+    if (dados.titulo) $("#titulo").textContent = dados.titulo;
+    if (dados.texto) $("#texto").textContent = dados.texto;
+    $("#detTxt").textContent = tecnico();
+    $("#det").hidden = !dados.detalhe;
+    $("#fbSt").textContent = "";
+    $("#fbEnviar").disabled = false;
+  }
+  mostrar(dados);
+  D?.onErroDados?.(mostrar);
+  $("#fbEnviar").onclick = async () => {
+    const texto = $("#fbTexto").value.trim();
+    const detalhes = $("#fbDet").checked ? tecnico() : "";
+    const st = $("#fbSt");
+    st.className = "st";
+    if (!texto && !detalhes) { st.className = "st err"; st.textContent = "Escreve alguma coisa ou marca os detalhes técnicos."; return; }
+    $("#fbEnviar").disabled = true;
+    st.textContent = "Enviando...";
+    const r = await D?.feedbackSend?.({ tipo: "erro", texto, detalhes }).catch(() => null);
+    if (r?.ok) { st.textContent = r.guardado ? "Sem internet agora: guardei e envio sozinho depois." : "Valeu! A gente recebeu e vai olhar."; $("#fbTexto").value = ""; }
+    else { st.className = "st err"; st.textContent = r?.erro || "Não deu para enviar agora. Tenta de novo daqui a pouco."; $("#fbEnviar").disabled = false; }
+  };
+  $("#continuar").onclick = () => D?.erroAcao?.("fechar");
+  $("#reiniciar").onclick = () => D?.erroAcao?.("reiniciar");
+  addEventListener("keydown", (e) => { if (e.key === "Escape") D?.erroAcao?.("fechar"); });
+  setTimeout(() => $("#continuar").focus(), 50);
+</script>
+</body>
+</html>

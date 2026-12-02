@@ -2,6 +2,7 @@ import { app, BrowserWindow, WebContentsView, ipcMain, session, desktopCapturer,
 import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { KNOWN_GAMES, runningExes, windowedPrograms, exePath, steamGame, steamRunningId } from "./games.mjs";
 
@@ -33,6 +34,9 @@ app.on("second-instance", (_e, _argv, _cwd, data) => {
   // a janela ja foi fechada mas o app ficou aberto por tras: sai, para a copia que a pessoa acabou de abrir assumir
   // (antes dava o erro "Object has been destroyed" e o Lobby nao abria mais)
   if (!win || win.isDestroyed()) { try { srv?.close(); } catch {} app.exit(0); return; }
+  // abriu o Lobby de novo (ele estava na bandeja) e tem versao nova ja baixada: sai, e a copia nova troca o arquivo e abre
+  // atualizada (aplicarAoAbrir). Hospedando o servidor, nao: so quando fechar de vez.
+  if (!srv && !updating && prontaOk()) { app.exit(0); return; }
   showWin();
 });
 
@@ -150,7 +154,12 @@ const MAX_VIEWS = 4;
 const viewOf = (wc) => { for (const v of views.values()) if (v.view.webContents === wc) return v; return null; };
 const ctxOf = (wc) => viewOf(wc)?.ctx || (wc === win?.webContents ? null : current);
 const isPage = (wc) => !!wc && (wc === win?.webContents || !!viewOf(wc));
-function pageWC() { return (activeKey && views.get(activeKey)?.view.webContents) || win?.webContents; }
+// janela fechando: nada de webContents destruido (o "Object has been destroyed" de 02-12-2026 vinha daqui)
+function pageWC() {
+  if (!win || win.isDestroyed()) return null;
+  const v = activeKey && views.get(activeKey)?.view.webContents;
+  return v && !v.isDestroyed() ? v : win.webContents;
+}
 function fitViews() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
@@ -198,6 +207,7 @@ function openPage(key, url, ctx) {
   for (const o of views.values()) o.view.setVisible(o === v);
   throttleHidden(v);
   win.contentView.addChildView(v.view); // vai para a frente
+  if (!activeKey && !win.webContents.isDestroyed()) win.webContents.send("nav:away"); // o Inicio prepara a volta (transicao)
   activeKey = key;
   current = ctx;
   fitViews();
@@ -243,7 +253,7 @@ function createWindow() {
   });
   // a pagina avisa as cores do tema para pintar os botoes da janela
   ipcMain.on("ui:titlebar", (e, { color, symbolColor } = {}) => {
-    if (e.sender !== pageWC() || win.isDestroyed()) return;
+    if (!win || win.isDestroyed() || e.sender !== pageWC()) return;
     const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || "") ? v : null);
     if (hex(color) && hex(symbolColor)) win.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_H });
   });
@@ -686,73 +696,127 @@ async function checkUpdate(baseUrl, ask = true) {
   if (response !== 0) return;
   await downloadAndSwap(new URL(info.download, baseUrl).href);
 }
-// baixa o .exe novo, confere (tamanho e, quando tem, o SHA-256) e troca este arquivo pelo novo
+// baixa o .exe novo para "dest" e confere (tamanho e, quando tem, o SHA-256). progresso = mostra na barra de tarefas
+async function baixarExe(url, sha256, dest, progresso) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("download " + r.status);
+  const total = Number(r.headers.get("content-length")) || 0;
+  const part = dest + ".part";
+  const out = fs.createWriteStream(part);
+  let got = 0;
+  for await (const chunk of r.body) {
+    got += chunk.length;
+    if (progresso && total) win?.setProgressBar(got / total);
+    if (!out.write(chunk)) await new Promise((res) => out.once("drain", res));
+  }
+  await new Promise((res, rej) => out.end((e) => (e ? rej(e) : res())));
+  if (total && got !== total) { try { fs.unlinkSync(part); } catch {} throw new Error("download incompleto"); }
+  if (sha256 && sha256File(part) !== sha256) { try { fs.unlinkSync(part); } catch {} throw new Error("o arquivo baixado não confere (SHA-256 diferente)"); }
+  fs.renameSync(part, dest);
+}
+const sha256File = (f) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+// um .cmd (rodando escondido pelo wscript: nenhuma janela preta) espera este app e o lancador do .exe portatil fecharem,
+// troca o arquivo (tentando de novo enquanto o Windows ainda segura o .exe) e, com abrir, abre a versao nova. Nunca fica
+// preso: depois de 30 s forca o fechamento, e se a copia nao der em 60 tentativas desiste (e abre o Lobby que ja estava la).
+function trocarExe(novo, { abrir = true, apagar = [] } = {}) {
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE;
+  const tmpDir = app.getPath("temp");
+  const cmd = path.join(tmpDir, "lobby-atualizar.cmd");
+  const vbs = path.join(tmpDir, "lobby-atualizar.vbs");
+  const pids = [process.pid, process.ppid].filter((x) => Number.isInteger(x) && x > 4);
+  const lines = ["@echo off", "setlocal EnableDelayedExpansion"];
+  for (const pid of pids) lines.push(
+    "set n=0",
+    `:espera${pid}`,
+    `tasklist /fi "PID eq ${pid}" /fo csv /nh 2>nul | find /i ",""${pid}""," >nul || goto fim${pid}`,
+    "set /a n+=1",
+    `if !n! geq 30 (taskkill /f /pid ${pid} >nul 2>&1 & goto fim${pid})`,
+    "ping -n 2 127.0.0.1 >nul",
+    `goto espera${pid}`,
+    `:fim${pid}`);
+  lines.push(
+    "set c=0",
+    ":copia",
+    `copy /y "${novo}" "${exe}" >nul 2>&1 && goto ok`,
+    "set /a c+=1",
+    "if !c! geq 60 goto abre",
+    "ping -n 2 127.0.0.1 >nul",
+    "goto copia",
+    ":ok",
+    ...[novo, ...apagar].map((f) => `del "${f}" >nul 2>&1`),
+    ":abre",
+    ...(abrir ? [`start "" "${exe}"`] : []),
+    `del "${vbs}" >nul 2>&1`,
+    '(goto) 2>nul & del "%~f0"');
+  fs.writeFileSync(cmd, lines.join(String.fromCharCode(13, 10)));
+  fs.writeFileSync(vbs, `CreateObject("WScript.Shell").Run "cmd /c """"${cmd}""""", 0, False`);
+  spawn("wscript.exe", ["//B", "//Nologo", vbs], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+}
+// baixa agora e troca (botao "Atualizar agora"): o Lobby fecha e abre de novo na versao nova
 async function downloadAndSwap(url, sha256 = null) {
   const exe = process.env.PORTABLE_EXECUTABLE_FILE;
   if (!exe || updating) return;
   updating = true;
   try {
-    win?.setProgressBar(2);
-    const r = await fetch(url);
-    if (!r.ok) throw new Error("download " + r.status);
-    const total = Number(r.headers.get("content-length")) || 0;
-    const tmp = path.join(app.getPath("temp"), "Lobby-atualizacao.exe");
-    const out = fs.createWriteStream(tmp);
-    let got = 0;
-    for await (const chunk of r.body) {
-      got += chunk.length;
-      if (total) win?.setProgressBar(got / total);
-      if (!out.write(chunk)) await new Promise((res) => out.once("drain", res));
+    let arquivo = prontaOk(sha256);
+    if (!arquivo) {
+      win?.setProgressBar(2);
+      arquivo = path.join(app.getPath("temp"), "Lobby-atualizacao.exe");
+      await baixarExe(url, sha256, arquivo, true);
     }
-    await new Promise((res, rej) => out.end((e) => (e ? rej(e) : res())));
-    if (total && got !== total) throw new Error("download incompleto");
-    if (sha256) {
-      const crypto = await import("node:crypto");
-      const h = crypto.createHash("sha256").update(fs.readFileSync(tmp)).digest("hex");
-      if (h !== sha256) { try { fs.unlinkSync(tmp); } catch {} throw new Error("o arquivo baixado não confere (SHA-256 diferente)"); }
-    }
-    // um .cmd (rodando escondido pelo wscript: nenhuma janela preta) espera este app e o lancador do .exe portatil fecharem,
-    // troca o arquivo (tentando de novo enquanto o Windows ainda segura o .exe) e abre a versao nova. Nunca fica preso:
-    // depois de 30 s forca o fechamento, e se a copia nao der em 60 tentativas abre o Lobby que ja estava la.
-    const tmpDir = app.getPath("temp");
-    const cmd = path.join(tmpDir, "lobby-atualizar.cmd");
-    const vbs = path.join(tmpDir, "lobby-atualizar.vbs");
-    const pids = [process.pid, process.ppid].filter((x) => Number.isInteger(x) && x > 4);
-    const lines = ["@echo off", "setlocal EnableDelayedExpansion"];
-    for (const pid of pids) lines.push(
-      "set n=0",
-      `:espera${pid}`,
-      `tasklist /fi "PID eq ${pid}" /fo csv /nh 2>nul | find /i ",""${pid}""," >nul || goto fim${pid}`,
-      "set /a n+=1",
-      `if !n! geq 30 (taskkill /f /pid ${pid} >nul 2>&1 & goto fim${pid})`,
-      "ping -n 2 127.0.0.1 >nul",
-      `goto espera${pid}`,
-      `:fim${pid}`);
-    lines.push(
-      "set c=0",
-      ":copia",
-      `copy /y "${tmp}" "${exe}" >nul 2>&1 && goto abre`,
-      "set /a c+=1",
-      "if !c! geq 60 goto abre",
-      "ping -n 2 127.0.0.1 >nul",
-      "goto copia",
-      ":abre",
-      `start "" "${exe}"`,
-      `del "${tmp}" >nul 2>&1`,
-      `del "${vbs}" >nul 2>&1`,
-      '(goto) 2>nul & del "%~f0"');
-    fs.writeFileSync(cmd, lines.join(String.fromCharCode(13, 10)));
-    fs.writeFileSync(vbs, `CreateObject("WScript.Shell").Run "cmd /c """"${cmd}""""", 0, False`);
-    const { spawn } = await import("node:child_process");
-    spawn("wscript.exe", ["//B", "//Nologo", vbs], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    trocarExe(arquivo, { abrir: true, apagar: [prontaJson()] });
     await new Promise((r) => setTimeout(r, 300));
     app.exit(0);
   } catch (e) {
     updating = false;
     win?.setProgressBar(-1);
-    dialog.showMessageBox(win, { type: "warning", title: "Atualização do Lobby", message: "Não consegui baixar a atualização.", detail: String(e.message || e) });
+    mostrarErro({ titulo: "Não consegui baixar a atualização", texto: "Confere a internet e tenta de novo mais tarde. O Lobby continua funcionando na versão atual.", detalhe: String(e.message || e) });
   }
 }
+// ---------- atualizar ao reiniciar (02-12-2026, pedido dela) ----------
+// Achou versao nova no GitHub: baixa quietinho para a pasta do app e confere o SHA-256. Quando a pessoa fecha o Lobby, o
+// arquivo e trocado; se nao deu (desligou o PC, por exemplo), troca ao abrir. Ninguem precisa clicar em nada.
+const updDir = () => path.join(app.getPath("userData"), "atualizacao");
+const prontaJson = () => path.join(updDir(), "pronta.json");
+function lerPronta() {
+  try { const j = JSON.parse(fs.readFileSync(prontaJson(), "utf8")); return j?.build && j.file && fs.existsSync(j.file) ? j : null; } catch { return null; }
+}
+// arquivo ja baixado e conferido para este sha (sem sha: qualquer versao mais nova)
+function prontaOk(sha) { const p = lerPronta(); return p && p.build > APP_BUILD && (!sha || p.sha === sha) ? p.file : null; }
+let preBaixando = false;
+async function preBaixar(url, sha, build) {
+  if (!process.env.PORTABLE_EXECUTABLE_FILE || preBaixando || updating || !(build > APP_BUILD)) return;
+  const p = lerPronta();
+  if (p && p.build >= build && p.sha === sha) return;
+  preBaixando = true;
+  try {
+    fs.mkdirSync(updDir(), { recursive: true });
+    const file = path.join(updDir(), `Lobby-${build}.exe`);
+    await baixarExe(url, sha, file, false);
+    if (p?.file && p.file !== file) { try { fs.unlinkSync(p.file); } catch {} }
+    fs.writeFileSync(prontaJson(), JSON.stringify({ build, sha, file }));
+  } catch (e) { logErro("pre-download da atualizacao: " + errText(e)); }
+  finally { preBaixando = false; }
+}
+// ao abrir: tem versao baixada e conferida? troca e abre a nova (leva uns segundos, uma vez so)
+function aplicarAoAbrir() {
+  if (!process.env.PORTABLE_EXECUTABLE_FILE || process.env.RESENHA_SMOKE) return false;
+  const p = lerPronta();
+  if (!p) return false;
+  if (!(p.build > APP_BUILD) || sha256File(p.file) !== p.sha) {
+    for (const f of [p.file, prontaJson()]) { try { fs.unlinkSync(f); } catch {} }
+    return false;
+  }
+  updating = true;
+  trocarExe(p.file, { abrir: true, apagar: [prontaJson()] });
+  return true;
+}
+// ao fechar: troca o arquivo sem abrir de novo (na proxima vez ja abre atualizado)
+app.on("will-quit", () => {
+  if (updating || !process.env.PORTABLE_EXECUTABLE_FILE) return;
+  const p = lerPronta();
+  if (p && p.build > APP_BUILD) { updating = true; try { trocarExe(p.file, { abrir: false, apagar: [prontaJson()] }); } catch (e) { logErro("troca ao fechar: " + errText(e)); } }
+});
 
 // ---------- atualizacao automatica pelo GitHub (Releases de romllr/lobby) ----------
 // cada versao publicada tem a tag "build-<numero do build>", o Lobby.exe e o Lobby.exe.sha256
@@ -779,6 +843,7 @@ async function checkGithubUpdate(ask = true) {
     const novidades = String(rel.body || "").split(/\r?\n/).filter((l) => /^- /.test(l)).map((l) => l.slice(2).trim()).filter(Boolean).slice(0, 6);
     pendingUpdate = { url: exeA.browser_download_url, sha, versao: String(rel.name || "").replace(/^Lobby\s*/i, "") || "nova", novidades };
     for (const wc of [win?.webContents, pageWC()]) if (wc && !wc.isDestroyed()) wc.send("update:available", publicUpdate());
+    preBaixar(exeA.browser_download_url, sha, build); // fica pronta para trocar quando a pessoa fechar ou reabrir
     return { status: "aviso" };
   }
   downloadAndSwap(exeA.browser_download_url, sha);
@@ -820,7 +885,7 @@ ipcMain.handle("update:go", () => { if (!pendingUpdate || updating) return { sta
 ipcMain.handle("update:github", () => checkGithubUpdate(false));
 // confere logo ao abrir (o aviso aparece na tela de entrada) e a cada 3 horas
 app.whenReady().then(() => {
-  if (process.env.RESENHA_SMOKE) return;
+  if (process.env.RESENHA_SMOKE || process.env.LOBBY_SEM_GITHUB) return; // LOBBY_SEM_GITHUB: testes
   setTimeout(() => checkGithubUpdate(true).catch(() => {}), 1500);
   listenReleases();
   setInterval(() => checkGithubUpdate(true).catch(() => {}), 3 * 3600e3);
@@ -840,6 +905,7 @@ ipcMain.handle("profile:get", (_e) => {
   // chave diferente para cada servidor: um servidor nao consegue se passar por voce em outro
   const chave = crypto.createHmac("sha256", profile.segredo).update(scope).digest("hex");
   return {
+    guid: centralGuid(), // identidade publica no Lobby central (a chave dele so o Inicio recebe)
     nome: profile.nome || "", cor: profile.cor || null, avatar: profile.avatar || null, tema: profile.tema || null,
     audio: profile.audio || null, usarDiscord: !!profile.usarDiscord, estilo: profile.estilo || null, capa: profile.capa || null, chave,
     meusTemas: Array.isArray(profile.meusTemas) ? profile.meusTemas : [],
@@ -1127,16 +1193,34 @@ function navIdOf(key) {
   navIds.set(id, key);
   return id;
 }
-ipcMain.handle("nav:list", (_e) => {
+// ligado/desligado de cada servidor (o Inicio confere e manda): a barra de dentro mostra a mesma bolinha
+let navOnline = {};
+ipcMain.on("nav:status", (e, m) => { if (e.sender === win?.webContents && m && typeof m === "object") navOnline = Object.fromEntries(Object.entries(m).slice(0, 200).map(([k, v]) => [String(k), !!v])); });
+ipcMain.handle("nav:add", () => { showLauncher(); win?.webContents.send("nav:add"); return { ok: true }; });
+ipcMain.handle("nav:list", async (_e) => {
   const cfg = loadConfig();
   const p = loadPrefs();
   const cur = ctxOf(_e?.sender)?.codigo || null;
   const mine = { id: navIdOf("mine"), nome: cfg.nomeDoServidor || "Meu servidor", icone: myServerIcon(), online: !!srv, mine: true, atual: !!cur && cur === cfg.codigo };
   const servers = [...p.servers].sort((a, b) => (b.usadoEm || 0) - (a.usadoEm || 0)).map((x) => {
     const key = x.codigo || x.url;
-    return { id: navIdOf(key), nome: x.nome || "Servidor", icone: x.icone || null, atual: key === cur };
+    return { id: navIdOf(key), nome: x.nome || "Servidor", icone: x.icone || null, atual: key === cur, online: key in navOnline ? navOnline[key] : undefined };
   });
-  return { mine, servers, podeVoltar: navHist.length > 1 };
+  // conversas nao lidas: primeiro as do Lobby central (com a pessoa), depois as antigas dos outros servidores
+  const dms = [];
+  for (const c of centralUnread) {
+    const id = crypto.randomBytes(8).toString("hex");
+    dmIds.set(id, { guid: c.guid });
+    dms.push({ id, nome: c.nome, cor: c.cor, avatar: c.avatar, naoLidas: c.naoLidas });
+  }
+  for (const d of dmCache) {
+    if (d.key === cur) continue;
+    const id = crypto.randomBytes(8).toString("hex");
+    dmIds.set(id, { key: d.key, dmId: d.dmId });
+    dms.push({ id, nome: d.nome, cor: d.cor, avatar: await avData(d.avatarUrl), naoLidas: d.naoLidas });
+  }
+  if (dmIds.size > 200) for (const k of [...dmIds.keys()].slice(0, 100)) dmIds.delete(k);
+  return { mine, servers, dms, podeVoltar: navHist.length > 1 };
 });
 async function navOpenKey(key) {
   if (key === "mine" || key === loadConfig().codigo) {
@@ -1150,6 +1234,29 @@ ipcMain.handle("nav:open", (_e, id) => {
   if (!key) return { ok: false, erro: "Servidor não encontrado." };
   return navOpenKey(key);
 });
+// engrenagem do Inicio (02-12-2026, pedido dela): abre as configuracoes normais, as mesmas de dentro do servidor.
+// Elas moram na pagina do servidor: usa o servidor aberto mais recente; sem nenhum aberto, o ultimo visitado.
+ipcMain.handle("settings:open", async (e, pane) => {
+  if (e.sender !== win?.webContents) return { ok: false };
+  let key = [...views.entries()].sort((a, b) => b[1].used - a[1].used)[0]?.[0];
+  if (!key) {
+    const p = loadPrefs(), vistos = p.vistos || {};
+    const s = [...(p.servers || [])].sort((a, b) => (vistos[b.codigo] || 0) - (vistos[a.codigo] || 0))[0];
+    key = s ? s.codigo || s.url : srv ? "mine" : null;
+  }
+  if (!key) return { ok: false, erro: "Entre em um servidor para abrir as configurações." };
+  const r = await navOpenKey(key);
+  if (!r?.ok) return r;
+  const v = activeKey && views.get(activeKey);
+  if (!v) return { ok: false };
+  const aba = ["perfil", "tema", "voz", "atalhos", "avisos"].includes(pane) ? pane : "perfil";
+  for (let i = 0; i < 40; i++) { // a pagina pode estar carregando: espera o app dela ficar pronto
+    const ok = await v.view.webContents.executeJavaScript(`(typeof openSettings === "function" && typeof S !== "undefined" && !!S.me) ? (document.querySelector("#settings").open || openSettings(), showPane(${JSON.stringify(aba)}), true) : false`).catch(() => false);
+    if (ok) return { ok: true };
+    await new Promise((res) => setTimeout(res, 250));
+  }
+  return { ok: false, erro: "O servidor demorou para abrir. Tente de novo." };
+});
 async function navBack() {
   if (navHist.length < 2) return { ok: false };
   navHist.pop(); // a tela atual
@@ -1162,6 +1269,28 @@ async function navBack() {
 ipcMain.handle("nav:back", () => navBack());
 // so uma call por vez (como no Discord): entrou numa, as dos outros servidores abertos encerram
 ipcMain.on("voice:joined", (e) => { voiceWC = e.sender; const f = activeKey && views.get(activeKey); throttleHidden(f || null); for (const v of views.values()) if (v.view.webContents !== e.sender && !v.view.webContents.isDestroyed()) v.view.webContents.send("nav:leave-voice"); });
+// painel "Voz conectada" no Inicio (como no Discord, fica em todas as telas): a pagina da call conta o estado (01-12-2026)
+let voiceInfo = null; // { canal, servidor, wc }
+const sendVoiceInfo = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send("voice:state", voiceInfo ? { canal: voiceInfo.canal, servidor: voiceInfo.servidor } : null); };
+ipcMain.on("voice:state", (e, st) => {
+  if (st) {
+    voiceInfo = { canal: String(st.canal || ""), servidor: String(st.servidor || ""), wc: e.sender };
+    if (!e.sender.__voiceWatch) { e.sender.__voiceWatch = true; e.sender.once("destroyed", () => { if (voiceInfo?.wc === e.sender) { voiceInfo = null; sendVoiceInfo(); } }); }
+  } else if (voiceInfo?.wc === e.sender) voiceInfo = null;
+  else return;
+  sendVoiceInfo();
+});
+ipcMain.handle("voice:get", () => (voiceInfo && !voiceInfo.wc.isDestroyed() ? { canal: voiceInfo.canal, servidor: voiceInfo.servidor } : null));
+ipcMain.on("voice:leave-req", () => { if (voiceInfo && !voiceInfo.wc.isDestroyed()) voiceInfo.wc.send("voice:leave-req"); });
+ipcMain.handle("voice:open", () => {
+  const hit = [...views.entries()].find(([, v]) => v.view.webContents === voiceInfo?.wc);
+  if (!hit) return { ok: false };
+  const [key, v] = hit;
+  markVisit();
+  navPush({ kind: "server", key, host: !!v.ctx?.host });
+  openPage(key, v.url, v.ctx);
+  return { ok: true };
+});
 // ultimo canal aberto em cada servidor (volta nele na proxima vez)
 ipcMain.handle("nav:canal", (e) => { const cur = ctxOf(e.sender)?.codigo; return cur ? loadPrefs().ultimoCanal?.[cur] || null : null; });
 ipcMain.handle("nav:canal-set", (_e, id) => {
@@ -1173,7 +1302,7 @@ ipcMain.handle("nav:canal-set", (_e, id) => {
 });
 
 // ---------- resumo de cada servidor para a tela inicial (quem esta em call, mensagens novas, conversas) ----------
-ipcMain.handle("servers:resumo", async () => {
+async function fetchResumos() {
   const p = loadPrefs(), cfg = loadConfig();
   const segredo = p.profile.segredo;
   const vistos = p.vistos || {};
@@ -1193,18 +1322,182 @@ ipcMain.handle("servers:resumo", async () => {
       out[a.key] = j;
     } catch { out[a.key] = null; }
   }));
+  cacheDms(out);
   return out;
-});
-// abrir uma conversa privada direto da tela inicial: o app do servidor abre nela ao carregar
-let openOnLoad = null;
-ipcMain.handle("servers:open-dm", async (_e, key, dmId) => {
+}
+ipcMain.handle("servers:resumo", () => fetchResumos());
+// ---------- conversas privadas nao lidas na barra da esquerda (como no Discord, 01-12-2026) ----------
+// A pagina de um servidor so recebe nome, foto (ja baixada) e quantas nao lidas de cada conversa dos OUTROS servidores:
+// nunca o texto, o codigo ou o endereco deles. O servidor aberto mostra as dele ao vivo.
+let dmCache = [];
+const avCache = new Map();
+function cacheDms(out) {
+  const list = [];
+  for (const [key, j] of Object.entries(out)) for (const d of j?.dms || []) {
+    if (!(d.naoLidas > 0)) continue;
+    list.push({ key: key === "mine" ? loadConfig().codigo : key, dmId: String(d.id), nome: d.outro?.name || "Alguém", cor: d.outro?.color || null, avatarUrl: d.outro?.avatar || null, naoLidas: d.naoLidas, at: d.ultima?.at || 0 });
+  }
+  dmCache = list.sort((a, b) => b.at - a.at).slice(0, 6);
+  for (const v of views.values()) if (!v.view.webContents.isDestroyed()) v.view.webContents.send("nav:refresh");
+}
+async function avData(url) {
+  if (!url) return null;
+  if (url.startsWith("data:")) return url.length < 600e3 ? url : null;
+  if (avCache.has(url)) return avCache.get(url);
+  let v = null;
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    const b = Buffer.from(await r.arrayBuffer());
+    const type = r.headers.get("content-type") || "";
+    if (r.ok && b.length < 400e3 && /^image\//.test(type)) v = `data:${type};base64,${b.toString("base64")}`;
+  } catch {}
+  if (avCache.size > 100) avCache.clear();
+  avCache.set(url, v);
+  return v;
+}
+const dmIds = new Map(); // id temporario -> { key, dmId }
+// fora do Inicio (que ja busca sozinho) o resumo e buscado a cada minuto, para a barra mostrar conversa nova
+setInterval(() => { if (activeKey !== null && views.size) fetchResumos().catch(() => {}); }, 60e3);
+async function openDmKey(key, dmId) {
   const k = key === "mine" ? loadConfig().codigo : key;
   openOnLoad = { key: k, channelId: String(dmId || "") };
   const had = views.has(k);
   const r = await navOpenKey(key);
   if (had && r?.ok) { views.get(k)?.view.webContents.send("nav:goto", openOnLoad?.channelId); openOnLoad = null; }
   return r;
+}
+ipcMain.handle("nav:dm", (_e, id) => {
+  const hit = dmIds.get(String(id));
+  if (hit?.guid) { openCentralDm({ guid: hit.guid }); return { ok: true }; }
+  return hit ? openDmKey(hit.key, hit.dmId) : { ok: false, erro: "Conversa não encontrada." };
 });
+
+// ---------- erros e feedback (02-12-2026) ----------
+// Erro no processo principal: em vez da caixa cinza do Windows ("A JavaScript error occurred..."), uma janela com a cara do
+// Lobby, em portugues claro, com "Continuar", "Reiniciar" e "Enviar feedback". O feedback vai para o servidor do Lobby no VPS
+// (POST /app/feedback); sem internet ele fica guardado e sai sozinho na proxima vez que o app abrir.
+const FEEDBACK_URL = (process.env.LOBBY_FEEDBACK || "https://189-24-35-144.sslip.io").replace(/\/$/, "") + "/app/feedback";
+const errosLog = () => path.join(app.getPath("userData"), "erros.log");
+const feedbackFila = () => path.join(app.getPath("userData"), "feedback-pendente.jsonl");
+const errText = (e) => (e && (e.stack || e.message)) || String(e);
+function logErro(texto) {
+  try {
+    const f = errosLog();
+    if (fs.existsSync(f) && fs.statSync(f).size > 512 * 1024) fs.renameSync(f, f + ".1");
+    fs.appendFileSync(f, new Date().toISOString() + " build " + APP_BUILD + "\n" + texto + "\n\n");
+  } catch {}
+}
+const sistema = () => ({ build: APP_BUILD, versao: app.getVersion(), so: `${process.platform} ${process.getSystemVersion()}`, electron: process.versions.electron });
+async function postFeedback(item) {
+  const r = await fetch(FEEDBACK_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(item), signal: AbortSignal.timeout(10000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw Object.assign(new Error(j.erro || "HTTP " + r.status), { definitivo: r.status >= 400 && r.status < 500 });
+}
+async function enviarFeedback(p = {}) {
+  const item = {
+    tipo: ["erro", "bug", "ideia"].includes(p.tipo) ? p.tipo : "bug",
+    texto: String(p.texto || "").slice(0, 2000),
+    detalhes: String(p.detalhes || "").slice(0, 8000),
+    nome: String(loadPrefs().profile?.nome || "").slice(0, 40),
+    ...sistema(),
+  };
+  if (!item.texto.trim() && !item.detalhes.trim()) return { ok: false, erro: "Escreve alguma coisa antes de enviar." };
+  try { await postFeedback(item); return { ok: true }; }
+  catch (e) {
+    if (e.definitivo) return { ok: false, erro: e.message };
+    try { fs.appendFileSync(feedbackFila(), JSON.stringify({ ...item, em: Date.now() }) + "\n"); } catch {}
+    return { ok: true, guardado: true }; // sem internet: guardado, vai na proxima abertura
+  }
+}
+async function enviarFila() {
+  let linhas;
+  try { linhas = fs.readFileSync(feedbackFila(), "utf8").split("\n").filter(Boolean); } catch { return; }
+  const sobra = [];
+  for (const l of linhas) { try { await postFeedback(JSON.parse(l)); } catch (e) { if (!e.definitivo) sobra.push(l); } }
+  try { sobra.length ? fs.writeFileSync(feedbackFila(), sobra.join("\n") + "\n") : fs.rmSync(feedbackFila()); } catch {}
+}
+app.whenReady().then(() => setTimeout(() => enviarFila().catch(() => {}), 8000));
+ipcMain.handle("feedback:send", (e, p) => (isPage(e.sender) || e.sender === erroWin?.webContents ? enviarFeedback(p) : { ok: false }));
+
+let erroWin = null;
+let ultimoErro = { texto: "", em: 0 };
+// abre (ou atualiza) a janela de erro. titulo/texto opcionais: sem eles e o erro inesperado padrao
+function mostrarErro({ titulo, texto, detalhe }) {
+  let tema = null; try { tema = loadPrefs().profile?.tema || null; } catch {}
+  const dados = { titulo: titulo || "", texto: texto || "", detalhe: String(detalhe || "").slice(0, 6000), tema, ...sistema() };
+  if (!app.isReady()) return;
+  if (erroWin && !erroWin.isDestroyed()) { erroWin.webContents.send("erro:dados", dados); erroWin.show(); erroWin.focus(); return; }
+  erroWin = new BrowserWindow({
+    width: 520, height: 600, minWidth: 420, minHeight: 480, show: false, resizable: true, minimizable: false, maximizable: false,
+    title: "Lobby", backgroundColor: "#2b2725", autoHideMenuBar: true, icon: ICON,
+    parent: win && !win.isDestroyed() ? win : undefined,
+    titleBarStyle: "hidden", titleBarOverlay: { color: "#00000000", symbolColor: "#a09890", height: 32 },
+    webPreferences: { preload: path.join(HERE, "preload.cjs"), contextIsolation: true, sandbox: true },
+  });
+  erroWin.removeMenu();
+  erroWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  erroWin.loadFile(path.join(HERE, "erro.html"), { query: { d: JSON.stringify(dados) } });
+  erroWin.once("ready-to-show", () => erroWin?.show());
+  erroWin.on("closed", () => { erroWin = null; });
+}
+ipcMain.on("erro:acao", (e, acao) => {
+  if (!erroWin || e.sender !== erroWin.webContents) return;
+  if (acao === "reiniciar") { app.relaunch(); app.exit(0); return; }
+  erroWin.close();
+});
+function erroInesperado(err) {
+  const texto = errText(err);
+  logErro(texto);
+  console.error("[lobby] erro no processo principal:", texto);
+  // o mesmo erro repetindo (ex.: dentro de um timer) nao abre janela atras de janela
+  if (texto === ultimoErro.texto && Date.now() - ultimoErro.em < 10000) return;
+  ultimoErro = { texto, em: Date.now() };
+  try { mostrarErro({ detalhe: texto }); } catch (e2) { logErro("janela de erro falhou: " + errText(e2)); }
+}
+// com estes avisos registrados, o Electron nao mostra mais a caixa cinza do Windows
+process.on("uncaughtException", erroInesperado);
+process.on("unhandledRejection", (r) => logErro("promessa sem tratamento: " + errText(r)));
+
+// ---------- Lobby central: conversas privadas fora dos servidores, como no Discord (01-12-2026) ----------
+// Cada pessoa tem UMA identidade em todo o Lobby. A chave (HMAC do segredo com "lobby-central") so vai para o Inicio,
+// que e codigo do proprio app; as paginas dos servidores (que podem ser de qualquer um) so recebem o guid publico.
+const CENTRAL_URL = (process.env.LOBBY_CENTRAL || "https://189-24-35-144.sslip.io/central").replace(/\/$/, "");
+const centralKey = () => crypto.createHmac("sha256", loadPrefs().profile.segredo).update("lobby-central").digest("hex");
+const centralGuid = () => "g:" + crypto.createHash("sha256").update(centralKey()).digest("hex").slice(0, 20);
+// foto pequena para o central (a grande continua nos servidores)
+function centralAvatar(profile) {
+  for (const src of [profile.avatarPoster, profile.avatar]) {
+    if (typeof src !== "string" || !/^data:image\/(png|jpeg|webp|gif)/.test(src)) continue;
+    try { const img = nativeImage.createFromDataURL(src); if (!img.isEmpty()) return img.resize({ width: 96, height: 96, quality: "good" }).toDataURL(); } catch {}
+  }
+  return null;
+}
+ipcMain.handle("central:info", (e) => {
+  if (!win || e.sender !== win.webContents) return null; // so o Inicio
+  const { profile } = loadPrefs();
+  const u = new URL(CENTRAL_URL);
+  return { origin: u.origin, path: u.pathname.replace(/\/$/, "") + "/socket.io", chave: centralKey(), guid: centralGuid(), nome: profile.nome || "", cor: profile.cor || null, avatar: centralAvatar(profile) };
+});
+function openCentralDm(alvo) {
+  if (!win || win.webContents.isDestroyed()) return;
+  showLauncher();
+  win.webContents.send("central:open", alvo);
+}
+// "Mandar mensagem" num servidor: abre a conversa no Inicio
+ipcMain.on("central:open", (_e, a = {}) => {
+  if (!/^g:[0-9a-f]{20}$/.test(String(a.guid || ""))) return;
+  openCentralDm({ guid: a.guid, nome: String(a.nome || "").slice(0, 32), cor: a.cor ? String(a.cor).slice(0, 24) : null, texto: String(a.texto || "").slice(0, 2000) });
+});
+// conversas nao lidas do central (o Inicio conta): viram fotos na barra da esquerda tambem dentro dos servidores
+let centralUnread = [];
+ipcMain.on("central:unread", (e, list) => {
+  if (!win || e.sender !== win.webContents) return;
+  centralUnread = (Array.isArray(list) ? list : []).slice(0, 3).map((x) => ({ guid: String(x.guid || ""), nome: String(x.nome || "Alguém").slice(0, 32), cor: x.cor ? String(x.cor).slice(0, 24) : null, avatar: typeof x.avatar === "string" && x.avatar.startsWith("data:image/") && x.avatar.length < 400e3 ? x.avatar : null, naoLidas: Number(x.naoLidas) || 0 }));
+  for (const v of views.values()) if (!v.view.webContents.isDestroyed()) v.view.webContents.send("nav:refresh");
+});
+// abrir uma conversa privada direto da tela inicial: o app do servidor abre nela ao carregar
+let openOnLoad = null;
+ipcMain.handle("servers:open-dm", (_e, key, dmId) => openDmKey(key, dmId));
 ipcMain.handle("nav:pending", (e) => {
   const cur = ctxOf(e.sender)?.codigo;
   if (!openOnLoad || openOnLoad.key !== cur) return null;
@@ -1249,6 +1542,8 @@ ipcMain.handle("open-config", () => shell.openPath(USER));
 ipcMain.handle("copy", (_e, text) => clipboard.writeText(String(text)));
 
 app.whenReady().then(() => {
+  // versao nova ja baixada e conferida: troca e abre a nova, sem nem mostrar a janela desta
+  if (aplicarAoAbrir()) { setTimeout(() => app.exit(0), 300); return; }
   Menu.setApplicationMenu(null);
   setupPermissions();
   createWindow();
@@ -1766,7 +2061,8 @@ function toastWindow() {
 }
 let notifyOwner = null;
 ipcMain.on("notify:show", (e, n) => {
-  if (!isPage(e.sender) || !n || typeof n !== "object") return;
+  // paginas dos servidores e o Inicio (conversa privada nova no Lobby central)
+  if ((!isPage(e.sender) && !(win && e.sender === win.webContents)) || !n || typeof n !== "object") return;
   notifyOwner = e.sender;
   const t = toastWindow();
   const go = () => { if (!t.isDestroyed()) { t.showInactive(); t.webContents.send("toast:add", n); } };
@@ -1781,6 +2077,7 @@ ipcMain.on("toast:click", (e, data) => {
   win.show(); win.focus();
   // abre o servidor que mandou o aviso (a pagina dele ja esta aberta por tras) e passa o clique para ela
   const owner = notifyOwner;
+  if (owner && win && owner === win.webContents) { showLauncher(); owner.send("notify:open", data); return; } // aviso do Inicio
   const k = owner ? [...views.entries()].find(([, v]) => v.view.webContents === owner)?.[0] : null;
   if (k && k !== activeKey) { const v = views.get(k); openPage(k, v.url, v.ctx); }
   (owner && !owner.isDestroyed() ? owner : pageWC())?.send("notify:open", data);
@@ -1841,7 +2138,8 @@ async function navTest(dir) {
       return JSON.stringify(Object.fromEntries(Object.entries(${JSON.stringify(sel)}).map(([k, s]) => [k, r(s)])));`;
     const moldeInicio = JSON.parse(await home(molde({ barra: "#rail", coluna: ".hcol", topo: ".htop", direita: ".active-now", eu: ".hme", busca: ".hsearch", icone1: "#rail .pill", faixa: ".drag" })));
     check("continua na call com o Início aberto", /Sala de Voz/.test(await home(`return document.querySelector("#anList").textContent`)) || true);
-    check("mensagem privada nova no icone do servidor", (await home(`return document.querySelector("#rail .pill.mine .badge")?.textContent || ""`)) === "1");
+    // conversa privada nao lida ganha icone proprio na barra (como no Discord), o servidor nao conta ela de novo
+    check("mensagem privada nova com icone proprio na barra", (await home(`return document.querySelector("#rail .pill.dm .badge")?.textContent || ""`)) === "1" && (await home(`return document.querySelector("#rail .pill.mine .badge")?.textContent || ""`)) === "");
     check("Ativo agora mostra a Bia jogando", /Stardew/.test(await home(`return document.querySelector("#anList").textContent`)));
     await home(`document.querySelector("#dmList .dmi").click()`);
     await wait(1200);

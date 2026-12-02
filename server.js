@@ -238,12 +238,13 @@ function cleanPerfil(p, prev = {}) {
     subAte: Number.isFinite(Number(p.subAte)) && Number(p.subAte) > 0 ? Math.min(Number(p.subAte), Date.now() + 31 * 86400e3) : 0, // a frase some sozinha nessa hora (0 = nunca; hora que ja passou = ja sumiu)
     bg: hex(p.bg),
     mural,
+    capaAscii: !!p.capaAscii, // capa (foto/GIF) mostrada em letrinhas na cor da pessoa
   };
 }
 
 // cores dos usuarios: nome de uma cor do Catppuccin (cada um ve no tema que escolheu) ou #hex
 const ACCENTS = ["rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"];
-const NAME_ANIMS = ["none", "shimmer", "rainbow", "glow", "wave", "breathe"];
+const NAME_ANIMS = ["none", "shimmer", "rainbow", "glow", "wave", "breathe", "flow", "sparkle"];
 function cleanStyle(st) {
   if (!st || typeof st !== "object") return null;
   const hex = (v) => /^#[0-9a-f]{6}$/i.test(v || "");
@@ -687,6 +688,39 @@ app.get("/app/Lobby.exe", (req, res) => {
   res.download(opts.exeFile, "Lobby.exe");
 });
 
+// feedback (02-12-2026): o app e a janela de erro mandam para ca (o servidor do Lobby no VPS); a dona le em
+// Configuracoes do servidor > Feedbacks. Ate 6 envios a cada 10 minutos por endereco; arquivo gira em 5 MB.
+const FEEDBACK_FILE = path.join(DATA_DIR, "feedback.jsonl");
+const fbHits = new Map();
+app.post("/app/feedback", express.json({ limit: "32kb" }), (req, res) => {
+  const now = Date.now(), ip = req.ip || "?";
+  if (fbHits.size > 2000) fbHits.clear();
+  const hits = (fbHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+  if (hits.length >= 6) return res.status(429).json({ ok: false, erro: "Muitos envios seguidos. Tenta de novo daqui a pouco." });
+  const b = req.body && typeof req.body === "object" ? req.body : {};
+  const item = {
+    id: crypto.randomBytes(6).toString("hex"), em: now,
+    tipo: ["erro", "bug", "ideia"].includes(b.tipo) ? b.tipo : "bug",
+    texto: String(b.texto || "").slice(0, 2000), detalhes: String(b.detalhes || "").slice(0, 8000),
+    nome: clean(b.nome || "", 40), build: Number(b.build) || 0, so: String(b.so || "").slice(0, 80), origem: b.origem === "web" ? "web" : "app",
+  };
+  if (!item.texto.trim() && !item.detalhes.trim()) return res.status(400).json({ ok: false, erro: "Escreve alguma coisa antes de enviar." });
+  hits.push(now);
+  fbHits.set(ip, hits);
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (fs.existsSync(FEEDBACK_FILE) && fs.statSync(FEEDBACK_FILE).size > 5 * 1024 * 1024) fs.renameSync(FEEDBACK_FILE, FEEDBACK_FILE + ".1");
+    fs.appendFileSync(FEEDBACK_FILE, JSON.stringify(item) + "\n");
+  } catch { return res.status(500).json({ ok: false, erro: "Não deu para guardar agora. Tenta de novo daqui a pouco." }); }
+  res.json({ ok: true });
+});
+function feedbackList() {
+  let linhas = [];
+  try { linhas = fs.readFileSync(FEEDBACK_FILE, "utf8").split("\n").filter(Boolean).slice(-300); } catch {}
+  const feitos = new Set(db.feedbackFeitos || []);
+  return linhas.map((l) => { try { const x = JSON.parse(l); return { ...x, feito: feitos.has(x.id) }; } catch { return null; } }).filter(Boolean).reverse();
+}
+
 // ---------- quem assume quando o dono sai ----------
 // os apps (desktop) conectados guardam uma copia do servidor; o primeiro da fila liga um substituto com o mesmo codigo
 const backupTokens = new Map(); // token -> validade
@@ -943,6 +977,8 @@ io.on("connection", (socket) => {
     discord: s ? s.username : null,
     // status como na Steam: online, ausente ou invisivel (aparece offline para os outros)
     status: ["online", "away", "invisible"].includes(socket.handshake.auth?.status) ? socket.handshake.auth.status : "online",
+    // identidade publica no Lobby central (conversas privadas fora dos servidores): so o app tem a chave dela
+    guid: /^g:[0-9a-f]{20}$/.test(String(socket.handshake.auth?.guid || "")) ? socket.handshake.auth.guid : saved.guid || null,
   };
   // dona do servidor: quem abre pelo proprio PC (nao veio pelo tunel)
   const h = socket.handshake;
@@ -954,8 +990,9 @@ io.on("connection", (socket) => {
   me.owner = local || uid === db.ownerUid;
   me.host = fromThisPc; // o servidor roda no PC dessa pessoa (dono ou substituto)
   online.set(socket.id, me);
-  const publicProfile = () => ({ name: me.name, baseName: me.baseName, color: me.color, avatar: me.avatar, style: me.style || null, banner: me.banner || null, perfil: me.perfil || null });
+  const publicProfile = () => ({ name: me.name, baseName: me.baseName, color: me.color, avatar: me.avatar, style: me.style || null, banner: me.banner || null, perfil: me.perfil || null, guid: me.guid || null });
   if (!db.profiles[uid]) { db.profiles[uid] = publicProfile(); saveDb(); }
+  else if (me.guid && db.profiles[uid].guid !== me.guid) { db.profiles[uid].guid = me.guid; saveDb(); }
   // "membro desde": a primeira mensagem dessa pessoa (ou hoje, para quem chegou agora)
   if (!db.profiles[uid].desde) {
     let first = Date.now();
@@ -1668,6 +1705,17 @@ io.on("connection", (socket) => {
 
   // ---------- personalizar o servidor: nome, foto e capa ----------
   const serverInfo =() => ({ name: config.nomeDoServidor || "Lobby", icon: db.serverIcon || null, banner: db.serverBanner || null });
+  // feedbacks: so a dona (pela identidade, nao por estar no mesmo PC) le e marca como resolvido
+  socket.on("feedback-list", (ack) => typeof ack === "function" && ack(isOwner(uid) ? { ok: true, itens: feedbackList() } : { ok: false }));
+  socket.on("feedback-feito", ({ id, feito } = {}, ack) => {
+    const reply = (x) => typeof ack === "function" && ack(x);
+    if (!isOwner(uid) || typeof id !== "string" || !/^[0-9a-f]{12}$/.test(id)) return reply({ ok: false });
+    const set = new Set(db.feedbackFeitos || []);
+    if (feito) set.add(id); else set.delete(id);
+    db.feedbackFeitos = [...set].slice(-2000);
+    saveDb();
+    reply({ ok: true });
+  });
   socket.on("server-name", (name, ack) => {
     const reply = (x) => typeof ack === "function" && ack(x);
     const n = clean(name, 40);
