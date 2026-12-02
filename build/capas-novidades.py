@@ -55,5 +55,38 @@ def voz():
     salva("voz", fr)
 
 
+def cara_nova():
+    # v2.18 (cara nova do app: fontes, telas, cores): "Aa" em serifa com um brilho passando e estrelinhas em volta
+    from PIL import ImageFont
+    fonte = ImageFont.truetype(os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "georgiab.ttf"), 88)
+    import random
+    rnd = random.Random(3)
+    est = [(rnd.uniform(0, W), rnd.uniform(0, H), rnd.uniform(2, 5), rnd.random()) for _ in range(18)]
+    fr = []
+    for k in range(N):
+        t = k / N
+        base = Image.new("L", (W, H), 0)
+        d = ImageDraw.Draw(base)
+        d.text((W / 2, H / 2 + 4), "Aa", font=fonte, fill=150, anchor="mm")
+        # brilho: uma faixa clara atravessa as letras
+        faixa = Image.new("L", (W, H), 0)
+        fd = ImageDraw.Draw(faixa)
+        x = -80 + (W + 160) * t
+        fd.polygon([(x, 0), (x + 40, 0), (x + 10, H), (x - 30, H)], fill=255)
+        faixa = faixa.filter(ImageFilter.GaussianBlur(10))
+        letras = base.point(lambda v: 255 if v > 0 else 0)
+        brilho = Image.composite(faixa, Image.new("L", (W, H), 0), letras)
+        im = Image.composite(Image.new("L", (W, H), 255), base, brilho.point(lambda v: 255 if v > 90 else 0))
+        dd = ImageDraw.Draw(im)
+        for ex, ey, r, fase in est:
+            b = 0.5 + 0.5 * math.sin(2 * math.pi * (t + fase))
+            if b > 0.3:
+                c = int(80 + 175 * b)
+                dd.ellipse([ex - r * b, ey - r * b, ex + r * b, ey + r * b], fill=c)
+        fr.append(im.filter(ImageFilter.GaussianBlur(0.6)))
+    salva("cara-nova", fr)
+
+
 padrao()
 voz()
+cara_nova()
