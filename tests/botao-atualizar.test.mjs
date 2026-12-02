@@ -34,6 +34,7 @@ const make = (serverBuild) => new Function("el", "document", "window", "fetch", 
   await t.checkAppUpdate();
   check(!t.btn.hidden, "servidor com versao nova (dono com exe mais novo): botao aparece");
   const t2 = make(0); await t2.checkAppUpdate();
-  check(t2.btn.hidden, "sem versao nova em lugar nenhum: sem botao"); }
+  // desde a 2.18 (pedido dela) o "Novidades" fica sempre na barra quando nao tem versao nova
+  check(t2.state() !== "update" && !/Atualiza/.test(t2.btn.innerHTML), "sem versao nova em lugar nenhum: nao oferece atualizacao (fica o Novidades)"); }
 console.log(fail ? "RESULTADO: FALHOU" : "RESULTADO: OK");
 process.exit(fail ? 1 : 0);
