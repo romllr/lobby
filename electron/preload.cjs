@@ -151,8 +151,6 @@ if (isLocal) {
     shortcut: (codigo) => ipcRenderer.invoke("host:shortcut", codigo),
     addServer: (input) => ipcRenderer.invoke("servers:add", input),
     openServer: (key) => ipcRenderer.invoke("servers:open", key),
-    criarServidor: (dados) => ipcRenderer.invoke("servers:criar", dados),
-    meuServidor: () => ipcRenderer.invoke("servers:meu"),
     removeServer: (key) => ipcRenderer.invoke("servers:remove", key),
     serverStatus: (key) => ipcRenderer.invoke("servers:status", key),
     resumo: () => ipcRenderer.invoke("servers:resumo"),

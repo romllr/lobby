@@ -341,38 +341,6 @@ body.deciding .shell { visibility: hidden; }
 .hcode .link-btn { padding: 4px; color: var(--muted); text-decoration: underline; }
 #codeDlg .join-row { margin-bottom: 8px; }
 #codeDlg .join-row input { height: 40px; }
-/* criar servidor (2 passos) */
-#criarDlg { width: min(460px, calc(100% - 32px)); padding: 0; overflow: hidden; }
-.cr-step { position: relative; display: flex; flex-direction: column; padding: 24px 24px 0; }
-.cr-step[hidden] { display: none; }
-.cr-x { position: absolute; top: 16px; right: 16px; width: 32px; height: 32px; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font-size: var(--fs-xl); display: grid; place-items: center; cursor: pointer; }
-.cr-x:hover { background: var(--bg3); color: var(--text); }
-.cr-step h2:focus { outline: none; }
-.cr-step h2 { margin: 8px 40px 8px; text-align: center; font: 600 var(--fs-2xl)/1.2 var(--font-display); }
-.cr-step .sub { margin: 0 0 24px; text-align: center; }
-.cr-opt { display: flex; align-items: center; gap: 16px; width: 100%; margin-bottom: 8px; padding: 12px 16px; border: 1px solid var(--line2); border-radius: var(--r-lg); background: var(--bg2); color: var(--text); font: 600 var(--fs-lg) var(--font); text-align: left; cursor: pointer; }
-.cr-opt:hover { background: var(--bg3); }
-.cr-opt > i:last-child { margin-left: auto; color: var(--muted); }
-.cr-ic { width: 48px; height: 48px; flex: none; border-radius: var(--r-lg); display: grid; place-items: center; font-size: var(--fs-2xl); color: #11111b; background: var(--c, var(--accent)); }
-.cr-ic.cr-meu { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 60%, #fff), var(--accent)); color: var(--accent-ink); }
-.cr-sec { margin: 16px 0 8px; font-size: var(--fs-sm); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.cr-tem { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 0 16px; text-align: center; color: var(--muted); font-size: var(--fs-md); }
-.cr-tem b { color: var(--text); }
-.cr-foot { margin: 16px -24px 0; padding: 24px; background: var(--bg2); display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.cr-foot b { font-size: var(--fs-lg); }
-.cr-foot .btn { width: 100%; height: 40px; }
-.cr-up { position: relative; align-self: center; width: 88px; height: 88px; margin-bottom: 24px; padding: 0; border: 2px dashed var(--muted); border-radius: 50%; background: none center / cover no-repeat; color: var(--muted); font-size: var(--fs-xl); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
-.cr-up small { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .04em; }
-.cr-up.tem { border: 0; }
-.cr-up.tem > i, .cr-up.tem > small { visibility: hidden; }
-.cr-plus { position: absolute; top: -4px; right: -4px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-size: var(--fs-md); }
-.cr-l { text-transform: uppercase; letter-spacing: .04em; }
-.cr-l input { height: 40px; text-transform: none; letter-spacing: 0; }
-.cr-desc { margin: 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.45; }
-.cr-desc b { color: var(--text); }
-#crMsg:empty { display: none; }
-.cr-foot2 { margin: 16px -24px 0; padding: 16px 24px; background: var(--bg2); display: flex; align-items: center; justify-content: space-between; }
-.cr-foot2 .btn { height: 40px; padding: 0 24px; }
 @media (max-width: 1180px) { .hnow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Meu perfil */
 .pfp-in { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; padding: 28px 32px; max-width: 1000px; }
@@ -699,39 +667,6 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
     <div class="section-label" style="margin-top:14px">Adicionar jogo (programas abertos agora)</div>
     <div id="gmRunning" class="gm-list"><span class="msg">Procurando...</span></div>
     <div class="actions"><button type="button" class="btn" id="gmRefresh"><i class="ph-bold ph-arrows-clockwise"></i> Atualizar</button><button class="btn primary" value="ok">Pronto</button></div>
-  </form>
-</dialog>
-
-<!-- Criar servidor (aprovado em 01-12-2026): passo 1 escolhe o modelo, passo 2 da nome e icone. Sempre no Lobby (VPS). -->
-<dialog id="criarDlg">
-  <form method="dialog" class="cr-step" data-step="1">
-    <button class="cr-x" value="cancel" formnovalidate aria-label="Fechar"><i class="ph-bold ph-x"></i></button>
-    <h2 tabindex="-1">Crie seu servidor</h2>
-    <p class="sub">Seu servidor é onde você e sua comunidade se encontram. Crie o seu e comece a conversar.</p>
-    <div id="crOpts">
-      <button type="button" class="cr-opt" data-modelo="meu"><span class="cr-ic cr-meu"><i class="ph-fill ph-sparkle"></i></span><b>Criar o meu</b><i class="ph-bold ph-caret-right"></i></button>
-      <p class="cr-sec">Começar a partir de um modelo</p>
-      <button type="button" class="cr-opt" data-modelo="jogos"><span class="cr-ic" style="--c:#a6e3a1"><i class="ph-fill ph-game-controller"></i></span><b>Jogos</b><i class="ph-bold ph-caret-right"></i></button>
-      <button type="button" class="cr-opt" data-modelo="amigos"><span class="cr-ic" style="--c:#f9e2af"><i class="ph-fill ph-heart"></i></span><b>Amigos</b><i class="ph-bold ph-caret-right"></i></button>
-      <button type="button" class="cr-opt" data-modelo="estudos"><span class="cr-ic" style="--c:#94e2d5"><i class="ph-fill ph-book-open"></i></span><b>Grupo de estudos</b><i class="ph-bold ph-caret-right"></i></button>
-      <button type="button" class="cr-opt" data-modelo="musica"><span class="cr-ic" style="--c:#cba6f7"><i class="ph-fill ph-music-notes"></i></span><b>Música e DJ</b><i class="ph-bold ph-caret-right"></i></button>
-    </div>
-    <div class="cr-tem" id="crTem" hidden></div>
-    <div class="cr-foot">
-      <b>Já tem um convite?</b>
-      <button type="button" class="btn" id="crConvite">Entrar em um servidor</button>
-    </div>
-  </form>
-  <form method="dialog" class="cr-step" data-step="2" hidden>
-    <button class="cr-x" value="cancel" formnovalidate aria-label="Fechar"><i class="ph-bold ph-x"></i></button>
-    <h2 tabindex="-1">Personalize seu servidor</h2>
-    <p class="sub">Dê uma personalidade ao seu novo servidor com um nome e um ícone. Você pode alterar isso depois.</p>
-    <button type="button" class="cr-up" id="crIcon" aria-label="Escolher o ícone do servidor"><i class="ph-bold ph-camera-plus"></i><small>ENVIAR</small><span class="cr-plus"><i class="ph-bold ph-plus"></i></span></button>
-    <input type="file" id="crFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
-    <label class="cr-l">Nome do servidor <input id="crNome" maxlength="40" autocomplete="off" /></label>
-    <p class="cr-desc" id="crDesc"></p>
-    <p class="msg" id="crMsg"></p>
-    <div class="cr-foot2"><button type="button" class="link-btn" id="crVoltar">Voltar</button><button type="button" class="btn primary" id="crCriar">Criar</button></div>
   </form>
 </dialog>
 
@@ -1247,90 +1182,6 @@ $("#addInput").addEventListener("keydown", (e) => e.key === "Enter" && $("#addBt
 const openCode = () => { setMsg("#aMsg", ""); $("#addInput").value = ""; $("#codeDlg").showModal(); };
 $("#codeLink").onclick = openCode;
 
-// ---------- criar servidor (aprovado em 01-12-2026) ----------
-// o que cada modelo traz (os mesmos canais de servidores.js)
-const MODELOS = {
-  meu: { nome: "Criar o meu", traz: "#geral, #memes e a Sala de Voz" },
-  jogos: { nome: "Jogos", traz: "#geral, #clipes, #procurando-grupo e as salas de voz Jogatina e Sala de espera" },
-  amigos: { nome: "Amigos", traz: "#geral, #memes, #fotos e as salas de voz Resenha e Sala de Voz" },
-  estudos: { nome: "Grupo de estudos", traz: "#geral, #dúvidas, #materiais e as salas de voz Sala de estudo e Foco" },
-  musica: { nome: "Música e DJ", traz: "#geral, #pedidos (com a KittyBot), #playlists e as salas de voz Sala do DJ e Sala de Voz" },
-};
-const Criar = { modelo: "meu", icone: null };
-// o foco vai para o titulo do passo (sem o contorno no X de fechar, que o navegador focava sozinho)
-function criarPasso(n) { for (const f of document.querySelectorAll("#criarDlg .cr-step")) f.hidden = f.dataset.step !== String(n); $(`#criarDlg .cr-step[data-step="${n}"] h2`)?.focus(); }
-async function openCriar() {
-  hideTip();
-  Object.assign(Criar, { modelo: "meu", icone: null });
-  $("#crOpts").hidden = false;
-  $("#crTem").hidden = true;
-  $("#criarDlg").showModal();
-  criarPasso(1);
-  // 1 servidor por pessoa: quem ja criou o seu ve ele no lugar dos modelos
-  const meu = await D.meuServidor?.().catch(() => null);
-  if (!meu || !$("#criarDlg").open) return;
-  $("#crOpts").hidden = true;
-  const tem = $("#crTem");
-  tem.innerHTML = `<span>Você já tem um servidor: <b>${escapeHtml(meu.nome)}</b>. Por enquanto é um por pessoa.</span>`;
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "btn primary";
-  b.textContent = "Abrir o meu servidor";
-  b.onclick = async () => { b.disabled = true; const r = await D.addServer(meu.url).catch(() => null); b.disabled = false; if (r?.ok) $("#criarDlg").close(); else toast(r?.erro || "Não foi possível abrir agora."); };
-  tem.append(b);
-  tem.hidden = false;
-}
-for (const b of document.querySelectorAll("#criarDlg .cr-opt")) b.onclick = () => {
-  Criar.modelo = b.dataset.modelo;
-  const m = MODELOS[Criar.modelo];
-  $("#crNome").value = `Servidor de ${state.profile?.nome || "você"}`;
-  $("#crDesc").innerHTML = Criar.modelo === "meu" ? `Já vem com ${escapeHtml(m.traz)}.` : `Modelo <b>${escapeHtml(m.nome)}</b>: já vem com ${escapeHtml(m.traz)}.`;
-  setMsg("#crMsg", "");
-  criarPasso(2);
-  setTimeout(() => $("#crNome").select(), 30);
-};
-$("#crVoltar").onclick = () => criarPasso(1);
-$("#crConvite").onclick = () => { $("#criarDlg").close(); openCode(); };
-$("#crIcon").onclick = () => $("#crFile").click();
-$("#crFile").onchange = async (e) => {
-  const f = e.target.files?.[0];
-  e.target.value = "";
-  if (!f) return;
-  if (f.size > 6 * 1024 * 1024) return setMsg("#crMsg", "Imagem grande demais (até 6 MB).", true);
-  const url = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ok(null); r.readAsDataURL(f); });
-  if (!url) return setMsg("#crMsg", "Não foi possível abrir esta imagem.", true);
-  // foto parada vira um quadrado de 256 px (leve); GIF vai como esta (continua se mexendo)
-  Criar.icone = f.type === "image/gif" ? url : await new Promise((ok) => {
-    const img = new Image();
-    img.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 256; const k = Math.max(256 / img.width, 256 / img.height), w = img.width * k, h = img.height * k;
-      c.getContext("2d").drawImage(img, (256 - w) / 2, (256 - h) / 2, w, h); ok(c.toDataURL("image/png")); };
-    img.onerror = () => ok(null);
-    img.src = url;
-  });
-  if (!Criar.icone) return setMsg("#crMsg", "Não foi possível abrir esta imagem.", true);
-  setMsg("#crMsg", "");
-  $("#crIcon").style.backgroundImage = `url("${Criar.icone}")`;
-  $("#crIcon").classList.add("tem");
-};
-$("#crNome").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#crCriar").click(); } });
-$("#crCriar").onclick = async () => {
-  const nome = $("#crNome").value.trim();
-  if (!nome) return setMsg("#crMsg", "Dê um nome para o servidor.", true);
-  const b = $("#crCriar");
-  b.disabled = true;
-  b.textContent = "Criando…";
-  setMsg("#crMsg", "");
-  const r = await D.criarServidor({ nome, modelo: Criar.modelo, icone: Criar.icone }).catch(() => ({ ok: false, erro: "Não foi possível criar agora. Tente novamente." }));
-  b.disabled = false;
-  b.textContent = "Criar";
-  if (!r?.ok) return setMsg("#crMsg", r?.erro || "Não foi possível criar agora. Tente novamente.", true);
-  $("#criarDlg").close();
-  $("#crIcon").style.backgroundImage = "";
-  $("#crIcon").classList.remove("tem");
-  toast("Servidor criado. Copie o convite para chamar pessoas.");
-  refresh();
-};
-
 // ---------- Jogos ("Jogando ...") ----------
 let gm = null;
 function gmRow(icon, title, sub, btnLabel, onClick, danger = false) {
@@ -1595,7 +1446,7 @@ function renderRail() {
       },
       onMenu: menu }));
   }
-  const add = pill({ key: "add", cls: "add", name: "+", tip: "Criar ou entrar num servidor", onClick: () => openCriar() });
+  const add = pill({ key: "add", cls: "add", name: "+", tip: "Entrar em um servidor", onClick: () => openCode() });
   add.querySelector(".pic").innerHTML = '<i class="ph-bold ph-plus"></i>';
   rail.append(add);
 }
@@ -2061,7 +1912,7 @@ function entraConteudo() {
 }
 D0?.onNavAway?.(() => document.querySelector("#home").classList.add("nav-out"));
 // "+" da barra de dentro do servidor: volta para ca e abre o campo de entrar no servidor de um amigo
-D0?.onNavAdd?.(() => { showPage("servers"); openCriar(); });
+D0?.onNavAdd?.(() => { showPage("servers"); openCode(); });
 // Lobby central: escrever, digitando, abrir pelos servidores e pelos avisos (o objeto Central fica la em cima)
 $("#dmvForm").onsubmit = (e) => { e.preventDefault(); const i = $("#dmvInput"); const t = i.value; i.value = ""; i.style.height = ""; Central.send(t); };
 $("#dmvInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#dmvForm").requestSubmit(); } });

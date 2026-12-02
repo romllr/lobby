@@ -640,27 +640,6 @@ ipcMain.handle("servers:open", (_e, key) => {
   return s ? openServer(s) : { ok: false, erro: "Servidor não encontrado." };
 });
 
-// criar servidor (aprovado em 01-12-2026): o servidor mora sempre no Lobby (VPS), 1 por pessoa. O app gera o codigo e
-// manda a identidade da dona NAQUELE servidor (tirada do segredo, que nunca sai daqui); a central cria e liga.
-ipcMain.handle("servers:criar", async (_e, { nome, modelo, icone } = {}) => {
-  const abc = "abcdefghijkmnpqrstuvwxyz23456789";
-  const pick = () => Array.from({ length: 4 }, () => abc[crypto.randomInt(abc.length)]).join("");
-  const codigo = `${pick()}-${pick()}-${pick()}`;
-  const chave = crypto.createHmac("sha256", loadPrefs().profile.segredo).update(codigo).digest("hex");
-  const ownerUid = "u:" + crypto.createHash("sha256").update(chave).digest("hex").slice(0, 20);
-  let r = null;
-  try {
-    r = await (await fetch(CENTRAL_URL + "/servidores/criar", { method: "POST", headers: { "content-type": "application/json", "x-central-chave": centralKey() },
-      body: JSON.stringify({ codigo, ownerUid, nome, modelo, icone }), signal: AbortSignal.timeout(30000) })).json();
-  } catch { return { ok: false, erro: "Não foi possível conectar ao Lobby agora. Verifique sua conexão e tente novamente." }; }
-  if (!r?.ok) return { ok: false, erro: r?.erro || "Não foi possível criar agora. Tente novamente." };
-  return openServer({ codigo: r.codigo, url: r.url, nome: r.nome });
-});
-ipcMain.handle("servers:meu", async () => {
-  try { return (await (await fetch(CENTRAL_URL + "/servidores/meu", { headers: { "x-central-chave": centralKey() }, signal: AbortSignal.timeout(8000) })).json())?.servidor || null; }
-  catch { return null; }
-});
-
 async function openServer(s) {
   if (s.codigo && s.codigo === loadConfig().codigo) {
     if (!srv && remoteHome()) { openMine(); return { ok: true }; }
