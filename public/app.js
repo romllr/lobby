@@ -1236,7 +1236,9 @@ async function checkAppUpdate() {
     }
     await patchNotesReady;
     if (show) updState = "update";
-    else if (updState === "update") updState = null;
+    // 02-12-2026: o botao verde sumia do nada. O servidor da VPS nao guarda o .exe (responde build 0), entao esta
+    // conferencia (a cada 5 min) apagava o botao que veio do GitHub. So apaga o que ela mesma acendeu.
+    else if (updState === "update" && !ghUpdate) updState = null;
     renderUpdBtn();
   } catch {}
 }
@@ -5453,6 +5455,7 @@ const Sfu = {
   },
   screenSender() { return this.pubs.screen?.track?.sender || null; },
   // quem assiste: se o PC/internet nao acompanha (FPS baixo, travadas, quadros jogados fora), pede a versao 720p so para si
+  // e volta sozinho para a maxima quando estabiliza (ver rxQualityStep)
   watchQuality(trackId, st, kbps, tile) {
     const s = this.subs.get(trackId);
     if (!s || !this.lib) return;
@@ -5460,13 +5463,11 @@ const Sfu = {
     const dropped = (st.framesDropped || 0) - (s.prevDropped ?? st.framesDropped ?? 0);
     const freezes = (st.freezeCount || 0) - (s.prevFreeze ?? st.freezeCount ?? 0);
     s.prevDropped = st.framesDropped || 0; s.prevFreeze = st.freezeCount || 0;
-    const ruim = fps < 18 || dropped > 20 || freezes > 0;
-    s.low = ruim ? s.low + 1 : 0;
-    if (s.q === "alta" && s.low >= 3) {
-      s.q = "media";
-      try { s.pub.setVideoQuality(this.lib.VideoQuality.LOW); } catch {}
-      toast("A transmissão estava travando aqui: mudei para 720p só para você.");
-      diag("rx-qualidade", { de: tile?.querySelector(".label span")?.textContent || "?", para: "720p", fps: Math.round(fps), jogados: dropped, travadas: freezes, mbps: +(kbps / 1000).toFixed(1), decodificador: st.decoderImplementation || "?" });
+    const step = rxQualityStep(s, { fps, dropped, freezes }, now);
+    if (step) {
+      try { s.pub.setVideoQuality(step === "LOW" ? this.lib.VideoQuality.LOW : this.lib.VideoQuality.HIGH); } catch {}
+      toast(step === "LOW" ? "A transmissão estava travando aqui: mudei para 720p só para você." : "A transmissão estabilizou aqui: voltei para a qualidade máxima.");
+      diag("rx-qualidade", { de: tile?.querySelector(".label span")?.textContent || "?", para: step === "LOW" ? "720p" : "maxima", fps: Math.round(fps), jogados: dropped, travadas: freezes, mbps: +(kbps / 1000).toFixed(1), decodificador: st.decoderImplementation || "?" });
     }
     if (now - s.logAt > 30000) {
       s.logAt = now;
@@ -5474,6 +5475,33 @@ const Sfu = {
     }
   },
 };
+
+// qualidade da live para quem assiste (02-12-2026): um soluco de 6 s (alguem entrando na call) jogava a pessoa para 720p
+// e ela ficava em 720p ate o fim da live, mesmo com tudo bom de novo (ro e Mahalik na live do Heck em 1080p).
+// Agora: ignora os primeiros 10 s (e os 10 s depois de cada troca), so baixa com 10 s seguidos ruins, e volta para a
+// maxima com 20 s seguidos bons, depois de esperar 1 min, 3 min, 10 min (cada vez que precisou baixar de novo).
+// Na 4a vez que trava fica em 720p. Live a 15 FPS de proposito nao conta como "FPS baixo" (compara com o pico dela).
+// Chamado a cada 2 s com o que chegou desde a ultima vez.
+const RX_WARMUP_MS = 10000, RX_LOW_TICKS = 5, RX_GOOD_TICKS = 10, RX_BACK_MS = [60000, 180000, 600000], RX_FORGET_MS = 600000;
+function rxQualityStep(s, { fps, dropped, freezes }, now) {
+  if (s.since == null) s.since = now;
+  if (now - s.since < RX_WARMUP_MS) { s.low = 0; s.good = 0; return null; }
+  s.peak = Math.max(s.peak || 0, fps);
+  const ruim = fps < Math.min(18, s.peak * 0.6) || dropped > 20 || freezes > 0;
+  const bom = fps >= Math.min(24, s.peak * 0.8) && dropped <= 5 && freezes === 0;
+  s.low = ruim ? (s.low || 0) + 1 : 0;
+  s.good = bom ? (s.good || 0) + 1 : 0;
+  if (s.q === "alta") {
+    if (s.downs && now - s.since > RX_FORGET_MS) s.downs = 0; // ficou bem 10 min na maxima: esquece as travadas antigas
+    if (s.low < RX_LOW_TICKS) return null;
+    Object.assign(s, { q: "media", downs: (s.downs || 0) + 1, downAt: now, since: now, low: 0, good: 0 });
+    return "LOW";
+  }
+  const wait = RX_BACK_MS[(s.downs || 1) - 1];
+  if (wait == null || now - (s.downAt || 0) < wait || s.good < RX_GOOD_TICKS) return null;
+  Object.assign(s, { q: "alta", since: now, low: 0, good: 0 });
+  return "HIGH";
+}
 
 function attachVideo(peer) {
   if (peer.sfu) return;
@@ -6541,9 +6569,45 @@ const Mic = {
   set ptt(v) { v = !!v; if (v === this._ptt) return; this._ptt = v; if (this.wgate) this.gate.port.postMessage({ ptt: v }); },
 
   get out() {
+    if (this.direct && this.raw) {
+      // modo direto: a faixa do proprio microfone (copia), sem passar pelo motor de audio
+      const rt = this.raw.getAudioTracks()[0];
+      if (rt && this.dstream?._raw !== rt) {
+        this.dstream?.getTracks().forEach((t) => t.stop());
+        const t = rt.clone();
+        t.contentHint = "speech";
+        t.enabled = false; // o portao abre (gateDirect)
+        this.dstream = new MediaStream([t]);
+        this.dstream._raw = rt;
+      }
+      if (this.dstream) return this.dstream;
+    }
     // voz: o codificador usa o modo de fala do Opus
     for (const t of this.dest?.stream?.getAudioTracks() || []) if (t.contentHint !== "speech") t.contentHint = "speech";
     return this.dest?.stream || null;
+  },
+
+  // modo direto (02-12-2026): a voz da ro saia a 66-94% da velocidade real (o motor de audio do microfone andava
+  // atrasado com o PC ocupado, mesmo ja no filtro mais leve; rede com 0% de perda) -> picotada para todos, "de vez em
+  // quando". Ultimo degrau da protecao da voz: a faixa do microfone vai direto para a call pelo caminho nativo do
+  // WebRTC (que nao depende do motor de audio), com o filtro de ruido do navegador. O motor continua rodando so para
+  // decidir quando o microfone abre (portao/aperte-para-falar) e para o medidor; o portao so liga/desliga a faixa.
+  direct: false, dstream: null, dtimer: null, gateAt: 0,
+  setDirect(on) {
+    this.direct = !!on;
+    if (!this.direct) { this.dstream?.getTracks().forEach((t) => t.stop()); this.dstream = null; }
+    clearInterval(this.dtimer);
+    this.dtimer = this.direct ? setInterval(() => this.gateDirect(), 20) : null;
+    micTrackChanged();
+  },
+  gateDirect() {
+    const t = this.direct ? this.dstream?.getAudioTracks()[0] : null;
+    if (!t) return;
+    // se o motor parar de responder (300 ms sem noticia do portao), segue o mudo/aperte-para-falar e manda a voz assim mesmo
+    const fresh = performance.now() - this.gateAt < 300 || !this.wgate;
+    const open = fresh ? this.open : audioCfg().mode === "ptt" ? this._ptt : true;
+    const on = !!V.micOn && open;
+    if (t.enabled !== on) t.enabled = on;
   },
 
   async start() {
@@ -6568,7 +6632,7 @@ const Mic = {
       try {
         await ctx.audioWorklet.addModule("/vendor/agc/gate-worklet.js");
         const g = new AudioWorkletNode(ctx, "lobby-gate", { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit" });
-        g.port.onmessage = (e) => { const d = e.data || {}; this.level = d.level; this.floor = d.floor; this.open = !!d.open; Meter.update(); };
+        g.port.onmessage = (e) => { const d = e.data || {}; this.level = d.level; this.floor = d.floor; this.open = !!d.open; this.gateAt = performance.now(); this.gateDirect(); Meter.update(); };
         this.post.connect(g, 0, 0);
         this.pre.connect(g, 0, 1);
         this.gate = g; this.wgate = true;
@@ -6648,7 +6712,8 @@ const Mic = {
     // de quem tem microfone baixo e deixava a voz abafada)
     // GTCRN (medido 30-11: tira ~20 dB de ruido contra ~8 do RNNoise, sem comer fala, inclusive com microfone baixo);
     // se nao carregar, o proprio denoiser cai para o RNNoise
-    const chain = mode === "ia" ? [await this.denoiser(this.aiFallback || "forte")].filter(Boolean) : [];
+    // modo direto: a voz nao passa pelo motor, entao a IA nao teria efeito; fica o filtro do navegador na propria faixa
+    const chain = mode === "ia" && !this.direct ? [await this.denoiser(this.aiFallback || "forte")].filter(Boolean) : [];
     const rnn = chain[0] || null;
     const constraints = (withId) => ({
       audio: {
@@ -6691,6 +6756,7 @@ const Mic = {
     }
     this.aiOn = !!rnn;
     this.sync();
+    if (this.direct) micTrackChanged(); // modo direto: microfone novo = faixa nova na call
     return !!raw;
   },
 
@@ -6715,7 +6781,8 @@ const Mic = {
     this.setMonitor(false);
     this.src?.disconnect();
     this.raw?.getTracks().forEach((t) => t.stop());
-    this.raw = this.src = null;
+    this.dstream?.getTracks().forEach((t) => t.stop());
+    this.raw = this.src = this.dstream = null;
     this.open = false;
     this._ptt = false;
     if (this.wgate) this.gate.port.postMessage({ reset: true });
@@ -7145,8 +7212,57 @@ setInterval(async () => {
 // para todos. A cada 5 s confere quanto da minha voz saiu de verdade (pacotes enviados; 50 por segundo = 100%).
 // Abaixo de 90% por 15 s seguidos: filtro mais leve (forte -> leve -> navegador). Quem esta bem fica sempre
 // perto de 100% (medido 99,6%), entao para essas pessoas nada muda.
+// 02-12-2026: depois do "navegador" vem o "direto" (Mic.setDirect): a voz da ro continuava a 66-94% ja no navegador,
+// porque o que atrasa e o proprio motor de audio do microfone. Vale tambem para quem nao usa a IA.
 const VOICE_LOW_PCT = 90, VOICE_LOW_TICKS = 3;
-const VOICE_NEXT_FILTER = { forte: "leve", ultra: "leve", leve: "navegador" };
+const VOICE_NEXT_FILTER = { forte: "leve", ultra: "leve", leve: "navegador", navegador: "direto" };
+// faixas de microfone que estao saindo de verdade para a call (servidor de midia e conexao direta)
+function micSenders() {
+  const out = [];
+  try {
+    const pub = Sfu.on() ? Sfu.room?.localParticipant?.getTrackPublication?.(Sfu.lib.Track.Source.Microphone) : null;
+    if (pub?.track?.mediaStreamTrack) out.push({ onde: "servidor", track: pub.track.mediaStreamTrack, sender: pub.track.sender });
+  } catch {}
+  for (const p of V.peers.values()) {
+    const tx = p.pc?.getTransceivers?.().find((x) => x.receiver.track.kind === "audio");
+    if (tx?.sender.track) out.push({ onde: "direto", track: tx.sender.track, sender: tx.sender });
+  }
+  return out;
+}
+// trava do mudo (02-12-2026): "tem gente que muta e continua sendo ouvida". O mudo desliga a faixa do microfone;
+// a cada 2 s confere se TODA faixa de microfone que sai para a call esta mesmo desligada. Se alguma estiver ligada
+// com a pessoa no mudo, desliga na hora e registra de onde vazou (para achar a causa).
+const MuteGuard = { at: 0 };
+setInterval(() => {
+  if (!V.channel || V.micOn) return;
+  const mine = V.mic?.getAudioTracks()[0];
+  let trocar = false;
+  for (const s of micSenders()) {
+    if (!s.track.enabled) continue;
+    s.track.enabled = false;
+    if (s.track !== mine) trocar = true; // saindo uma faixa que nao e a do app: recoloca a certa (tirar o mudo volta a valer)
+    if (Date.now() - MuteGuard.at > 30000) {
+      MuteGuard.at = Date.now();
+      diag("mudo-vazando", { onde: s.onde, mesmaFaixa: s.track === mine, direto: !!Mic.direct, surdo: !!V.deaf, modMudo: !!V.serverMuted, faixas: micSenders().length });
+    }
+  }
+  if (trocar) { if (Sfu.pubs?.mic) Sfu.pubs.mic.mst = null; micTrackChanged(); }
+}, 2000);
+// troca a faixa do microfone na call (modo direto ligou ou o microfone foi reaberto), sem sair da call
+function micTrackChanged() {
+  if (!V.channel || !V.mic) return;
+  V.mic = Mic.out;
+  const t = V.mic?.getAudioTracks()[0];
+  if (!t) return;
+  t.enabled = !!V.micOn;
+  Mic.gateDirect();
+  // conexao direta: a 1a faixa de audio de cada pessoa e a do microfone (o som da tela vem depois)
+  for (const p of V.peers.values()) {
+    const tx = p.pc?.getTransceivers().find((x) => x.receiver.track.kind === "audio");
+    if (tx?.sender.track && tx.sender.track !== t) tx.sender.replaceTrack(t).catch(() => {});
+  }
+  if (Sfu.on()) Sfu.sync();
+}
 function voiceGuardStep(g, sent, now) {
   if (sent == null || g.t == null || sent < g.last) { Object.assign(g, { t: now, last: sent ?? 0, low: 0 }); return null; }
   const pct = (100 * (sent - g.last)) / Math.max(1, (now - g.t) / 20);
@@ -7158,7 +7274,7 @@ function voiceGuardStep(g, sent, now) {
 const VoiceGuard = { t: null, last: 0, low: 0 };
 setInterval(async () => {
   const reset = () => Object.assign(VoiceGuard, { t: null, last: 0, low: 0 });
-  if (!V.channel || !Sfu.on() || !Mic.raw || noiseMode(audioCfg()) !== "ia") return reset();
+  if (!V.channel || !Sfu.on() || !Mic.raw || Mic.direct) return reset();
   try {
     const pub = Sfu.room?.localParticipant?.getTrackPublication?.(Sfu.lib.Track.Source.Microphone);
     const snd = pub?.track?.sender;
@@ -7167,9 +7283,14 @@ setInterval(async () => {
     (await snd.getStats()).forEach((x) => { if (x.type === "outbound-rtp" && x.kind === "audio") sent = x.packetsSent; });
     const pct = voiceGuardStep(VoiceGuard, sent, performance.now());
     if (pct == null) return;
-    const cur = Mic.aiFallback || "forte", next = VOICE_NEXT_FILTER[cur];
+    const cur = realNoiseMode() === "nao" ? "navegador" : Mic.aiFallback || "forte", next = VOICE_NEXT_FILTER[cur];
     diag("voz-protecao", { envioPct: pct, de: cur, para: next || "nada (ja no mais leve)" });
     if (!next) return;
+    if (next === "direto") {
+      Mic.setDirect(true);
+      toast("Seu PC ficou sem folga e a sua voz estava picotando: agora o microfone vai direto para a call.");
+      return;
+    }
     Mic.aiFallback = next;
     if (Mic.raw) Mic.openDevice();
     toast("Seu PC ficou sem folga e a sua voz estava picotando: troquei o filtro de ruído para um mais leve.");
@@ -7203,7 +7324,8 @@ setInterval(async () => {
         saidaPct: !out || !myVoice.outT ? null : +(100 * (out.currentTime - myVoice.outT) / Math.max(0.001, wall)).toFixed(1),
         envioPct: sent == null || !myVoice.sent ? null : +(100 * (sent - myVoice.sent) / Math.max(1, wall * 50)).toFixed(1),
         taxa: ctx.sampleRate, estado: ctx.state, latSaidaMs: Math.round(1000 * (ctx.outputLatency || 0)), latBaseMs: Math.round(1000 * (ctx.baseLatency || 0)),
-        saida: audioCfg().outputId ? "escolhida" : "padrao", ia: realNoiseMode(), aiTroca: Mic.aiFallback || "", meuMic: Math.round(Mic.level),
+        saida: audioCfg().outputId ? "escolhida" : "padrao", ia: realNoiseMode(), aiTroca: Mic.aiFallback || "", direto: !!Mic.direct, meuMic: Math.round(Mic.level),
+        mudo: !V.micOn, faixaLigada: micSenders().some((s) => s.track.enabled),
       });
     }
     Object.assign(myVoice, { ctxT: ctx.currentTime, outT: out?.currentTime || 0, wallT: now, sent: sent ?? myVoice.sent, at: Date.now() });

@@ -26,6 +26,6 @@ check(heck.length === 1 && heck[0] === 68, `voz do Heck (68%) por 15 s: troca o 
 check(run([50, 30, 50, 30, 50, 50]).length === 0, "soluco isolado (5 s ruins no meio de bons): nao troca");
 check(run([34, 34]).length === 0, "so 10 s lentos: ainda nao troca");
 { const g = { t: null, last: 0, low: 0 }; voiceGuardStep(g, 1000, 0); check(voiceGuardStep(g, 10, 5000) === null && g.low === 0, "contador voltou para tras (reconectou): recomeca a contar"); }
-check(VOICE_NEXT_FILTER.forte === "leve" && VOICE_NEXT_FILTER.leve === "navegador" && !VOICE_NEXT_FILTER.navegador, "ordem do filtro: forte -> leve -> navegador -> para");
+check(VOICE_NEXT_FILTER.forte === "leve" && VOICE_NEXT_FILTER.leve === "navegador" && VOICE_NEXT_FILTER.navegador === "direto" && !VOICE_NEXT_FILTER.direto, "ordem: forte -> leve -> navegador -> direto (microfone sem o motor de audio) -> para");
 console.log(fail ? "RESULTADO: FALHOU" : "RESULTADO: OK");
 process.exit(fail ? 1 : 0);
