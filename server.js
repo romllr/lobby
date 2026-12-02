@@ -29,7 +29,7 @@ if (!/^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/.test(config.codigo || "")) {
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
 }
 const NTFY_TOPIC = "https://ntfy.sh/lobby-" + config.codigo.replace(/-/g, "");
-let PORT = Number(process.env.PORT || config.porta || 3000);
+let PORT = Number(opts.port || process.env.PORT || config.porta || 3000); // opts.port: servidores criados pelo Lobby (cada um na sua porta)
 let inviteLink = null;
 let linkFixo = false; // true no VPS (PUBLIC_URL https)
 let publishTimer = null; // reaviso do link no ntfy (tunel ou endereco fixo)
@@ -60,6 +60,15 @@ try {
   db = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
 } catch {
   db = defaultDb();
+  // servidor criado pelo Lobby (Criar servidor, 01-12-2026): ja nasce com a dona (pela identidade dela neste servidor),
+  // os canais do modelo escolhido e a foto. So na primeira vez (sem db.json ainda).
+  const seed = opts.seed;
+  if (seed) {
+    if (/^u:[0-9a-f]{20}$/.test(seed.ownerUid || "")) db.ownerUid = seed.ownerUid;
+    if (Array.isArray(seed.channels) && seed.channels.length) db.channels = seed.channels;
+    if (seed.icone) { const url = saveImage(seed.icone, 6 * 1024 * 1024, MAX_GIF_BYTES); if (url) db.serverIcon = url; }
+    fs.writeFileSync(DB_FILE, JSON.stringify(db));
+  }
 }
 let saveTimer = null;
 function saveDb() {

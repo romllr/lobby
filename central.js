@@ -11,6 +11,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Server } from "socket.io";
+import { fabrica } from "./servidores.js";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const guidOf = (chave) => "g:" + crypto.createHash("sha256").update(String(chave)).digest("hex").slice(0, 20);
@@ -44,6 +45,28 @@ export async function startCentral(opts = {}) {
   // atras do Caddy em /central: o caminho do socket.io vem de fora (CENTRAL_PATH=/central)
   const base = (opts.basePath ?? process.env.CENTRAL_PATH ?? "").replace(/\/$/, "");
   const io = new Server(server, { path: base + "/socket.io", maxHttpBufferSize: 512 * 1024, cors: { origin: true } });
+
+  // servidores criados pelo Lobby (01-12-2026): 1 por pessoa, todos rodando aqui. Quem pede prova quem e pela chave
+  // da central (so o app de cada pessoa tem). Endereco de cada servidor: CENTRAL_SERVIDOR_URL com {codigo} e {porta}
+  // (na VPS, o subdominio dele); sem isso, http://localhost:<porta> (teste no PC).
+  const tpl = opts.servidorUrl ?? process.env.CENTRAL_SERVIDOR_URL ?? "";
+  const fab = fabrica({
+    dir: opts.servidoresDir || path.join(DATA_DIR, "servidores"),
+    portaBase: Number(opts.portaBase ?? process.env.CENTRAL_PORTA_BASE ?? 3200),
+    limite: Number(opts.limiteServidores ?? process.env.CENTRAL_MAX_SERVIDORES ?? 20),
+    url: tpl ? (codigo, porta) => tpl.replace("{codigo}", codigo).replace("{porta}", porta) : undefined,
+    log,
+  });
+  const quem = (req) => { const k = String(req.get("x-central-chave") || ""); return k.length >= 32 ? guidOf(k) : null; };
+  const criando = new Set();
+  app.get(base + "/servidores/meu", (req, res) => { const g = quem(req); if (!g) return res.sendStatus(403); res.json({ ok: true, servidor: fab.meu(g) }); });
+  app.post(base + "/servidores/criar", express.json({ limit: "9mb" }), async (req, res) => {
+    const g = quem(req);
+    if (!g) return res.sendStatus(403);
+    if (criando.has(g)) return res.json({ ok: false, erro: "Já estou criando o seu servidor." });
+    criando.add(g);
+    try { res.json(await fab.criar(g, req.body || {})); } finally { criando.delete(g); }
+  });
 
   const clean = (s, n) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
   const cleanColor = (c) => (typeof c === "string" && /^[#a-z0-9]{1,24}$/i.test(c) ? c : null);
@@ -157,7 +180,8 @@ export async function startCentral(opts = {}) {
   await new Promise((ok, fail) => { server.once("error", fail); server.listen(PORT, opts.host || "127.0.0.1", ok); });
   const port = server.address().port;
   log(`Lobby central em http://127.0.0.1:${port}${base}`);
-  return { port, close: () => { flush(); io.close(); server.close(); }, db: () => db };
+  await fab.ligarTodos();
+  return { port, close: () => { flush(); fab.fechar(); io.close(); server.close(); }, db: () => db };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
