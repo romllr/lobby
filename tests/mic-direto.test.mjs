@@ -31,7 +31,11 @@ writeFileSync(path.join(dir, "config.json"), JSON.stringify({ nomeDoServidor: "T
   b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20);
   b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
   b.write("data", 36); b.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / sr) * 0.4 * 32767), 44 + i * 2);
+  // parecido com voz (o filtro do navegador corta apito constante, que e ruido): tom grave com harmonicos, entonacao
+  // variando e silabas (4 por segundo), sem chegar a zero para o portao ficar aberto
+  for (let i = 0; i < n; i++) { const t = i / sr, f0 = 150 + 40 * Math.sin(2 * Math.PI * 0.7 * t), ph = 2 * Math.PI * (150 * t - (40 / (2 * Math.PI * 0.7)) * Math.cos(2 * Math.PI * 0.7 * t));
+    const env = 0.45 + 0.55 * Math.abs(Math.sin(Math.PI * 4 * t)); let v = 0; for (let h = 1; h <= 8; h++) v += Math.sin(h * ph) / h;
+    b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v * 0.22 * env)) * 32767), 44 + i * 2); void f0; }
   writeFileSync(path.join(dir, "tom.wav"), b);
 }
 
@@ -102,8 +106,10 @@ try {
   await page.evaluate(() => Mic.ctx.resume());
 
   // liga o modo direto (o que a protecao da voz faz sozinha)
-  const ids = await page.evaluate(() => { const antes = V.mic.getAudioTracks()[0].id; Mic.setDirect(true); return { antes, depois: V.mic.getAudioTracks()[0].id, direto: V.mic !== Mic.dest.stream }; });
+  const ids = await page.evaluate(async () => { const antes = V.mic.getAudioTracks()[0].id; await Mic.setDirect(true); return { antes, depois: V.mic.getAudioTracks()[0].id, direto: V.mic !== Mic.dest.stream }; });
   check(ids.direto && ids.antes !== ids.depois, "modo direto: a call passa a usar a faixa do proprio microfone");
+  const filtro = await page.evaluate(() => ({ ns: Mic.raw.getAudioTracks()[0].getSettings().noiseSuppression, ia: !!Mic.aiOn }));
+  check(filtro.ns === true && !filtro.ia, `modo direto: filtro de ruido do navegador ligado na faixa (ns=${filtro.ns}, ia=${filtro.ia})`);
   await page.waitForTimeout(500);
   const dir = await rate();
   check(dir.pct >= 90 && dir.db > -40, `modo direto: voz em tempo real (${dir.pct}%, ${dir.db} dB)`);
@@ -179,6 +185,12 @@ try {
   await page.evaluate(() => toggleMic());
   await page.waitForTimeout(800);
   check((await nivelB()) > 0.05, "tirou o mudo depois disso: a outra pessoa volta a ouvir");
+  // o aperto passou: volta para a voz normal com o filtro de IA, e a outra pessoa continua ouvindo
+  const normalDeNovo = await page.evaluate(async () => { await Mic.setDirect(false); await new Promise((r) => setTimeout(r, 1500)); const p = [...V.peers.values()][0]; const tx = p.pc.getTransceivers().find((x) => x.receiver.track.kind === "audio");
+    return { motor: V.mic === Mic.dest.stream, naCall: tx.sender.track === V.mic.getAudioTracks()[0], ia: !!Mic.aiOn, ns: Mic.raw.getAudioTracks()[0].getSettings().noiseSuppression }; });
+  check(normalDeNovo.motor && normalDeNovo.naCall && normalDeNovo.ia && normalDeNovo.ns === false, `voltou para a voz normal: filtro de IA de volta, na call sem sair (${JSON.stringify(normalDeNovo)})`);
+  check((await nivelB()) > 0.05, "depois de voltar: a outra pessoa continua ouvindo");
+  await page.evaluate(() => Mic.setDirect(true));
   await ctxB.close();
 
   // sai e entra de novo: continua no modo direto, com voz

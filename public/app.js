@@ -6593,11 +6593,18 @@ const Mic = {
   // WebRTC (que nao depende do motor de audio), com o filtro de ruido do navegador. O motor continua rodando so para
   // decidir quando o microfone abre (portao/aperte-para-falar) e para o medidor; o portao so liga/desliga a faixa.
   direct: false, dstream: null, dtimer: null, gateAt: 0,
-  setDirect(on) {
-    this.direct = !!on;
-    if (!this.direct) { this.dstream?.getTracks().forEach((t) => t.stop()); this.dstream = null; }
+  // reabre o microfone: no direto com o filtro do navegador na propria faixa (a IA so age dentro do motor);
+  // na volta, com o filtro de IA da pessoa de novo. A call troca a faixa sem ninguem sair.
+  async setDirect(on) {
+    on = !!on;
+    if (on === this.direct) return;
+    this.direct = on;
     clearInterval(this.dtimer);
-    this.dtimer = this.direct ? setInterval(() => this.gateDirect(), 20) : null;
+    this.dtimer = on ? setInterval(() => this.gateDirect(), 20) : null;
+    // saindo do direto: a copia do microfone fecha antes de reabrir (senao o Chrome reaproveita o tratamento do navegador
+    // e a IA ficava junto com o filtro do navegador = voz robotica)
+    if (!on) { this.dstream?.getTracks().forEach((t) => t.stop()); this.dstream = null; }
+    if (this.raw) await this.openDevice();
     micTrackChanged();
   },
   gateDirect() {
@@ -6727,6 +6734,13 @@ const Mic = {
       },
     });
     let raw = null;
+    // o Chrome reaproveita o microfone que ja esta aberto com o tratamento antigo: se o filtro/ajuste do navegador
+    // muda (ex.: entrar ou sair do modo direto), fecha o antigo antes (02-12-2026: o direto saia sem filtro nenhum)
+    const was = this.raw?.getAudioTracks()[0]?.getSettings?.(), want = constraints(true).audio;
+    if (was && (was.noiseSuppression !== want.noiseSuppression || was.autoGainControl !== want.autoGainControl || was.echoCancellation !== want.echoCancellation)) {
+      this.src?.disconnect();
+      this.raw.getTracks().forEach((t) => t.stop());
+    }
     try { raw = await navigator.mediaDevices.getUserMedia(constraints(true)); }
     catch { try { raw = await navigator.mediaDevices.getUserMedia(constraints(false)); } catch { raw = null; } }
     this.src?.disconnect();
@@ -6743,7 +6757,9 @@ const Mic = {
     // o no de volume fica sempre no caminho: com a IA ele ajusta o volume; sem ela so o limitador age (a voz nunca estoura,
     // nem com o volume de entrada em 200% e o ajuste do navegador ligado)
     const agc = await this.agcNode();
-    agc?.port.postMessage({ on: !!(rnn && c.agc) });
+    // no modo direto o ajuste continua ligado como estava (nao manda nada, mas guarda o volume certo): na volta para
+    // a voz normal ela ja sai no volume certo, sem ficar baixa uns segundos
+    agc?.port.postMessage({ on: !!((rnn || (this.direct && mode === "ia")) && c.agc) });
     for (const n of [this.hp]) { try { n.disconnect(); } catch {} }
     try { this.inGain.disconnect(); } catch {}
     if (this.agc) { try { this.agc.disconnect(); } catch {} }
@@ -7212,10 +7228,23 @@ setInterval(async () => {
 // para todos. A cada 5 s confere quanto da minha voz saiu de verdade (pacotes enviados; 50 por segundo = 100%).
 // Abaixo de 90% por 15 s seguidos: filtro mais leve (forte -> leve -> navegador). Quem esta bem fica sempre
 // perto de 100% (medido 99,6%), entao para essas pessoas nada muda.
-// 02-12-2026: depois do "navegador" vem o "direto" (Mic.setDirect): a voz da ro continuava a 66-94% ja no navegador,
-// porque o que atrasa e o proprio motor de audio do microfone. Vale tambem para quem nao usa a IA.
+// 02-12-2026: a voz da ro continuava a 66-94% ja no navegador: o que atrasa e o proprio motor de audio do microfone,
+// nao o filtro. E "a qualidade da voz tava otima, so picotava as vezes": entao nao rebaixa mais nada de vez.
+// Picotou -> modo direto SO durante o aperto (Mic.setDirect, com o filtro do navegador); o motor voltou a andar em
+// tempo real por 30 s -> volta sozinho para a voz normal com o filtro da pessoa (voiceBackStep). Espera 1, 3, 10 min
+// antes de voltar; so se picotar de novo e que o filtro de IA desce um degrau (forte -> leve -> navegador).
+// Vale tambem para quem nao usa a IA.
 const VOICE_LOW_PCT = 90, VOICE_LOW_TICKS = 3;
-const VOICE_NEXT_FILTER = { forte: "leve", ultra: "leve", leve: "navegador", navegador: "direto" };
+const VOICE_NEXT_FILTER = { forte: "leve", ultra: "leve", leve: "navegador" };
+const VOICE_BACK_MS = [60000, 180000, 600000], VOICE_BACK_OK_PCT = 97, VOICE_BACK_TICKS = 6;
+// no modo direto, a cada 5 s: o motor do microfone andou quanto do tempo real? true = pode voltar para a voz normal
+function voiceBackStep(g, ctxTime, now) {
+  if (g.ctxT == null) { Object.assign(g, { ctxT: ctxTime, wallT: now, ok: 0 }); return false; }
+  const pct = (100 * (ctxTime - g.ctxT)) / Math.max(0.001, (now - g.wallT) / 1000);
+  Object.assign(g, { ctxT: ctxTime, wallT: now, ok: pct >= VOICE_BACK_OK_PCT ? (g.ok || 0) + 1 : 0 });
+  const wait = VOICE_BACK_MS[Math.min(g.trips || 1, VOICE_BACK_MS.length) - 1];
+  return now - (g.directAt || 0) >= wait && g.ok >= VOICE_BACK_TICKS;
+}
 // faixas de microfone que estao saindo de verdade para a call (servidor de midia e conexao direta)
 function micSenders() {
   const out = [];
@@ -7271,11 +7300,21 @@ function voiceGuardStep(g, sent, now) {
   g.low = 0;
   return Math.round(pct);
 }
-const VoiceGuard = { t: null, last: 0, low: 0 };
+// trips = quantas vezes picotou nesta sessao (vale ate fechar o app); directAt = quando entrou no modo direto
+const VoiceGuard = { t: null, last: 0, low: 0, trips: 0, directAt: 0, ctxT: null, wallT: 0, ok: 0 };
 setInterval(async () => {
-  const reset = () => Object.assign(VoiceGuard, { t: null, last: 0, low: 0 });
-  if (!V.channel || !Sfu.on() || !Mic.raw || Mic.direct) return reset();
+  const reset = () => Object.assign(VoiceGuard, { t: null, last: 0, low: 0, ctxT: null, ok: 0 });
+  if (!V.channel || !Mic.raw) return reset();
   try {
+    if (Mic.direct) {
+      // aperto passou? (mede o motor do microfone, que continua rodando para o portao/medidor)
+      if (!Mic.ctx || !voiceBackStep(VoiceGuard, Mic.ctx.currentTime, performance.now())) return;
+      reset();
+      diag("voz-protecao", { volta: "normal", vezes: VoiceGuard.trips, ia: Mic.aiFallback || "" });
+      await Mic.setDirect(false);
+      return;
+    }
+    if (!Sfu.on()) return reset();
     const pub = Sfu.room?.localParticipant?.getTrackPublication?.(Sfu.lib.Track.Source.Microphone);
     const snd = pub?.track?.sender;
     if (!snd || pub.isMuted) return reset(); // mutado: nao manda nada de proposito
@@ -7283,17 +7322,15 @@ setInterval(async () => {
     (await snd.getStats()).forEach((x) => { if (x.type === "outbound-rtp" && x.kind === "audio") sent = x.packetsSent; });
     const pct = voiceGuardStep(VoiceGuard, sent, performance.now());
     if (pct == null) return;
-    const cur = realNoiseMode() === "nao" ? "navegador" : Mic.aiFallback || "forte", next = VOICE_NEXT_FILTER[cur];
-    diag("voz-protecao", { envioPct: pct, de: cur, para: next || "nada (ja no mais leve)" });
-    if (!next) return;
-    if (next === "direto") {
-      Mic.setDirect(true);
-      toast("Seu PC ficou sem folga e a sua voz estava picotando: agora o microfone vai direto para a call.");
-      return;
-    }
-    Mic.aiFallback = next;
-    if (Mic.raw) Mic.openDevice();
-    toast("Seu PC ficou sem folga e a sua voz estava picotando: troquei o filtro de ruído para um mais leve.");
+    VoiceGuard.trips++;
+    // picotou de novo depois de voltar: quando voltar, volta com o filtro de IA um degrau mais leve
+    const cur = realNoiseMode(), next = VoiceGuard.trips > 1 ? VOICE_NEXT_FILTER[cur] : null;
+    if (next) Mic.aiFallback = next;
+    diag("voz-protecao", { envioPct: pct, para: "direto", vezes: VoiceGuard.trips, ia: cur, depois: next || cur });
+    reset();
+    VoiceGuard.directAt = performance.now();
+    await Mic.setDirect(true);
+    if (VoiceGuard.trips === 1) toast("Seu PC ficou sem folga e a sua voz estava picotando: mandei o microfone direto até passar.");
   } catch {}
 }, 5000);
 
