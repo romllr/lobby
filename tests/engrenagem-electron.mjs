@@ -2,7 +2,8 @@
 // Checa no Electron de verdade (dados temporarios, mudo):
 //  - sem servidor nenhum: a engrenagem abre "Meu perfil" do Inicio (nao o menu de ferramentas);
 //  - com o servidor aberto e a pessoa no Inicio: a engrenagem volta para o servidor e abre as Configuracoes (Perfil);
-//  - as ferramentas (Atividade de jogo, Ponte com o Discord, KittyBot, pasta do app) ficam em "Ferramentas do app",
+//  - "Atividade de jogo" fica em "Ferramentas do app" (KittyBot e Ponte foram para Configuracoes do servidor > Bots
+//    e "Abrir pasta do app" saiu, como no Inicio aprovado em 01-12-2026),
 //    no menu do seu nome (la embaixo), e abrem logo acima dele.
 // Rodar (PowerShell): Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue; node_modules\electron\dist\electron.exe tests\engrenagem-electron.mjs
 import { app, webContents, BrowserWindow } from "electron";
@@ -51,7 +52,7 @@ app.whenReady().then(async () => {
     const tools = await home(`const p = document.querySelector("#cfgPop"), b = document.querySelector(".hme-who").getBoundingClientRect(), r = p.getBoundingClientRect();
       return { aberto: !p.hidden, itens: [...p.querySelectorAll("button span")].map((s) => s.firstChild.textContent.trim()), abaixo: r.bottom <= b.top + 1 && b.top - r.bottom <= 16 && r.top >= 0 }`);
     if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await wait(300); await win.webContents.capturePage(); fs.writeFileSync(path.join(process.env.SHOTS, "ferramentas.png"), (await win.webContents.capturePage()).toPNG()); }
-    ok(tools.aberto && tools.abaixo && ["Atividade de jogo", "Ponte com o Discord", "KittyBot", "Abrir pasta do app"].every((t) => tools.itens.includes(t)), "Ferramentas do app: as 4 ferramentas num menu logo acima do seu nome");
+    ok(tools.aberto && tools.abaixo && tools.itens.includes("Atividade de jogo") && !["Ponte com o Discord", "KittyBot", "Abrir pasta do app"].some((t) => tools.itens.includes(t)), "Ferramentas do app: Atividade de jogo num menu logo acima do seu nome (KittyBot, Ponte e pasta saíram)");
     await home(`document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
     await wait(200);
     // 3) servidor aberto, volta ao Inicio, engrenagem
