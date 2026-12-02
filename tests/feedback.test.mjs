@@ -83,7 +83,7 @@ try {
   await bia.waitForTimeout(800);
   const fb = lidos().find((x) => /o som some/.test(x.texto));
   ok(!!fb && fb.origem === "web" && fb.nome === "Bia" && /segunda linha/.test(fb.texto) && /navegador:/.test(fb.detalhes), "feedback da Bia chegou (com quebra de linha e detalhes)");
-  ok(await bia.evaluate(() => /Feedback enviado/i.test(document.body.innerText)), "Bia ve o aviso de enviado");
+  ok(await bia.evaluate(() => /Recebemos seu feedback/i.test(document.body.innerText)), "Bia ve o aviso de enviado");
 
   // ---- aba Feedbacks: so a dona ----
   await bia.evaluate(() => { document.querySelectorAll("dialog[open]").forEach((d) => d.close()); });

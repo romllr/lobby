@@ -303,7 +303,7 @@ body.deciding .shell { visibility: hidden; }
 .hero-row { display: flex; align-items: center; gap: 8px; }
 .hero-btn { height: 48px; padding: 0 24px; font-size: var(--fs-lg); display: inline-flex; align-items: center; gap: 12px; }
 .hero-row .more { width: 40px; height: 40px; }
-.hero-go small { font-size: var(--fs-sm); color: var(--faint); }
+.hero-go small { font-size: var(--fs-sm); color: var(--faint); text-align: center; }
 .hnow-t { margin: 8px 0 0; font-size: var(--fs-sm); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 .hnow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .hn-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; border-radius: var(--r-lg); background: var(--bg1); border: 1px solid var(--line); }
@@ -619,8 +619,8 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
       <button class="hit" id="gamesBtn"><i class="ph-bold ph-game-controller"></i><span>Atividade de jogo</span></button>
     </div>
     <div class="hvoice" id="hvoice" hidden>
-      <button class="hv-info" id="hvOpen" title="Voltar para a call"><b>Voz conectada</b><small id="hvWhere"></small></button>
-      <button class="hico danger" id="hvLeave" title="Sair da call"><i class="ph-fill ph-phone-disconnect"></i></button>
+      <button class="hv-info" id="hvOpen" title="Voltar para a chamada"><b>Voz conectada</b><small id="hvWhere"></small></button>
+      <button class="hico danger" id="hvLeave" title="Sair da chamada"><i class="ph-fill ph-phone-disconnect"></i></button>
     </div>
     <div class="hme" id="hme"></div>
   </aside>
@@ -666,7 +666,7 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
 <dialog id="editDlg">
   <form method="dialog">
     <h3>Meu servidor</h3>
-    <p class="sub">O código fica sempre o mesmo. As conversas ficam salvas no seu PC (ou no Discord, com a ponte ligada).</p>
+    <p class="sub">O código fica sempre o mesmo. As conversas ficam salvas no seu PC (ou no Discord, com a ponte ativada).</p>
     <label>Nome do servidor <input id="sName" maxlength="40" /></label>
     <label>Senha (opcional, vazio = entra sem senha) <input id="sPass" maxlength="64" placeholder="sem senha" /></label>
     <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" value="ok">Salvar</button></div>
@@ -691,7 +691,7 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
 <dialog id="gamesDlg">
   <form method="dialog">
     <h3>Atividade de jogo</h3>
-    <p class="sub">O Lobby reconhece o jogo aberto no seu PC e mostra "Jogando ..." com o ícone do jogo para os amigos. Só o nome e o ícone do jogo saem do seu PC.</p>
+    <p class="sub">O Lobby reconhece o jogo aberto no seu PC e mostra "Jogando ..." com o ícone do jogo para os outros membros. Só o nome e o ícone do jogo saem do seu PC.</p>
     <label class="gm-toggle"><input type="checkbox" id="gmOn" /> Mostrar o que estou jogando</label>
     <div class="gm-now" id="gmNow"></div>
     <div class="section-label" style="margin-top:14px">Jogos que você adicionou</div>
@@ -707,7 +707,7 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
   <form method="dialog" class="cr-step" data-step="1">
     <button class="cr-x" value="cancel" formnovalidate aria-label="Fechar"><i class="ph-bold ph-x"></i></button>
     <h2 tabindex="-1">Crie seu servidor</h2>
-    <p class="sub">Seu servidor é onde você e a sua galera se encontram. Crie o seu e comece a conversar.</p>
+    <p class="sub">Seu servidor é onde você e sua comunidade se encontram. Crie o seu e comece a conversar.</p>
     <div id="crOpts">
       <button type="button" class="cr-opt" data-modelo="meu"><span class="cr-ic cr-meu"><i class="ph-fill ph-sparkle"></i></span><b>Criar o meu</b><i class="ph-bold ph-caret-right"></i></button>
       <p class="cr-sec">Começar a partir de um modelo</p>
@@ -725,7 +725,7 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
   <form method="dialog" class="cr-step" data-step="2" hidden>
     <button class="cr-x" value="cancel" formnovalidate aria-label="Fechar"><i class="ph-bold ph-x"></i></button>
     <h2 tabindex="-1">Personalize seu servidor</h2>
-    <p class="sub">Dê uma personalidade ao seu novo servidor com um nome e um ícone. Dá para mudar depois.</p>
+    <p class="sub">Dê uma personalidade ao seu novo servidor com um nome e um ícone. Você pode alterar isso depois.</p>
     <button type="button" class="cr-up" id="crIcon" aria-label="Escolher o ícone do servidor"><i class="ph-bold ph-camera-plus"></i><small>ENVIAR</small><span class="cr-plus"><i class="ph-bold ph-plus"></i></span></button>
     <input type="file" id="crFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
     <label class="cr-l">Nome do servidor <input id="crNome" maxlength="40" autocomplete="off" /></label>
@@ -739,7 +739,7 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
 <dialog id="codeDlg">
   <form method="dialog">
     <h3>Entrar com código</h3>
-    <p class="sub">Cole o link ou o código do convite que te mandaram.</p>
+    <p class="sub">Cole o link ou o código do convite que você recebeu.</p>
     <div class="join-row">
       <input id="addInput" placeholder="Link ou código" autocomplete="off" aria-label="Link ou código do convite" />
       <button type="button" class="btn primary" id="addBtn">Entrar</button>
@@ -816,7 +816,7 @@ const Central = {
   async open({ guid, nome, cor, texto } = {}) {
     if (!this.sock?.connected) { this.pendente = { guid, nome, cor, texto }; return; }
     const r = await this.sock.emitWithAck("abrir", { guid, nome, cor });
-    if (!r?.ok) { toast(r?.erro || "Não deu para abrir essa conversa."); return; }
+    if (!r?.ok) { toast(r?.erro || "Não foi possível abrir esta conversa."); return; }
     this.upsert(r.conversa);
     this.msgs[r.conversa.id] = r.msgs || [];
     this.cur = r.conversa.id;
@@ -925,7 +925,7 @@ const ago = (ts) => {
 };
 function inviteText() {
   const h = state.host;
-  return `Bora no Lobby! 🎮\nNo app Lobby, cole o código: ${h.codigo}\n` + (h.link ? `No navegador: ${h.link}\n` : "") + (h.senha ? `Senha: ${h.senha}` : "");
+  return `Você foi convidado para um servidor no Lobby.\nNo app Lobby, cole o código: ${h.codigo}\n` + (h.link ? `No navegador: ${h.link}\n` : "") + (h.senha ? `Senha: ${h.senha}` : "");
 }
 
 // ---------- menu "..." ----------
@@ -997,9 +997,9 @@ function iconEl(it, cls) {
 function mineMenu(btn) {
   const h = state.host;
   openMenu(btn, [
-    { label: "Copiar convite", run: async () => { await D.copy(inviteText()); toast("Convite copiado!"); } },
-    { label: "Copiar código", run: async () => { await D.copy(h.codigo); toast("Código copiado!"); } },
-    { label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(); if (r.ok) toast("Atalho salvo na Área de Trabalho!"); } },
+    { label: "Copiar convite", run: async () => { await D.copy(inviteText()); toast("Convite copiado."); } },
+    { label: "Copiar código", run: async () => { await D.copy(h.codigo); toast("Código copiado."); } },
+    { label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(); if (r.ok) toast("Atalho salvo na Área de Trabalho."); } },
     ...(h.hosting ? [{ label: "Abrir no navegador", run: () => D.hostBrowser() }] : []),
     { label: "Editar nome e senha", run: openEdit },
     ...(h.hosting ? [{ label: "Desligar o servidor", danger: true, run: stopHost }] : []),
@@ -1008,10 +1008,10 @@ function mineMenu(btn) {
 function friendMenu(btn, it) {
   const s = it.s;
   openMenu(btn, [
-    ...(s.codigo ? [{ label: "Copiar código", run: async () => { await D.copy(s.codigo); toast("Código copiado!"); } }] : []),
-    ...(s.codigo ? [{ label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(s.codigo); if (r.ok) toast("Atalho salvo na Área de Trabalho!"); } }] : []),
-    { label: "Tirar da lista", danger: true, run: async () => {
-      if (!(await UI.confirm(`Tirar "${s.nome}" da sua lista? Dá para voltar colando o código de novo.`, { ok: "Tirar", danger: true }))) return;
+    ...(s.codigo ? [{ label: "Copiar código", run: async () => { await D.copy(s.codigo); toast("Código copiado."); } }] : []),
+    ...(s.codigo ? [{ label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(s.codigo); if (r.ok) toast("Atalho salvo na Área de Trabalho."); } }] : []),
+    { label: "Remover da lista", danger: true, run: async () => {
+      if (!(await UI.confirm(`Remover "${s.nome}" da sua lista? Você pode voltar colando o código novamente.`, { ok: "Tirar", danger: true }))) return;
       await D.removeServer(it.key);
       refresh();
     } },
@@ -1023,7 +1023,7 @@ async function enterFriend(it, btn) {
   setMsg("#listMsg", "");
   const res = await D.openServer(it.key);
   if (btn) { btn.disabled = false; btn.innerHTML = old; }
-  if (!res?.ok) { status[it.key] = false; setMsg("#listMsg", `${it.nome}: ${res?.erro || "não deu para entrar."}`, true); render(); }
+  if (!res?.ok) { status[it.key] = false; setMsg("#listMsg", `${it.nome}: ${res?.erro || "não foi possível entrar."}`, true); render(); }
 }
 function render() {
   paintMe();
@@ -1078,7 +1078,7 @@ function renderHero(it) {
   more.onclick = () => (it.mine ? mineMenu(more) : friendMenu(more, it));
   rowB.append(btn, more);
   go.append(rowB);
-  if (r?.voz?.length) go.append(Object.assign(document.createElement("small"), { textContent: "Ou dê dois cliques numa sala abaixo para cair direto nela" }));
+  if (r?.voz?.length) go.append(Object.assign(document.createElement("small"), { textContent: "Ou clique duas vezes em uma sala para entrar." }));
   body.append(ic, chips, go);
   box.append(cover, body);
 }
@@ -1205,10 +1205,10 @@ async function startHost(btn) {
   if (btn) { btn.disabled = true; btn.textContent = "Ligando…"; }
   setMsg("#listMsg", "");
   const r = await D.startHost();
-  if (!r.ok) { setMsg("#listMsg", "Não deu para ligar: " + r.error, true); render(); return; }
+  if (!r.ok) { setMsg("#listMsg", "Não foi possível iniciar: " + r.error, true); render(); return; }
   state.host = r;
   await D.copy(inviteText());
-  toast(r.link ? "No ar! Convite copiado" : "Ligado só neste PC (sem link da internet agora)");
+  toast(r.link ? "Servidor on-line. Convite copiado." : "Servidor ativo só neste PC (sem link da internet no momento).");
   render();
   setTimeout(() => D.openHost(), 900);
 }
@@ -1216,7 +1216,7 @@ async function stopHost() {
   if (!(await UI.confirm("Todo mundo cai da conversa. As conversas ficam salvas para a próxima vez.", { title: "Desligar o servidor?", ok: "Desligar", danger: true }))) return;
   await D.stopHost();
   await refresh();
-  toast("Servidor desligado");
+  toast("Servidor desligado.");
 }
 function openEdit() {
   $("#sName").value = state.host.nome;
@@ -1227,7 +1227,7 @@ $("#editDlg").addEventListener("close", async () => {
   if ($("#editDlg").returnValue !== "ok") return;
   state.host = await D.saveHost({ nomeDoServidor: $("#sName").value.trim(), senha: $("#sPass").value });
   render();
-  toast("Salvo!");
+  toast("Alterações salvas.");
 });
 
 // ---------- entrar com codigo ----------
@@ -1276,7 +1276,7 @@ async function openCriar() {
   b.type = "button";
   b.className = "btn primary";
   b.textContent = "Abrir o meu servidor";
-  b.onclick = async () => { b.disabled = true; const r = await D.addServer(meu.url).catch(() => null); b.disabled = false; if (r?.ok) $("#criarDlg").close(); else toast(r?.erro || "Não deu para abrir agora."); };
+  b.onclick = async () => { b.disabled = true; const r = await D.addServer(meu.url).catch(() => null); b.disabled = false; if (r?.ok) $("#criarDlg").close(); else toast(r?.erro || "Não foi possível abrir agora."); };
   tem.append(b);
   tem.hidden = false;
 }
@@ -1298,7 +1298,7 @@ $("#crFile").onchange = async (e) => {
   if (!f) return;
   if (f.size > 6 * 1024 * 1024) return setMsg("#crMsg", "Imagem grande demais (até 6 MB).", true);
   const url = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ok(null); r.readAsDataURL(f); });
-  if (!url) return setMsg("#crMsg", "Não deu para abrir essa imagem.", true);
+  if (!url) return setMsg("#crMsg", "Não foi possível abrir esta imagem.", true);
   // foto parada vira um quadrado de 256 px (leve); GIF vai como esta (continua se mexendo)
   Criar.icone = f.type === "image/gif" ? url : await new Promise((ok) => {
     const img = new Image();
@@ -1307,7 +1307,7 @@ $("#crFile").onchange = async (e) => {
     img.onerror = () => ok(null);
     img.src = url;
   });
-  if (!Criar.icone) return setMsg("#crMsg", "Não deu para abrir essa imagem.", true);
+  if (!Criar.icone) return setMsg("#crMsg", "Não foi possível abrir esta imagem.", true);
   setMsg("#crMsg", "");
   $("#crIcon").style.backgroundImage = `url("${Criar.icone}")`;
   $("#crIcon").classList.add("tem");
@@ -1320,14 +1320,14 @@ $("#crCriar").onclick = async () => {
   b.disabled = true;
   b.textContent = "Criando…";
   setMsg("#crMsg", "");
-  const r = await D.criarServidor({ nome, modelo: Criar.modelo, icone: Criar.icone }).catch(() => ({ ok: false, erro: "Não deu para criar agora. Tente de novo." }));
+  const r = await D.criarServidor({ nome, modelo: Criar.modelo, icone: Criar.icone }).catch(() => ({ ok: false, erro: "Não foi possível criar agora. Tente novamente." }));
   b.disabled = false;
   b.textContent = "Criar";
-  if (!r?.ok) return setMsg("#crMsg", r?.erro || "Não deu para criar agora. Tente de novo.", true);
+  if (!r?.ok) return setMsg("#crMsg", r?.erro || "Não foi possível criar agora. Tente novamente.", true);
   $("#criarDlg").close();
   $("#crIcon").style.backgroundImage = "";
   $("#crIcon").classList.remove("tem");
-  toast("Servidor criado! Chame a galera com o convite.");
+  toast("Servidor criado. Copie o convite para chamar pessoas.");
   refresh();
 };
 
@@ -1356,7 +1356,7 @@ async function renderGames() {
   gm = await D.gamesGet();
   $("#gmOn").checked = gm.on;
   $("#gmNow").innerHTML = "";
-  $("#gmNow").append(gm.now ? gmRow(gm.now.icon, "Jogando " + gm.now.name, "é isso que seus amigos veem agora", "", null) : Object.assign(document.createElement("span"), { className: "msg", textContent: gm.on ? "Nenhum jogo aberto agora." : "Desligado." }));
+  $("#gmNow").append(gm.now ? gmRow(gm.now.icon, "Jogando " + gm.now.name, "é isso que os outros veem agora", "", null) : Object.assign(document.createElement("span"), { className: "msg", textContent: gm.on ? "Nenhum jogo aberto agora." : "Desligado." }));
   $("#gmNow").querySelector(".btn")?.remove();
   const list = $("#gmCustom");
   list.innerHTML = "";
@@ -1373,7 +1373,7 @@ async function renderRunning() {
     const added = gm?.custom.some((c) => c.exe === p.exe);
     box.append(gmRow(p.icon, p.known || p.title, p.known ? "já reconhecido" : p.exe + ".exe", p.known ? "Ok" : added ? "Adicionado" : "É um jogo", async () => {
       if (p.known || added) return;
-      const name = await UI.prompt("Que nome aparece para os amigos?", p.title.slice(0, 60), { title: "Adicionar jogo", ok: "Adicionar" });
+      const name = await UI.prompt("Nome de exibição", p.title.slice(0, 60), { title: "Adicionar jogo", ok: "Adicionar" });
       if (!name || !name.trim()) return;
       await D.gamesSet({ custom: [...gm.custom, { exe: p.exe, name: name.trim() }] });
       await renderGames();
@@ -1573,10 +1573,10 @@ function renderRail() {
     const key = s.codigo || s.url, on = status[key];
     const menu = (btn) => openMenu(btn, [
       { label: "Entrar", run: () => btn.click() },
-      ...(s.codigo ? [{ label: "Copiar código", run: async () => { await D.copy(s.codigo); toast("Código copiado!"); } }] : []),
-      ...(s.codigo ? [{ label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(s.codigo); if (r.ok) toast("Atalho salvo na Área de Trabalho!"); } }] : []),
-      { label: "Tirar da lista", danger: true, run: async () => {
-        if (!(await UI.confirm(`Tirar "${s.nome}" da sua lista? Dá para voltar colando o código de novo.`, { ok: "Tirar", danger: true }))) return;
+      ...(s.codigo ? [{ label: "Copiar código", run: async () => { await D.copy(s.codigo); toast("Código copiado."); } }] : []),
+      ...(s.codigo ? [{ label: "Atalho para o navegador", run: async () => { const r = await D.shortcut(s.codigo); if (r.ok) toast("Atalho salvo na Área de Trabalho."); } }] : []),
+      { label: "Remover da lista", danger: true, run: async () => {
+        if (!(await UI.confirm(`Remover "${s.nome}" da sua lista? Você pode voltar colando o código novamente.`, { ok: "Tirar", danger: true }))) return;
         await D.removeServer(key);
         refresh();
       } },
@@ -1590,7 +1590,7 @@ function renderRail() {
         setMsg("#listMsg", `Procurando ${s.nome || "o servidor"}…`);
         const res = await D.openServer(key);
         btn.classList.remove("busy");
-        if (!res?.ok) { status[key] = false; setMsg("#listMsg", `${s.nome}: ${res?.erro || "não deu para entrar."}`, true); render(); }
+        if (!res?.ok) { status[key] = false; setMsg("#listMsg", `${s.nome}: ${res?.erro || "não foi possível entrar."}`, true); render(); }
         else setMsg("#listMsg", "");
       },
       onMenu: menu }));
@@ -1730,9 +1730,9 @@ function adjustMedia(f, { aspect = 1, outW = 512, round = false } = {}) {
     if (isVid) {
       src.onloadedmetadata = () => { clampStart(); src.currentTime = 0; src.play().catch(() => {}); };
       src.onended = loopBack;
-      src.onerror = () => { st.textContent = "Não deu para abrir esse vídeo. Use MP4 ou WebM."; okBtn.disabled = true; };
+      src.onerror = () => { st.textContent = "Não foi possível abrir este vídeo. Use MP4 ou WebM."; okBtn.disabled = true; };
       start.oninput = () => { clampStart(); loopBack(); };
-    } else src.onerror = () => { st.textContent = "Não deu para abrir essa imagem."; okBtn.disabled = true; };
+    } else src.onerror = () => { st.textContent = "Não foi possível abrir esta imagem."; okBtn.disabled = true; };
     let drag = null;
     view.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY, cx, cy }; view.setPointerCapture(e.pointerId); view.classList.add("grab"); };
     view.onpointermove = (e) => {
@@ -1835,7 +1835,7 @@ function adjustMedia(f, { aspect = 1, outW = 512, round = false } = {}) {
           }
           loopBack();
         }
-      } catch (err) { console.warn("ajuste", err); st.textContent = "Não deu para usar esse arquivo. Tente outro."; }
+      } catch (err) { console.warn("ajuste", err); st.textContent = "Não foi possível usar este arquivo. Tente outro."; }
       busy = false; okBtn.disabled = false;
     };
     // so cancela se a janela fechou mesmo (um fechamento atrasado da vez anterior nao conta)
@@ -1856,8 +1856,8 @@ $("#pSave").onclick = async () => {
     await D0.setProfile({ nome, avatar: pf.avatar, avatarPoster: pf.avatarPoster, capa: pf.capa, perfil });
     state = await D.get();
     render();
-    setMsg("#pMsg", "Salvo! Vale na próxima vez que você entrar em cada servidor.");
-  } catch { setMsg("#pMsg", "Não deu para salvar. Tente de novo.", true); }
+    setMsg("#pMsg", "Alterações salvas. Elas valem na próxima vez que você entrar em cada servidor.");
+  } catch { setMsg("#pMsg", "Não foi possível salvar. Tente novamente.", true); }
   $("#pSave").disabled = false;
 };
 // voltando de um servidor: vai direto para a tela inicial (a entrada so aparece ao abrir o app)
@@ -1957,7 +1957,7 @@ async function openDmFrom(key, dmId, btn) {
   if (btn) btn.classList.add("busy");
   const r = await D.openDm?.(key, dmId);
   if (btn) btn.classList.remove("busy");
-  if (r && !r.ok) toast(r.erro || "Não deu para abrir essa conversa.");
+  if (r && !r.ok) toast(r.erro || "Não foi possível abrir esta conversa.");
 }
 // ---------- "Ativo agora": quem esta em call e jogando, em todos os servidores ----------
 function renderActive() {
@@ -1967,11 +1967,11 @@ function renderActive() {
   const cards = [];
   for (const [key, r] of Object.entries(resumos)) {
     if (!r) continue;
-    for (const v of r.voz || []) cards.push({ key, kind: "voz", title: v.pessoas.map((p) => p.name).slice(0, 3).join(", ") + (v.pessoas.length > 3 ? ` e mais ${v.pessoas.length - 3}` : ""), sub: `Em call · ${v.canal}`, server: nomeDe(key), people: v.pessoas.map((p) => absAv(key, p)) });
+    for (const v of r.voz || []) cards.push({ key, kind: "voz", title: v.pessoas.map((p) => p.name).slice(0, 3).join(", ") + (v.pessoas.length > 3 ? ` e mais ${v.pessoas.length - 3}` : ""), sub: `Em chamada · ${v.canal}`, server: nomeDe(key), people: v.pessoas.map((p) => absAv(key, p)) });
     for (const j of r.jogando || []) cards.push({ key, kind: "jogo", title: j.name, sub: (j.ouvindo ? "Ouvindo " : "Jogando ") + j.jogo, server: nomeDe(key), people: [absAv(key, j)] });
   }
   if (!cards.length) {
-    box.innerHTML = '<div class="an-empty"><b>Está tudo quieto por enquanto…</b><span>Quando alguém entrar numa call ou abrir um jogo, aparece aqui.</span></div>';
+    box.innerHTML = '<div class="an-empty"><b>Nada por aqui ainda</b><span>Quando alguém entrar em uma chamada ou abrir um jogo, aparece aqui.</span></div>';
     return;
   }
   for (const c of cards.slice(0, 12)) {
@@ -1985,7 +1985,7 @@ function renderActive() {
     t.innerHTML = `<b>${escapeHtml(c.title)}</b><small>${escapeHtml(c.sub)}</small><em>${escapeHtml(c.server)}</em>`;
     el.append(avs, t);
     el.title = c.kind === "voz" ? "Entrar no servidor" : "Abrir o servidor";
-    el.onclick = () => (c.key === "mine" ? (state.host.hosting ? D.openHost() : startHost()) : D.openServer(c.key).then((r) => { if (!r?.ok) toast(r?.erro || "Não deu para entrar."); }));
+    el.onclick = () => (c.key === "mine" ? (state.host.hosting ? D.openHost() : startHost()) : D.openServer(c.key).then((r) => { if (!r?.ok) toast(r?.erro || "Não foi possível entrar."); }));
     box.append(el);
   }
 }
@@ -2112,7 +2112,7 @@ const UpdModal = {
       b.textContent = "Baixando…";
       card.querySelector(".upd-note").textContent = "Baixando a versão nova. O Lobby fecha e abre de novo sozinho em instantes.";
       const r = await window.lobbyDesktop?.updateGo?.().catch(() => null);
-      if (r?.status !== "baixando") { b.disabled = false; card.querySelector(".upd-later").disabled = false; b.textContent = "Tentar de novo"; card.querySelector(".upd-note").textContent = "Não deu para baixar agora. Confira a internet e tente de novo."; }
+      if (r?.status !== "baixando") { b.disabled = false; card.querySelector(".upd-later").disabled = false; b.textContent = "Tentar de novo"; card.querySelector(".upd-note").textContent = "Não foi possível baixar agora. Verifique sua conexão e tente novamente."; }
     };
     setTimeout(() => card.querySelector(".upd-go")?.focus(), 50);
   },

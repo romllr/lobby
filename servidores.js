@@ -59,8 +59,8 @@ export function fabrica(opts = {}) {
       const n = String(nome ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40);
       if (!n) return { ok: false, erro: "Dê um nome para o servidor." };
       if (Object.values(reg).some((r) => r.criador === guid)) return { ok: false, erro: "Você já tem um servidor. Por enquanto é um por pessoa." };
-      if (Object.keys(reg).length >= limite) return { ok: false, erro: "O Lobby está cheio de servidores agora. Tenta de novo mais tarde." };
-      if (reg[codigo]) return { ok: false, erro: "Esse código já existe. Tenta de novo." };
+      if (Object.keys(reg).length >= limite) return { ok: false, erro: "O Lobby atingiu o limite de servidores. Tente novamente mais tarde." };
+      if (reg[codigo]) return { ok: false, erro: "Este código já existe. Tente novamente." };
       const usadas = new Set(Object.values(reg).map((r) => r.porta));
       let porta = Number(opts.portaBase || 3200);
       while (usadas.has(porta)) porta++;
@@ -68,7 +68,7 @@ export function fabrica(opts = {}) {
       reg[codigo] = { criador: guid, dona: ownerUid, nome: n, modelo, porta, criadoEm: Date.now(), semente: { icone: ic } };
       salvar();
       try { await ligar(codigo); }
-      catch (e) { log("Nao deu para ligar o servidor " + codigo + ": " + e.message); delete reg[codigo]; salvar(); return { ok: false, erro: "Não deu para criar agora. Tenta de novo." }; }
+      catch (e) { log("Nao deu para ligar o servidor " + codigo + ": " + e.message); delete reg[codigo]; salvar(); return { ok: false, erro: "Não foi possível criar agora. Tente novamente." }; }
       log(`Servidor criado: ${codigo} (${modelo}) por ${guid}`);
       return { ok: true, codigo, nome: n, url: urlDe(codigo, porta) };
     },

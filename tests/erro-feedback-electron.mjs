@@ -61,7 +61,7 @@ app.whenReady().then(async () => {
     ok(BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed() && /erro\.html/.test(x.webContents.getURL())).length === 1, "erro repetido nao abre outra janela");
     // 2) enviar feedback
     await ew(`document.querySelector("#fbTexto").value = "eu estava trocando o tema"; document.querySelector("#fbEnviar").click()`);
-    ok(await until(() => ew(`return /recebeu/.test(document.querySelector("#fbSt").textContent)`), 8000), "mostra que o feedback chegou");
+    ok(await until(() => ew(`return /Recebemos seu feedback/.test(document.querySelector("#fbSt").textContent)`), 8000), "mostra que o feedback chegou");
     const f = feedbacks().at(-1);
     ok(f?.tipo === "erro" && f.texto === "eu estava trocando o tema" && /teste de erro do Lobby/.test(f.detalhes) && f.build > 0, "servidor guardou o feedback com o erro e a versao");
     // 3) continuar usando

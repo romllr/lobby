@@ -60,12 +60,12 @@ footer { flex: none; display: flex; gap: 8px; justify-content: flex-end; padding
   <section class="top">
     <div class="ic"><i class="ph-bold ph-wrench"></i></div>
     <h1 id="titulo">Ops, algo deu errado aqui dentro</h1>
-    <p id="texto">Uma parte do Lobby travou. Suas conversas estão salvas e, se você estava numa call, ela continua. Se alguma coisa parar de funcionar, é só reiniciar o app.</p>
+    <p id="texto">Uma parte do Lobby parou de responder. Suas conversas estão salvas e, se você estava em uma chamada, ela continua. Se algo parar de funcionar, reinicie o app.</p>
   </section>
   <section class="box" aria-labelledby="fbH">
-    <h2 id="fbH">Conta pra gente o que aconteceu</h2>
+    <h2 id="fbH">Conte o que aconteceu</h2>
     <textarea id="fbTexto" maxlength="2000" placeholder="O que você estava fazendo quando deu o erro? (opcional)"></textarea>
-    <label class="chk"><input type="checkbox" id="fbDet" checked /> Mandar junto os detalhes técnicos (ajuda a gente a achar o problema)</label>
+    <label class="chk"><input type="checkbox" id="fbDet" checked /> Enviar os detalhes técnicos (ajuda a encontrar o problema)</label>
     <div class="row">
       <button type="button" class="btn pri" id="fbEnviar"><i class="ph-bold ph-paper-plane-tilt"></i>Enviar feedback</button>
       <span class="st" id="fbSt" role="status"></span>
@@ -108,8 +108,8 @@ footer { flex: none; display: flex; gap: 8px; justify-content: flex-end; padding
     $("#fbEnviar").disabled = true;
     st.textContent = "Enviando...";
     const r = await D?.feedbackSend?.({ tipo: "erro", texto, detalhes }).catch(() => null);
-    if (r?.ok) { st.textContent = r.guardado ? "Sem internet agora: guardei e envio sozinho depois." : "Valeu! A gente recebeu e vai olhar."; $("#fbTexto").value = ""; }
-    else { st.className = "st err"; st.textContent = r?.erro || "Não deu para enviar agora. Tenta de novo daqui a pouco."; $("#fbEnviar").disabled = false; }
+    if (r?.ok) { st.textContent = r.guardado ? "Sem internet agora: guardei e envio sozinho depois." : "Obrigado. Recebemos seu feedback."; $("#fbTexto").value = ""; }
+    else { st.className = "st err"; st.textContent = r?.erro || "Não foi possível enviar agora. Tente novamente em alguns minutos."; $("#fbEnviar").disabled = false; }
   };
   $("#continuar").onclick = () => D?.erroAcao?.("fechar");
   $("#reiniciar").onclick = () => D?.erroAcao?.("reiniciar");

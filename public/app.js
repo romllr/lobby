@@ -109,7 +109,7 @@ async function boot() {
   $("#nameInput").value = Profile.data.nome || "";
   $("#passInput").value = pass;
 
-  if (hashError) return showLogin("Não deu para entrar com o Discord. Tente de novo.");
+  if (hashError) return showLogin("Não foi possível entrar com o Discord. Tente novamente.");
   // ja entrou com o Discord antes: o app guarda o acesso (sem abrir janela de novo)
   if (Profile.data.usarDiscord && canDesktopDiscord()) {
     const r = await Desk.discordLogin(authCfg.discordApp);
@@ -186,7 +186,7 @@ function showLogin(error = "") {
   const n = Number(authCfg.online) || 0;
   $("#loginSub").innerHTML = "";
   if (n) { const d = el("span", "lg-dot"); $("#loginSub").append(d, `${n} ${n === 1 ? "pessoa online" : "pessoas online"} agora`); }
-  else $("#loginSub").textContent = "Entre para conversar com a galera.";
+  else $("#loginSub").textContent = "Entre para ver seus servidores e conversas.";
   paintLoginMe();
 }
 
@@ -246,8 +246,8 @@ function connect() {
     // Senha/ban/sessao vem recusados pelo servidor (active = false) e continuam caindo no login.
     if (S.me && socket.active) return;
     socket.disconnect();
-    if (err.message === "senha") showLogin(pass ? "Código de convite errado. Confere com quem te chamou." : "");
-    else if (err.message === "tentativas") showLogin("Muitos códigos errados seguidos. Espere 15 minutos e tente de novo.");
+    if (err.message === "senha") showLogin(pass ? "Código de convite inválido. Confira o código com quem convidou você." : "");
+    else if (err.message === "tentativas") showLogin("Muitos códigos inválidos seguidos. Aguarde 15 minutos e tente novamente.");
     else if (err.message === "sessao") { store.set("sessao", null); showLogin("Sessão expirada, entre de novo."); }
     else if (err.message === "discord") {
       discordToken = null;
@@ -256,7 +256,7 @@ function connect() {
     }
     else if (err.message === "nome") showLogin("Escolha um apelido.");
     else if (err.message === "banido") showLogin("Você foi banido(a) deste servidor.");
-    else showLogin("Não consegui conectar ao servidor.");
+    else showLogin("Não foi possível conectar ao servidor.");
   });
 
   socket.on("init", (d) => {
@@ -430,10 +430,10 @@ function connect() {
   socket.on("sounds", (list) => { S.sounds = list || []; });
   socket.on("sb-play", onSoundboardPlay);
   socket.on("mod-notice", (t) => toast(t));
-  socket.on("voice-kicked", (d) => { if (!V.channel) return; leaveVoice(); toast(`${d.by} te desconectou da call.`); });
-  socket.on("voice-moved", (d) => { if (!d.channelId) return; if (V.channel) { cleanupVoice(false); } joinVoice(d.channelId); toast(`${d.by} te moveu para ${d.canal || "outra sala"}.`); });
-  socket.on("kicked", (d) => { leaveVoice(); LobbyUI.alert(`${d.by} te expulsou de ${d.server}. Você pode voltar depois com o convite.`, "Você foi expulso(a)").then(() => (window.lobbyDesktop ? window.lobbyDesktop.voltar() : location.reload())); });
-  socket.on("banned", (d) => { leaveVoice(); LobbyUI.alert(`${d.by} te baniu de ${d.server}.`, "Você foi banido(a)").then(() => (window.lobbyDesktop ? window.lobbyDesktop.voltar() : location.reload())); });
+  socket.on("voice-kicked", (d) => { if (!V.channel) return; leaveVoice(); toast(`${d.by} desconectou você da chamada.`); });
+  socket.on("voice-moved", (d) => { if (!d.channelId) return; if (V.channel) { cleanupVoice(false); } joinVoice(d.channelId); toast(`${d.by} moveu você para ${d.canal || "outra sala"}.`); });
+  socket.on("kicked", (d) => { leaveVoice(); LobbyUI.alert(`${d.by} expulsou você de ${d.server}. Você pode voltar depois com o convite.`, "Você foi expulso(a)").then(() => (window.lobbyDesktop ? window.lobbyDesktop.voltar() : location.reload())); });
+  socket.on("banned", (d) => { leaveVoice(); LobbyUI.alert(`${d.by} baniu você de ${d.server}.`, "Você foi banido(a)").then(() => (window.lobbyDesktop ? window.lobbyDesktop.voltar() : location.reload())); });
   socket.on("music-toast", (t) => toast(String(t).replace(/\*\*/g, "")));
   socket.on("peer-left", (id) => { closePeer(id); renderStage(); });
 }
@@ -685,7 +685,7 @@ $("#chEditDelete").onclick = async () => {
   if (!c) return;
   if (!(await LobbyUI.confirm(`Apagar o canal "${c.name}"? ${c.type === "text" ? "As mensagens dele somem junto." : ""}`, { ok: "Apagar canal", danger: true }))) return;
   S.socket.emit("channel-delete", c.id, (r) => {
-    if (!r?.ok) return LobbyUI.alert(r?.erro || "Não deu para apagar.");
+    if (!r?.ok) return LobbyUI.alert(r?.erro || "Não foi possível apagar.");
     $("#channelDialog").close("deleted");
     toast("Canal apagado.");
   });
@@ -729,7 +729,7 @@ $("#serverMenuBtn").onclick = (e) => {
   const iconBtn = (icon, title, run) => { const b = el("button", "icon-btn"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.innerHTML = icon; b.onclick = run; acts.append(b); };
   acts.append(conv);
   iconBtn('<i class="ph-bold ph-link"></i>', "Copiar código do servidor", async () => {
-    try { const c = await (await fetch("/auth/config")).json(); await navigator.clipboard.writeText(c.codigo); toast("Código copiado!"); } catch {}
+    try { const c = await (await fetch("/auth/config")).json(); await navigator.clipboard.writeText(c.codigo); toast("Código copiado."); } catch {}
   });
   if (manage) iconBtn('<i class="ph-bold ph-gear"></i>', "Configurações do servidor", () => { fecha(); openServerSettings(); });
   tx.append(el("b", "srv-card-name", $("#serverName").textContent || "Servidor"), st, avs, acts);
@@ -738,7 +738,7 @@ $("#serverMenuBtn").onclick = (e) => {
   if (manage) {
     item('<i class="ph-bold ph-plus-circle"></i>', "Criar canal", () => openNewChannel("text"));
     item('<i class="ph-bold ph-folder-plus"></i>', "Criar categoria", async () => {
-      const g = await LobbyUI.prompt("Nome da categoria (ex.: 👋 — Information). Ela aparece quando tiver um canal dentro:", "", { ok: "Continuar" });
+      const g = await LobbyUI.prompt("Nome da categoria (ex.: Informações). Ela aparece quando tiver um canal dentro:", "", { ok: "Continuar" });
       if (g && g.trim()) openNewChannel("text", g.trim());
     });
     sep();
@@ -896,7 +896,7 @@ $("#srvBannerFile").addEventListener("change", async (ev) => {
   // video: a pessoa escolhe um trecho curto e ele vira GIF (recortado em 16:9)
   const data = /^video\//.test(f.type) ? await videoToGif(f, 16 / 9) : await readImageFile(f, CROP.srvBanner);
   if (!data) return;
-  S.socket.emit("server-banner", data, (r) => (r?.ok ? toast("Capa do servidor trocada!") : LobbyUI.alert(r?.erro || "Não deu para trocar a capa.")));
+  S.socket.emit("server-banner", data, (r) => (r?.ok ? toast("Capa do servidor atualizada.") : LobbyUI.alert(r?.erro || "Não foi possível atualizar a capa.")));
 });
 // ---- trecho de video -> GIF (capa do servidor) ----
 // escolhe comeco e duracao com o video tocando em loop; depois tira os quadros (12 por segundo) e monta o GIF
@@ -1010,7 +1010,7 @@ function videoToGif(file, aspect, { as = "gif" } = {}) {
           }
         }
         status.textContent = "O GIF ficou grande demais. Escolha um trecho mais curto.";
-      } catch (err) { status.textContent = "Não deu para converter esse vídeo. Tente outro (MP4 ou WebM)."; console.warn("video->gif", err); }
+      } catch (err) { status.textContent = "Não foi possível converter este vídeo. Use um arquivo MP4 ou WebM."; console.warn("video->gif", err); }
       busy = false; okBtn.disabled = false;
     };
     d.addEventListener("close", () => finish(null), { once: true });
@@ -1018,14 +1018,14 @@ function videoToGif(file, aspect, { as = "gif" } = {}) {
   });
 }
 $("#srvBannerRemove").onclick = async () => {
-  if (await LobbyUI.confirm("Tirar a capa do servidor?", { ok: "Tirar", danger: true })) S.socket.emit("server-banner", null);
+  if (await LobbyUI.confirm("Remover a capa do servidor?", { ok: "Tirar", danger: true })) S.socket.emit("server-banner", null);
 };
 $("#srvNameInput").addEventListener("change", () => $("#srvNameSave").click());
 $("#srvNameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#srvNameInput").blur(); } });
 $("#srvNameSave").onclick = () => {
   const n = $("#srvNameInput").value.trim();
   if (!n) return;
-  S.socket.emit("server-name", n, (r) => (r?.ok ? toast("Nome do servidor salvo!") : LobbyUI.alert("Não deu para salvar o nome.")));
+  S.socket.emit("server-name", n, (r) => (r?.ok ? toast("Nome do servidor atualizado.") : LobbyUI.alert("Não foi possível salvar o nome.")));
 };
 
 // ---------- capa do perfil ----------
@@ -1232,7 +1232,7 @@ async function checkAppUpdate() {
     const show = Number(info?.build) > Number(mine) && !!info.download && !checkAppUpdate.later;
     if (Number(info?.build) && Number(info.build) < Number(mine) && !checkAppUpdate.oldWarned) {
       checkAppUpdate.oldWarned = true;
-      toast("O dono deste servidor está com o Lobby antigo. Peça pra ele abrir a versão nova, assim todo mundo vê as novidades aqui.");
+      toast("O dono deste servidor usa uma versão antiga do Lobby. Algumas novidades não aparecem até ele atualizar.");
     }
     await patchNotesReady;
     if (show) updState = "update";
@@ -1305,11 +1305,11 @@ function renderMessages(keepScroll = false) {
   const list = S.messages[S.current] || [];
   const c = S.channels.find((x) => x.id === S.current);
   const empty = el("div", "empty");
-  const h2 = el("h2", null, c?.dm ? `Conversa com ${c.name}` : "Bem-vindo a ");
+  const h2 = el("h2", null, c?.dm ? `Conversa com ${c.name}` : "Boas-vindas a ");
   if (!c?.dm) h2.append(el("b", null, "#" + (c?.name || ""))); // nome do canal na cor de destaque (Figma 02-12-2026)
   empty.append(
     h2,
-    el("div", null, c?.dm ? "Conversa privada: só vocês dois recebem estas mensagens." : c?.discord ? "Este canal é o mesmo do Discord: tudo aqui aparece lá também." : "Esse é o começo do canal. Manda a primeira!"),
+    el("div", null, c?.dm ? "Conversa privada: só vocês dois recebem estas mensagens." : c?.discord ? "Este canal é o mesmo do Discord: tudo aqui aparece lá também." : "Este é o início do canal."),
   );
   box.append(empty);
   let prev = null, divider = null, lastDay = null;
@@ -1393,8 +1393,8 @@ function updateCard(m) {
       host: "Você é a dona do servidor: já está com a versão nova.",
       atual: "Seu Lobby já está na versão mais nova.",
       baixando: "Baixando... o Lobby fecha e abre sozinho na versão nova.",
-      semExe: "O dono precisa abrir o Lobby pelo .exe para os amigos conseguirem atualizar.",
-      erro: "Não consegui atualizar agora. Tente de novo daqui a pouco.",
+      semExe: "O dono do servidor precisa abrir o Lobby pelo .exe para que os membros possam atualizar.",
+      erro: "Não foi possível atualizar agora. Tente novamente em alguns minutos.",
     }[r?.status] || "";
   };
   const more = el("button", "link upd-more", "Ver todas as novidades");
@@ -1717,7 +1717,7 @@ function msgTools(m) {
     tb("ph-bold ph-arrow-bend-up-left", "Responder", () => startReply(m));
     if (mine && !m.bot) tb("ph-bold ph-pencil-simple", "Editar", () => startEdit(m));
     tb(m.pinned ? "ph-fill ph-push-pin-slash" : "ph-bold ph-push-pin", m.pinned ? "Desafixar" : "Fixar no canal", () =>
-      S.socket.emit("pin-message", { channelId: m.channelId, id: m.id }, (r) => (r?.ok ? toast(r.pinned ? "Mensagem fixada" : "Mensagem desafixada") : r?.erro && LobbyUI.alert(r.erro))));
+      S.socket.emit("pin-message", { channelId: m.channelId, id: m.id }, (r) => (r?.ok ? toast(r.pinned ? "Mensagem fixada." : "Mensagem desafixada.") : r?.erro && LobbyUI.alert(r.erro))));
   }
   if (mine) tb("ph-bold ph-trash", "Apagar", async () => { if (await LobbyUI.confirm("Apagar esta mensagem?", { ok: "Apagar", danger: true })) S.socket.emit("delete-message", { channelId: m.channelId, id: m.id }); }, "danger");
   return tools;
@@ -1746,7 +1746,7 @@ function openMsgMenu(ev, m) {
   if (local) item("Encaminhar", "ph-bold ph-arrow-bend-up-right", () => forwardMsg(m));
   if (m.text) item("Copiar texto", "ph-bold ph-copy", () => navigator.clipboard?.writeText(m.text).then(() => toast("Texto copiado.")).catch(() => {}));
   if (local) item(m.pinned ? "Desafixar" : "Fixar mensagem", m.pinned ? "ph-bold ph-push-pin-slash" : "ph-bold ph-push-pin", () =>
-    S.socket.emit("pin-message", { channelId: m.channelId, id: m.id }, (r) => (r?.ok ? toast(r.pinned ? "Mensagem fixada" : "Mensagem desafixada") : r?.erro && LobbyUI.alert(r.erro))));
+    S.socket.emit("pin-message", { channelId: m.channelId, id: m.id }, (r) => (r?.ok ? toast(r.pinned ? "Mensagem fixada." : "Mensagem desafixada.") : r?.erro && LobbyUI.alert(r.erro))));
   item("Marcar como não lida", "ph-bold ph-envelope-simple", () => {
     ReadMark.force(m.channelId, m.at - 1);
     S.divAt = m.at - 1;
@@ -1859,7 +1859,7 @@ function runFind() {
   if (f.em) {
     const n = f.em.replace(/^#/, "").toLowerCase();
     const ch = S.channels.find((c) => c.name.toLowerCase() === n) || S.channels.find((c) => c.name.toLowerCase().startsWith(n));
-    if (!ch) { const b = PP.el?.classList.contains("find-pop") ? PP.el.querySelector(".pp-body") : popPanel($("#tbSearchBox"), "Resultados", "find-pop"); return fillFind(b, [], `Não achei o canal "${f.em}".`); }
+    if (!ch) { const b = PP.el?.classList.contains("find-pop") ? PP.el.querySelector(".pp-body") : popPanel($("#tbSearchBox"), "Resultados", "find-pop"); return fillFind(b, [], `Nenhum canal encontrado com o nome "${f.em}".`); }
     req.channelId = ch.id;
   }
   const body = PP.el?.classList.contains("find-pop") ? PP.el.querySelector(".pp-body") : popPanel($("#tbSearchBox"), "Resultados", "find-pop");
@@ -2051,7 +2051,7 @@ function openChannelMenu(e, c) {
     if (mu || notifMode(c.id) === "none") {
       const lbl = mu > 0 ? `Silenciado até ${new Date(mu).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "Silenciado";
       m.append(el("div", "ctx-label", lbl));
-      btn("Ativar notificações", "ph-bold ph-bell-ringing", () => { close(); setNotifMode(c.id, "all"); toast("Notificações ligadas"); });
+      btn("Ativar notificações", "ph-bold ph-bell-ringing", () => { close(); setNotifMode(c.id, "all"); toast("Notificações ativadas."); });
     } else btn("Silenciar canal", "ph-bold ph-bell-slash", () => muteMenu(), "has-sub");
     btn("Notificações", "ph-bold ph-bell", () => notifMenu(), "has-sub");
     if (can("manageChannels") && !c.discord && !c.dm) {
@@ -2063,7 +2063,7 @@ function openChannelMenu(e, c) {
       btn("Apagar canal", "ph-bold ph-trash", async () => {
         close();
         if (!(await LobbyUI.confirm(`Apagar o canal "${c.name}"? ${c.type === "text" ? "As mensagens dele somem junto." : ""}`, { ok: "Apagar canal", danger: true }))) return;
-        S.socket.emit("channel-delete", c.id, (r) => (r?.ok ? toast("Canal apagado.") : LobbyUI.alert(r?.erro || "Não deu para apagar.")));
+        S.socket.emit("channel-delete", c.id, (r) => (r?.ok ? toast("Canal apagado.") : LobbyUI.alert(r?.erro || "Não foi possível apagar.")));
       }, "danger");
     }
   };
@@ -2072,8 +2072,8 @@ function openChannelMenu(e, c) {
     m.textContent = "";
     back();
     m.append(el("div", "ctx-label", "Silenciar por"));
-    for (const [label, ms] of [["15 minutos", 15 * 60e3], ["1 hora", 60 * 60e3], ["8 horas", 8 * 60 * 60e3], ["24 horas", 24 * 60 * 60e3], ["Até eu ativar de novo", -1]]) {
-      btn(label, "ph-bold ph-bell-slash", () => { close(); muteFor(c.id, ms); toast(ms === -1 ? "Canal silenciado" : `Silenciado por ${label}`); });
+    for (const [label, ms] of [["15 minutos", 15 * 60e3], ["1 hora", 60 * 60e3], ["8 horas", 8 * 60 * 60e3], ["24 horas", 24 * 60 * 60e3], ["Até eu reativar", -1]]) {
+      btn(label, "ph-bold ph-bell-slash", () => { close(); muteFor(c.id, ms); toast(ms === -1 ? "Canal silenciado." : `Silenciado por ${label}`); });
     }
     place();
   };
@@ -2082,7 +2082,7 @@ function openChannelMenu(e, c) {
     back();
     m.append(el("div", "ctx-label", "Notificações"));
     for (const [k, [label, icon]] of Object.entries(NOTIF)) {
-      btn(label, notifMode(c.id) === k ? "ph-bold ph-check" : icon, () => { close(); setNotifMode(c.id, k); toast(k === "all" ? "Notificações ligadas" : k === "none" ? "Canal silenciado" : "Só menções vão avisar"); }, notifMode(c.id) === k ? "on" : "");
+      btn(label, notifMode(c.id) === k ? "ph-bold ph-check" : icon, () => { close(); setNotifMode(c.id, k); toast(k === "all" ? "Notificações ativadas." : k === "none" ? "Canal silenciado." : "Você só será avisado sobre menções."); }, notifMode(c.id) === k ? "on" : "");
     }
     place();
   };
@@ -2188,7 +2188,7 @@ function addPollOpt() {
   const inp = Object.assign(el("input", "text-in"), { maxLength: 80, placeholder: `Opção ${list.children.length + 1}` });
   const x = el("button", "icon-btn");
   x.type = "button";
-  x.title = "Tirar opção";
+  x.title = "Remover opção";
   x.innerHTML = '<i class="ph-bold ph-x"></i>';
   x.onclick = () => { if (list.children.length > 2) row.remove(); };
   row.append(inp, x);
@@ -2219,7 +2219,7 @@ $("#pollDlg").addEventListener("close", () => {
   const q = $("#pollQ").value.trim();
   const options = [...$("#pollOpts").querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean);
   if (!q || new Set(options).size < 2) return LobbyUI.alert("A enquete precisa de uma pergunta e pelo menos 2 opções diferentes.");
-  S.socket.emit("message", { channelId: S.current, text: "", poll: { q, options, multi: $("#pollMulti").checked } }, (r) => { if (!r?.ok) LobbyUI.alert(r?.erro || "Não consegui criar a enquete."); });
+  S.socket.emit("message", { channelId: S.current, text: "", poll: { q, options, multi: $("#pollMulti").checked } }, (r) => { if (!r?.ok) LobbyUI.alert(r?.erro || "Não foi possível criar a enquete."); });
 });
 
 // ---- frase de status com prazo para sumir ("jogando até as 22h")
@@ -2267,7 +2267,7 @@ function openStickers(anchor) {
   head.append(el("b", "sp-t", "Figurinhas"));
   const add = el("button", "btn ghost ep-add", "Adicionar");
   add.type = "button";
-  add.title = "Subir uma figurinha nova (PNG ou WEBP sem fundo, ou GIF)";
+  add.title = "Enviar uma figurinha nova (PNG ou WEBP sem fundo, ou GIF)";
   head.append(add);
   const grid = el("div", "ep-grid sp-grid");
   const fill = () => {
@@ -2282,7 +2282,7 @@ function openStickers(anchor) {
       b.append(img);
       b.onclick = () => {
         pop.remove(); stickerPop = null;
-        S.socket.emit("message", { channelId: S.current, text: "", sticker: s.id, replyTo: S.replyTo?.id }, (r) => { if (!r?.ok) LobbyUI.alert(r?.erro || "Não consegui mandar a figurinha."); });
+        S.socket.emit("message", { channelId: S.current, text: "", sticker: s.id, replyTo: S.replyTo?.id }, (r) => { if (!r?.ok) LobbyUI.alert(r?.erro || "Não foi possível enviar a figurinha."); });
         S.replyTo = null; setComposeCtx();
       };
       if (s.by === S.me?.uid || can("manageServer")) b.oncontextmenu = async (ev) => {
@@ -2303,12 +2303,12 @@ function openStickers(anchor) {
       const name = await LobbyUI.prompt("Nome da figurinha:", file.name.replace(/\.[^.]+$/, "").slice(0, 32), { title: "Nova figurinha", ok: "Adicionar" });
       if (name === null) return;
       const data = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
-      S.socket.emit("sticker-add", { name, data }, (r) => (r?.ok ? toast("Figurinha adicionada!") : LobbyUI.alert(r?.erro || "Não deu para adicionar.")));
+      S.socket.emit("sticker-add", { name, data }, (r) => (r?.ok ? toast("Figurinha adicionada.") : LobbyUI.alert(r?.erro || "Não foi possível adicionar.")));
     };
     f.click();
   };
   fill();
-  pop.append(head, grid, el("div", "ep-foot", "Clique para mandar · botão direito apaga as que você subiu"));
+  pop.append(head, grid, el("div", "ep-foot", "Clique para enviar · clique com o botão direito para apagar as que você adicionou"));
   document.body.append(pop);
   const r = anchor.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8)) + "px";
@@ -2444,7 +2444,7 @@ function openEmojiPicker(anchor, onPick) {
   const search = Object.assign(el("input", "text-in"), { placeholder: "Procurar emoji" });
   const add = el("button", "btn ghost ep-add", "Adicionar");
   add.type = "button";
-  add.title = "Subir um emoji novo para o servidor (PNG, GIF ou WEBP)";
+  add.title = "Enviar um emoji novo para o servidor (PNG, GIF ou WEBP)";
   head.append(search, add);
   const grid = el("div", "ep-grid");
   const fill = () => {
@@ -2482,12 +2482,12 @@ function openEmojiPicker(anchor, onPick) {
       const name = await LobbyUI.prompt("Nome do emoji (sem espaço, vira :nome:):", base, { title: "Novo emoji", ok: "Adicionar" });
       if (!name) return;
       const data = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
-      S.socket.emit("emoji-add", { name, data }, (r) => { if (r?.ok) { toast(`Emoji :${r.name}: adicionado!`); setTimeout(fill, 200); } else LobbyUI.alert(r?.erro || "Não deu para adicionar."); });
+      S.socket.emit("emoji-add", { name, data }, (r) => { if (r?.ok) { toast(`Emoji :${r.name}: adicionado.`); setTimeout(fill, 200); } else LobbyUI.alert(r?.erro || "Não foi possível adicionar."); });
     };
     f.click();
   };
   fill();
-  pop.append(head, grid, el("div", "ep-foot", "Clique para usar · botão direito apaga os que você subiu"));
+  pop.append(head, grid, el("div", "ep-foot", "Clique para usar · clique com o botão direito para apagar os que você enviou"));
   document.body.append(pop);
   const r = anchor.getBoundingClientRect();
   const w = pop.offsetWidth, h = pop.offsetHeight;
@@ -2541,7 +2541,7 @@ function sendMessage() {
   if (S.editing) {
     const m = S.editing;
     if (!text && !m.image && !m.media) return;
-    S.socket.emit("edit-message", { channelId: m.channelId, id: m.id, text }, (r) => { if (!r?.ok) LobbyUI.alert(r?.erro || "Não consegui editar a mensagem."); });
+    S.socket.emit("edit-message", { channelId: m.channelId, id: m.id, text }, (r) => { if (!r?.ok) LobbyUI.alert(r?.erro || "Não foi possível editar a mensagem."); });
     S.editing = null;
     input.value = "";
     setComposeCtx();
@@ -2551,7 +2551,7 @@ function sendMessage() {
   if (!text && !S.pendingImage && !S.pendingVideo && !S.pendingFile) return;
   if (S.pendingVideo || S.pendingFile) toast(S.pendingFile ? "Enviando o arquivo…" : "Enviando o vídeo…");
   S.socket.emit("message", { channelId: S.current, text, image: S.pendingImage, video: S.pendingVideo, file: S.pendingFile ? { name: S.pendingFile.name, data: S.pendingFile.data } : undefined, replyTo: S.replyTo?.id }, (r) => {
-    if (!r?.ok) LobbyUI.alert(r?.erro || "Não consegui enviar (arquivo inválido ou grande demais?).");
+    if (!r?.ok) LobbyUI.alert(r?.erro || "Não foi possível enviar. O arquivo é inválido ou grande demais.");
   });
   S.replyTo = null;
   setComposeCtx();
@@ -2984,7 +2984,7 @@ function lcTags(uid, p, card, opts, isKitty, noSub = false) {
     const dot = el("i");
     dot.style.background = r.color || "var(--faint)";
     c.append(dot, document.createTextNode("@" + r.name.toLowerCase()));
-    if (manage) { const x = el("button", null, "×"); x.type = "button"; x.title = "Tirar cargo"; x.onclick = (e) => { e.stopPropagation(); S.socket.emit("member-role", { uid, roleId: r.id, on: false }); card.remove(); }; c.append(x); }
+    if (manage) { const x = el("button", null, "×"); x.type = "button"; x.title = "Remover cargo"; x.onclick = (e) => { e.stopPropagation(); S.socket.emit("member-role", { uid, roleId: r.id, on: false }); card.remove(); }; c.append(x); }
     box.append(c);
   }
   if (manage) {
@@ -3278,7 +3278,7 @@ function renderBans() {
     const un = el("button", "btn ghost", "Desbanir");
     un.type = "button";
     un.disabled = !can("ban");
-    un.onclick = () => S.socket.emit("mod", { action: "unban", target: uid }, (r) => (r?.ok ? toast(`${b.name} pode voltar.`) : LobbyUI.alert(r?.erro || "Não deu.")));
+    un.onclick = () => S.socket.emit("mod", { action: "unban", target: uid }, (r) => (r?.ok ? toast(`${b.name} pode voltar.`) : LobbyUI.alert(r?.erro || "Não foi possível concluir.")));
     row.append(left, un);
     box.append(row);
   }
@@ -3301,7 +3301,7 @@ function renderFeedbacks() {
       if (f.detalhes) { const d = el("details"); d.append(el("summary", "hint", "Detalhes técnicos"), el("pre", "md-pre", f.detalhes)); row.append(d); }
       const lab = el("label", "chk-row");
       const ck = el("input"); ck.type = "checkbox"; ck.checked = !!f.feito;
-      ck.onchange = () => S.socket.emit("feedback-feito", { id: f.id, feito: ck.checked }, (x) => { if (x?.ok) row.classList.toggle("fb-feito", ck.checked); else { ck.checked = !ck.checked; toast("Não deu para marcar."); } });
+      ck.onchange = () => S.socket.emit("feedback-feito", { id: f.id, feito: ck.checked }, (x) => { if (x?.ok) row.classList.toggle("fb-feito", ck.checked); else { ck.checked = !ck.checked; toast("Não foi possível marcar."); } });
       lab.append(ck, document.createTextNode(" Resolvido"));
       row.append(lab);
       box.append(row);
@@ -3315,8 +3315,8 @@ const guardaErro = (t) => { ERROS_PAGINA.push(new Date().toLocaleTimeString("pt-
 addEventListener("error", (e) => guardaErro(`${e.message} (${(e.filename || "").split("/").pop()}:${e.lineno})`));
 addEventListener("unhandledrejection", (e) => guardaErro("promessa: " + (e.reason?.message || e.reason)));
 async function openFeedback() {
-  const texto = await LobbyUI.text("Conta o que deu errado ou o que você queria que o Lobby tivesse. A gente lê tudo e vai corrigindo.", {
-    title: "Enviar feedback", placeholder: "Ex.: quando eu entro na call o som do Leo some...", note: "Vai junto: versão do app e os últimos erros desta tela (nada das suas conversas).", icon: "✉" });
+  const texto = await LobbyUI.text("Conte o que deu errado ou o que você gostaria que o Lobby tivesse. Lemos todos os feedbacks.", {
+    title: "Enviar feedback", placeholder: "Ex.: ao entrar na chamada, o som de outra pessoa some.", note: "Vai junto: versão do app e os últimos erros desta tela (nada das suas conversas).", icon: "✉" });
   if (!texto?.trim()) return;
   const detalhes = [`servidor: ${location.host}`, `navegador: ${navigator.userAgent}`, ERROS_PAGINA.length ? "erros recentes:\n" + ERROS_PAGINA.join("\n") : "sem erros recentes"].join("\n");
   const payload = { tipo: "bug", texto: texto.trim(), detalhes };
@@ -3325,8 +3325,8 @@ async function openFeedback() {
     r = window.lobbyDesktop?.feedbackSend ? await window.lobbyDesktop.feedbackSend(payload)
       : await (await fetch("/app/feedback", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, nome: S.me?.name || "", origem: "web" }) })).json();
   } catch { r = null; }
-  if (r?.ok) toast(r.guardado ? "Sem internet agora: o feedback sai sozinho depois." : "Valeu! Feedback enviado.");
-  else LobbyUI.alert(r?.erro || "Não deu para enviar agora. Tenta de novo daqui a pouco.", "Feedback não enviado");
+  if (r?.ok) toast(r.guardado ? "Sem internet agora: o feedback sai sozinho depois." : "Obrigado. Recebemos seu feedback.");
+  else LobbyUI.alert(r?.erro || "Não foi possível enviar agora. Tente novamente em alguns minutos.", "Feedback não enviado");
 }
 function showServerPane(name) {
   if (name === "bans") renderBans();
@@ -3355,7 +3355,7 @@ function openServerSettings() {
 // Antes ficavam na tela inicial do app de PC; com o servidor na VPS eles rodam la, entao a configuracao vem para ca.
 const isServerOwner = () => !!(S.me?.owner || (S.me?.uid && S.me.uid === S.roles?.owner));
 const botAsk = (ev, ...args) => new Promise((res) => {
-  const t = setTimeout(() => res({ ok: false, erro: "O servidor não respondeu. Tenta de novo." }), 20000);
+  const t = setTimeout(() => res({ ok: false, erro: "O servidor não respondeu. Tente novamente." }), 20000);
   S.socket.emit(ev, ...args, (r) => { clearTimeout(t); res(r || { ok: false, erro: "Sem resposta do servidor." }); });
 });
 const botMsg = (sel, text, err = false) => { const p = $(sel); p.textContent = text || ""; p.classList.toggle("error", !!err); };
@@ -3372,7 +3372,7 @@ function paintBots(b) {
   $("#pnClear").hidden = !p.configured;
   $("#pnToken").placeholder = p.configured ? "Token salvo (cole outro para trocar)" : "Token do bot";
   if (p.erro) botMsg("#pnMsg", p.erro, true);
-  else if (p.on) botMsg("#pnMsg", `Ligada: os canais de texto são os do servidor "${p.guild}" no Discord.`);
+  else if (p.on) botMsg("#pnMsg", `Ativada: os canais de texto são os do servidor "${p.guild}" no Discord.`);
 }
 async function renderBots() {
   if (!isServerOwner()) return;
@@ -3390,7 +3390,7 @@ $("#kbSave").onclick = async () => {
   if (!r.ok) return botMsg("#kbMsg", r.erro, true);
   $("#kbYt").value = ""; $("#kbSpSecret").value = "";
   paintBots(r);
-  botMsg("#kbMsg", r.kitty.spotify ? "KittyBot pronta: Spotify (músicas, playlists e álbuns)!" : "Salvo!");
+  botMsg("#kbMsg", r.kitty.spotify ? "KittyBot pronta: Spotify (músicas, playlists e álbuns)." : "Alterações salvas.");
 };
 $("#kbClear").onclick = async () => {
   if (!(await LobbyUI.confirm("A KittyBot volta a buscar sem chave (mais lenta).", { title: "Apagar as chaves?", ok: "Apagar", danger: true }))) return;
@@ -3405,7 +3405,7 @@ async function checkPonte() {
   if (!r.ok) { $("#pnStep2").hidden = true; $("#pnSave").disabled = true; return botMsg("#pnMsg", r.erro, true); }
   pnCheck = r;
   $("#pnStep2").hidden = false;
-  $("#pnBot").textContent = `Bot: ${r.bot}.` + (r.contentIntent ? "" : " ⚠ Falta ligar o Message Content Intent na aba Bot!");
+  $("#pnBot").textContent = `Bot: ${r.bot}.` + (r.contentIntent ? "" : " Ative o Message Content Intent na aba Bot.");
   $("#pnBot").classList.toggle("error", !r.contentIntent);
   $("#pnInvite").href = r.invite || "#";
   const sel = $("#pnGuild");
@@ -3428,7 +3428,7 @@ $("#pnSave").onclick = async () => {
   if (!r.ok) return botMsg("#pnMsg", r.erro, true);
   $("#pnToken").value = "";
   $("#pnStep2").hidden = true;
-  toast("Ponte ligada!");
+  toast("Ponte ativada.");
 };
 $("#pnClear").onclick = async () => {
   if (!(await LobbyUI.confirm("Os canais de texto voltam a ser os do Lobby.", { title: "Desligar a ponte?", ok: "Desligar", danger: true }))) return;
@@ -3474,7 +3474,7 @@ function roleSave() {
   const perms = Object.fromEntries(PERM_LABELS.map(([k]) => [k, !!d.perms[k]]));
   S.socket.emit("role-update", { id, name: (d.name || "").trim() || "novo cargo", color: d.color, hoist: d.hoist, admin: !!d.perms.admin, perms });
   RoleUI.base = roleSnap(d);
-  toast("Cargo salvo!");
+  toast("Cargo salvo.");
   renderRoleEditor();
 }
 // arrastar para reordenar (o servidor troca de um em um)
@@ -3510,7 +3510,7 @@ function renderRoleEditor() {
   if (RoleUI.editing && !roles.some((r) => r.id === RoleUI.editing)) { RoleUI.editing = null; RoleUI.draft = null; }
   // ---------- lista (visao geral) ----------
   if (!RoleUI.editing) {
-    box.append(el("p", "rl-desc", "Use cargos para organizar a galera e dar permissões. O cargo mais alto com cor pinta o nome da pessoa."));
+    box.append(el("p", "rl-desc", "Use cargos para organizar os membros e definir permissões. A cor do cargo mais alto aparece no nome do membro."));
     const bar = el("div", "rl-bar");
     const q = Object.assign(el("input", "text-in rl-q"), { placeholder: "Procurar cargos", value: RoleUI.q });
     q.oninput = () => { RoleUI.q = q.value; drawRows(); };
@@ -3529,7 +3529,7 @@ function renderRoleEditor() {
       list.innerHTML = "";
       const n = RoleUI.q.trim().toLowerCase();
       const shown = roles.map((r, i) => [r, i]).filter(([r]) => !n || r.name.toLowerCase().includes(n));
-      if (!roles.length) list.append(el("p", "rl-empty", "Nenhum cargo ainda. Crie o primeiro e dê para a galera."));
+      if (!roles.length) list.append(el("p", "rl-empty", "Nenhum cargo ainda. Use cargos para organizar os membros e definir permissões."));
       else if (!shown.length) list.append(el("p", "rl-empty", "Nenhum cargo com esse nome."));
       const rows = [];
       for (const [r, i] of shown) {
@@ -3695,7 +3695,7 @@ function renderRoleEditor() {
         t.append(avatarEl(p, "xs"), el("b", null, p.name || "?"));
         const rm = el("button", "icon-btn", "");
         rm.type = "button";
-        rm.title = "Tirar o cargo";
+        rm.title = "Remover o cargo";
         rm.innerHTML = '<i class="ph-bold ph-x"></i>';
         rm.disabled = !(uid === S.me?.uid || canActOn(uid));
         rm.onclick = () => S.socket.emit("member-role", { uid, roleId: r.id, on: false });
@@ -3723,7 +3723,7 @@ function renderDirty() {
   const save = el("button", "btn primary", "Salvar alterações");
   save.type = "button";
   save.onclick = roleSave;
-  bar.append(el("span", null, "Cuidado: você tem alterações não salvas!"), reset, save);
+  bar.append(el("span", null, "Cuidado: você tem alterações não salvas."), reset, save);
   pane.append(bar);
 }
 // janelinha "Adicionar membros": marca quem vai ganhar o cargo
@@ -3889,10 +3889,10 @@ $("#srvIconFile").addEventListener("change", async (ev) => {
   if (!f) return;
   const data = await readImageFile(f, CROP.srvIcon); // GIF fica intacto para continuar animado
   if (!data) return;
-  S.socket.emit("server-icon", data, (r) => (r?.ok ? toast("Foto do servidor trocada!") : LobbyUI.alert(r?.erro || "Não deu para trocar a foto.")));
+  S.socket.emit("server-icon", data, (r) => (r?.ok ? toast("Ícone do servidor atualizado.") : LobbyUI.alert(r?.erro || "Não foi possível atualizar o ícone.")));
 });
 $("#srvIconRemove").onclick = async () => {
-  if (await LobbyUI.confirm("Tirar a foto do servidor?", { ok: "Tirar", danger: true })) S.socket.emit("server-icon", null);
+  if (await LobbyUI.confirm("Remover o ícone do servidor?", { ok: "Tirar", danger: true })) S.socket.emit("server-icon", null);
 };
 
 // =====================================================================
@@ -3902,9 +3902,9 @@ const PERM_LABELS = [
   ["admin", "Administrador", "Pode tudo (menos mexer com a dona do servidor)"],
   ["manageServer", "Gerenciar servidor", "Nome, foto, capa e sons do soundboard"],
   ["manageChannels", "Gerenciar canais", "Criar, editar, mover e apagar canais"],
-  ["manageRoles", "Gerenciar cargos", "Criar cargos abaixo do seu e dar/tirar cargos"],
-  ["kick", "Expulsar membros", "Tirar alguém do servidor (pode voltar)"],
-  ["ban", "Banir membros", "Tirar alguém e impedir de voltar"],
+  ["manageRoles", "Gerenciar cargos", "Criar cargos abaixo do seu e atribuir ou remover cargos"],
+  ["kick", "Expulsar membros", "Remover membros do servidor (eles podem voltar)"],
+  ["ban", "Banir membros", "Remover membros e impedir que voltem"],
   ["mute", "Silenciar e castigar", "Silenciar na voz e deixar de castigo (sem mandar mensagens)"],
   ["manageNicknames", "Gerenciar apelidos", "Mudar o apelido dos outros neste servidor"],
 ];
@@ -3985,9 +3985,9 @@ function openUserMenu(e, uid, fallback = {}) {
   if (isMe || (can("manageNicknames") && canActOn(uid))) {
     sep();
     item('<i class="ph-bold ph-pencil-simple"></i>', isMe ? "Mudar meu apelido aqui" : "Mudar apelido", async () => {
-      const n = await LobbyUI.prompt(`Apelido de ${p.name} neste servidor (deixe vazio para tirar):`, S.profiles[uid]?.name || "", { title: "Mudar apelido", ok: "Salvar" });
+      const n = await LobbyUI.prompt(`Apelido de ${p.name} neste servidor (deixe vazio para remover):`, S.profiles[uid]?.name || "", { title: "Mudar apelido", ok: "Salvar" });
       if (n === null) return;
-      S.socket.emit("mod", { action: "nick", target: uid, nick: n.trim() }, (r) => (r?.ok ? toast("Apelido trocado!") : LobbyUI.alert(r?.erro || "Não deu.")));
+      S.socket.emit("mod", { action: "nick", target: uid, nick: n.trim() }, (r) => (r?.ok ? toast("Apelido atualizado.") : LobbyUI.alert(r?.erro || "Não foi possível concluir.")));
     });
   }
 
@@ -4016,13 +4016,13 @@ function openUserMenu(e, uid, fallback = {}) {
 
   // moderacao
   if (!isMe && canActOn(uid)) {
-    const mod = (action, extra = {}, done) => S.socket.emit("mod", { action, target: uid, ...extra }, (r) => (r?.ok ? done && toast(done) : LobbyUI.alert(r?.erro || "Não deu.")));
+    const mod = (action, extra = {}, done) => S.socket.emit("mod", { action, target: uid, ...extra }, (r) => (r?.ok ? done && toast(done) : LobbyUI.alert(r?.erro || "Não foi possível concluir.")));
     if (can("mute")) {
       sep();
       const sm = !!S.roles?.serverMutes?.[uid];
-      item(sm ? '<i class="ph-bold ph-microphone"></i>' : '<i class="ph-bold ph-microphone-slash"></i>', sm ? "Tirar silêncio do servidor" : "Silenciar no servidor (voz)", () => mod(sm ? "unmute" : "mute", {}, sm ? "Pode falar de novo." : "Silenciado na voz."));
+      item(sm ? '<i class="ph-bold ph-microphone"></i>' : '<i class="ph-bold ph-microphone-slash"></i>', sm ? "Remover silenciamento do servidor" : "Silenciar no servidor (voz)", () => mod(sm ? "unmute" : "mute", {}, sm ? "Pode falar de novo." : "Silenciado na voz."));
       const to = timeoutUntil(uid);
-      if (to) item('<i class="ph-bold ph-timer"></i>', "Tirar do castigo", () => mod("untimeout", {}, "Castigo removido."));
+      if (to) item('<i class="ph-bold ph-timer"></i>', "Remover castigo", () => mod("untimeout", {}, "Castigo removido."));
       else item('<i class="ph-bold ph-timer"></i>', "Castigo...", async () => {
         const choice = await pickTimeout(p.name);
         if (choice) mod("timeout", { minutes: choice }, "Castigo aplicado.");
@@ -4046,14 +4046,14 @@ function openUserMenu(e, uid, fallback = {}) {
         }
         m.append(sub);
       }
-      item('<i class="ph-bold ph-phone-disconnect"></i>', "Desconectar da call", () => mod("vdisconnect", {}, `${p.name} saiu da call.`), "danger");
+      item('<i class="ph-bold ph-phone-disconnect"></i>', "Desconectar da chamada", () => mod("vdisconnect", {}, `${p.name} saiu da chamada.`), "danger");
     }
     if (can("kick") || can("ban")) sep();
     if (can("kick")) item('<i class="ph-bold ph-sign-out"></i>', `Expulsar ${p.name}`, async () => {
       if (await LobbyUI.confirm(`${p.name} sai do servidor agora, mas pode voltar com o convite.`, { title: `Expulsar ${p.name}?`, ok: "Expulsar", danger: true })) mod("kick");
     }, "danger");
     if (can("ban")) item('<i class="ph-bold ph-gavel"></i>', `Banir ${p.name}`, async () => {
-      if (await LobbyUI.confirm(`${p.name} sai e não consegue mais entrar neste servidor (dá para desbanir nas configurações do servidor).`, { title: `Banir ${p.name}?`, ok: "Banir", danger: true })) mod("ban");
+      if (await LobbyUI.confirm(`${p.name} sai e não pode mais entrar neste servidor. É possível remover o banimento nas configurações do servidor.`, { title: `Banir ${p.name}?`, ok: "Banir", danger: true })) mod("ban");
     }, "danger");
   }
 
@@ -4073,7 +4073,7 @@ function pickTimeout(name) {
     const opts = [[5, "5 minutos"], [60, "1 hora"], [1440, "1 dia"], [10080, "1 semana"]];
     const back = el("div", "lui-back");
     const box = el("div", "lui-box");
-    box.append(el("h3", "lui-title", `Castigo para ${name}`), el("p", "lui-text", "Não vai conseguir mandar mensagens até acabar o tempo."));
+    box.append(el("h3", "lui-title", `Castigo para ${name}`), el("p", "lui-text", "Não poderá enviar mensagens até o fim do tempo."));
     const row = el("div", "timeout-opts");
     const done = (v) => { back.remove(); resolve(v); };
     for (const [min, label] of opts) { const b = el("button", "lui-btn", label); b.onclick = () => done(min); row.append(b); }
@@ -4215,18 +4215,18 @@ $("#sbFile").addEventListener("change", async (ev) => {
   if (f.size > 1.5 * 1024 * 1024) { $("#sbInfo").textContent = "Arquivo grande demais (máx. 1,5 MB)."; return; }
   const buf = await f.arrayBuffer();
   let dur = 0;
-  try { dur = (await audioCtx().decodeAudioData(buf.slice(0))).duration; } catch { $("#sbInfo").textContent = "Não consegui ler esse áudio."; return; }
+  try { dur = (await audioCtx().decodeAudioData(buf.slice(0))).duration; } catch { $("#sbInfo").textContent = "Não foi possível ler este áudio."; return; }
   if (dur > 7.2) { $("#sbInfo").textContent = `Esse áudio tem ${dur.toFixed(1)} s. O máximo é 7 segundos.`; return; }
   d._data = await new Promise((res) => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.readAsDataURL(f); });
   if (!$("#sbName").value) $("#sbName").value = f.name.replace(/\.[^.]+$/, "").slice(0, 24);
-  $("#sbInfo").textContent = `Ok! ${dur.toFixed(1)} s.`;
+  $("#sbInfo").textContent = `Pronto: ${dur.toFixed(1)} s.`;
 });
 $("#sbPreview").onclick = () => { const d = $("#sbDialog"); if (!d._data) return; const a = new Audio(d._data); a.volume = Number($("#sbVolume").value) / 100; a.play().catch(() => {}); };
 $("#sbDialog").addEventListener("close", () => {
   const d = $("#sbDialog");
   if (d.returnValue !== "ok") return;
   if (!d._data) return LobbyUI.alert("Escolha um arquivo de áudio.");
-  S.socket.emit("sb-add", { name: $("#sbName").value.trim(), emoji: $("#sbEmoji").value.trim(), data: d._data, volume: Number($("#sbVolume").value) / 100 }, (r) => (r?.ok ? toast("Som adicionado ao soundboard!") : LobbyUI.alert(r?.erro || "Não deu para adicionar.")));
+  S.socket.emit("sb-add", { name: $("#sbName").value.trim(), emoji: $("#sbEmoji").value.trim(), data: d._data, volume: Number($("#sbVolume").value) / 100 }, (r) => (r?.ok ? toast("Som adicionado ao soundboard.") : LobbyUI.alert(r?.erro || "Não foi possível adicionar.")));
 });
 
 // ---------- perfil e configuracoes ----------
@@ -4394,7 +4394,7 @@ function renderSettings() {
     const nome = ((await LobbyUI.prompt("Nome do seu tema:", `Meu tema ${list.length + 1}`, { title: "Salvar tema", ok: "Salvar" })) || "").trim().slice(0, 24);
     if (!nome) return;
     await Profile.save({ meusTemas: [...list, { nome, tema: JSON.parse(JSON.stringify({ flavor: draft.tema.flavor, accent: draft.tema.accent, custom: draft.tema.custom || {} })) }] });
-    toast(`Tema "${nome}" salvo!`);
+    toast(`Tema "${nome}" salvo.`);
     renderSettings();
   };
   const ac = $("#setAccents");
@@ -4431,7 +4431,7 @@ function renderProfileCard() {
     t.style.backgroundImage = `url("${url}")`;
     const x = el("button", "pc-x");
     x.type = "button";
-    x.title = "Tirar do mural";
+    x.title = "Remover do mural";
     x.innerHTML = '<i class="ph-bold ph-x"></i>';
     x.onclick = () => { pf.mural.splice(i, 1); renderProfileCard(); };
     t.append(x);
@@ -4543,7 +4543,7 @@ $("#setSave").onclick = async () => {
   await salvarConfig();
   setBase = setSnap();
   checkSetDirty();
-  toast("Salvo!");
+  toast("Alterações salvas.");
 };
 async function salvarConfig() {
   const nome = $("#setName").value.trim() || S.me.name;
@@ -4677,7 +4677,7 @@ function renderCustomColors() {
 $("#themeReset").onclick = () => { draft.tema = { flavor: "brasa", accent: "tema", custom: {} }; renderSettings(); };
 $("#themeCopy").onclick = async () => {
   const code = T.exportCode(draft.tema);
-  try { await navigator.clipboard.writeText(code); toast("Código do tema copiado!"); } catch { LobbyUI.prompt("Copie o código do tema:", code, { readOnly: true }); }
+  try { await navigator.clipboard.writeText(code); toast("Código do tema copiado."); } catch { LobbyUI.prompt("Copie o código do tema:", code, { readOnly: true }); }
 };
 $("#themePaste").onclick = async () => {
   let text = "";
@@ -4774,7 +4774,7 @@ $("#aOutVol").oninput = (e) => { saveAudio({ outVol: Number(e.target.value) }); 
 $("#aTest").onclick = async () => {
   if (Settings.testing) return stopMicTest();
   const ok = await Mic.start();
-  if (!ok) { Mic.stop(); return LobbyUI.alert("Não consegui abrir o microfone."); }
+  if (!ok) { Mic.stop(); return LobbyUI.alert("Não foi possível acessar o microfone. Verifique se ele está conectado e se o Lobby tem permissão para usá-lo."); }
   Settings.testing = true;
   await fillDevices(); // agora os nomes dos aparelhos aparecem
   renderVoicePane();
@@ -4819,13 +4819,13 @@ async function finishRecording(btn, label, f32, fileName, chans = f32) {
   s.start();
   const stamp = new Date().toLocaleString("pt-BR").replace(/[/:]/g, "-").replace(",", "");
   const saved = await window.lobbyDesktop?.saveWav?.(fileName + " " + stamp, wavBytes(chans, ctx.sampleRate)).catch(() => null);
-  if (saved) toast("Gravação salva na Área de Trabalho: " + saved.split(/[\\/]/).pop());
+  if (saved) toast("Gravação salva na Área de Trabalho (" + saved.split(/[\\/]/).pop() + ").");
   s.onended = () => { btn.disabled = false; btn.innerHTML = label; };
 }
 $("#aRecord").onclick = async () => {
   const b = $("#aRecord"), label = b.innerHTML;
   const ok = await Mic.start();
-  if (!ok) { Mic.stop(); return LobbyUI.alert("Não consegui abrir o microfone."); }
+  if (!ok) { Mic.stop(); return LobbyUI.alert("Não foi possível acessar o microfone. Verifique se ele está conectado e se o Lobby tem permissão para usá-lo."); }
   b.disabled = true;
   b.innerHTML = '<i class="ph-fill ph-record"></i> Gravando... fale normalmente';
   // arquivo em estereo: esquerda = microfone direto (antes de qualquer filtro), direita = o que vai para os amigos.
@@ -4837,7 +4837,7 @@ $("#aRecord").onclick = async () => {
 $("#aRecordIn").onclick = async () => {
   const b = $("#aRecordIn"), label = b.innerHTML;
   const streams = [...V.peers.values()].map((p) => p.audioEl?.srcObject).filter(Boolean);
-  if (!V.channel || !streams.length) return LobbyUI.alert("Entre numa call com alguém falando e clique de novo: grava a voz dos amigos do jeito que chega para você.");
+  if (!V.channel || !streams.length) return LobbyUI.alert("Entre em uma chamada com alguém falando e clique novamente: a gravação registra as vozes como chegam para você.");
   b.disabled = true;
   b.innerHTML = '<i class="ph-fill ph-record"></i> Gravando o que chega...';
   const f32 = await recordStreams(streams, 8000);
@@ -4919,8 +4919,8 @@ async function setupInvite() {
   };
   $("#inviteDialog").onclose = async () => {
     if ($("#inviteDialog").returnValue !== "copy") return;
-    const text = `Bora no Lobby!\nNo app Lobby, cole o código: ${codigo}` + (link ? `\nNo navegador: ${link}` : "");
-    try { await navigator.clipboard.writeText(text); toast(authCfg.senha ? "Convite copiado! Mande junto com a senha." : "Convite copiado!"); }
+    const text = `Você foi convidado para um servidor no Lobby.\nNo app Lobby, cole o código: ${codigo}` + (link ? `\nNo navegador: ${link}` : "");
+    try { await navigator.clipboard.writeText(text); toast(authCfg.senha ? "Convite copiado. Envie a senha junto." : "Convite copiado."); }
     catch { LobbyUI.prompt("Copie o convite:", text.replace(/\n/g, " · "), { readOnly: true }); }
   };
   if (window.lobbyDesktop) {
@@ -5147,7 +5147,7 @@ async function joinVoice(channelId) {
         console.warn("servidor de midia", e);
         diag("sfu-falhou", { erro: String(e?.message || e).slice(0, 70) });
         S.socket.emit("voice-leave"); cleanupVoice(false); hideVoiceLoading();
-        return LobbyUI.alert("Não consegui conectar na voz do servidor. Tente entrar de novo em alguns segundos.", "Voz");
+        return LobbyUI.alert("Não foi possível conectar à voz do servidor. Tente entrar novamente em alguns segundos.", "Voz");
       }
     } else for (const id of peers) createPeer(id, true);
     sendMediaState();
@@ -5476,7 +5476,7 @@ const Sfu = {
     const step = rxQualityStep(s, { fps, dropped, freezes }, now);
     if (step) {
       try { s.pub.setVideoQuality(step === "LOW" ? this.lib.VideoQuality.LOW : this.lib.VideoQuality.HIGH); } catch {}
-      toast(step === "LOW" ? "A transmissão estava travando aqui: mudei para 720p só para você." : "A transmissão estabilizou aqui: voltei para a qualidade máxima.");
+      toast(step === "LOW" ? "A transmissão estava travando. A qualidade foi reduzida para 720p só para você." : "A transmissão estabilizou. A qualidade máxima foi restaurada.");
       diag("rx-qualidade", { de: tile?.querySelector(".label span")?.textContent || "?", para: step === "LOW" ? "720p" : "maxima", fps: Math.round(fps), jogados: dropped, travadas: freezes, mbps: +(kbps / 1000).toFixed(1), decodificador: st.decoderImplementation || "?" });
     }
     if (now - s.logAt > 30000) {
@@ -5599,7 +5599,7 @@ async function fillCaptureSelects() {
   if (has(aSel, c.cardAudioId) && c.cardId === vSel.value) aSel.value = c.cardAudioId; else pickAudio();
   vSel.onchange = pickAudio;
   $("#shareCardHint").textContent = video.length
-    ? "Ligue o console ou PC do jogo na entrada HDMI da placa. Os amigos ouvem o som do jogo junto com a imagem."
+    ? "Ligue o console ou PC do jogo na entrada HDMI da placa. As pessoas ouvem o som do jogo junto com a imagem."
     : "Nenhuma placa encontrada. Conecte a placa no USB e abra esta janela de novo.";
   return video.length > 0;
 }
@@ -5667,7 +5667,7 @@ function askShareQuality(live) {
     d.querySelectorAll('input[name="shareRes"]').forEach((i) => (i.checked = i.value === res));
     d.querySelectorAll('input[name="shareFps"]').forEach((i) => (i.checked = Number(i.value) === fps));
     $("#shareGo").textContent = live ? "Aplicar" : "Transmitir";
-    $("#shareSub").textContent = live ? "Você está ao vivo. Dá para trocar a janela e a qualidade sem parar" : "Seus amigos na sala veem ao vivo";
+    $("#shareSub").textContent = live ? "Você está ao vivo. Troque a janela ou a qualidade sem interromper." : "Quem está no canal vê ao vivo";
     $("#shareStop").hidden = !live;
     $("#shareAudio").checked = audioCfg().shareAudio !== false;
     $("#shareCardMonitor").checked = !!audioCfg().cardMonitor;
@@ -5697,7 +5697,7 @@ function askShareQuality(live) {
       if (d.returnValue !== "ok") return resolve(false);
       const src = d.querySelector('input[name="shareSrc"]:checked')?.value || "screen";
       if (!live && src === "card" && !$("#shareCard").value) {
-        LobbyUI.alert("Nenhuma placa de captura encontrada. Conecte a placa no USB e tente de novo.");
+        LobbyUI.alert("Nenhuma placa de captura encontrada. Conecte a placa no USB e tente novamente.");
         return resolve(false);
       }
       saveAudio({
@@ -5723,9 +5723,9 @@ async function appKind() {
 // a transmissao comecou sem som mesmo com "Som do computador" ligado: explica o motivo e como resolver
 function noShareAudioHelp() {
   const D = window.lobbyDesktop;
-  if (!D) LobbyUI.alert("No navegador o som só vai junto se você escolher uma aba (ou a tela inteira) e marcar \"Compartilhar áudio\" na janela do navegador. Janela de programa não manda som.\n\nNo app Lobby de PC o som vai sempre.", "Transmitindo sem som");
-  else if (!D.sysAudioStart) LobbyUI.alert("Este Lobby está desatualizado e não consegue mandar o som do computador.\n\nFeche o Lobby, abra de novo e aceite a atualização.", "Transmitindo sem som");
-  else toast("Não consegui pegar o som do computador. Transmitindo só a imagem.");
+  if (!D) LobbyUI.alert("No navegador, o som só é transmitido se você escolher uma aba (ou a tela inteira) e marcar \"Compartilhar áudio\" na janela do navegador. Janelas de programas não transmitem som.\n\nNo app Lobby para PC, o som é sempre transmitido.", "Transmitindo sem som");
+  else if (!D.sysAudioStart) LobbyUI.alert("Esta versão do Lobby não transmite o som do computador.\n\nFeche o Lobby, abra novamente e aceite a atualização.", "Transmitindo sem som");
+  else toast("Não foi possível capturar o som do computador. Transmitindo apenas a imagem.");
 }
 // trocar a tela ou janela transmitida SEM parar a transmissao: quem assiste continua vendo, so muda a imagem.
 // A faixa de video nova entra no lugar da antiga (mesma conexao); se a pessoa cancelar a escolha, nada muda.
@@ -5772,7 +5772,7 @@ async function switchScreenSource() {
     if (!planB && (await window.lobbyDesktop?.sysAudioMode?.().catch(() => null)) === "janela") { ScreenAudioCheck.stop(); V.screenRef?.stop(); V.screenRef = null; }
     Sfu.sync();
     diag("tx-trocou-fonte", { som: V.screenAudioOut ? "sim" : "nao" });
-    toast("Transmissão trocada");
+    toast("Transmissão atualizada.");
     renderStage();
   } finally { switchScreenSource.busy = false; }
 }
@@ -5798,13 +5798,13 @@ async function toggleScreen() {
         .catch((e) => {
           if (!audio) throw e;
           // se o audio falhar, transmite pelo menos a imagem
-          toast("Não consegui pegar o áudio da placa. Transmitindo só a imagem.");
+          toast("Não foi possível capturar o áudio da placa. Transmitindo apenas a imagem.");
           return navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: c.cardId }, ...screenConstraints() } });
         });
     } catch {
       V.screenSrc = null;
   V.ownPreview = false;
-      return LobbyUI.alert("Não consegui abrir a placa de captura. Veja se ela está conectada e se nenhum outro programa (OBS, por exemplo) está usando ela.");
+      return LobbyUI.alert("Não foi possível abrir a placa de captura. Verifique se ela está conectada e se outro programa (como o OBS) não está usando o dispositivo.");
     }
   } else {
     if (!navigator.mediaDevices.getDisplayMedia) return LobbyUI.alert("Este aparelho não permite compartilhar a tela pelo navegador.");
@@ -5821,7 +5821,7 @@ async function toggleScreen() {
       V.screen = await navigator.mediaDevices.getDisplayMedia({ video: screenConstraints(), audio: wantAudio ? sysAudio : false, systemAudio: "include" })
         .catch((e) => {
           if (!wantAudio || e?.name === "NotAllowedError") throw e;
-          if (!ownAudio) toast("Não consegui pegar o som do computador. Transmitindo só a imagem.");
+          if (!ownAudio) toast("Não foi possível capturar o som do computador. Transmitindo apenas a imagem.");
           return navigator.mediaDevices.getDisplayMedia({ video: screenConstraints(), audio: false });
         });
       const ref = ownAudio ? V.screen.getAudioTracks()[0] : null;
@@ -5925,7 +5925,7 @@ function sendMediaState() {
 }
 
 function toggleMic() {
-  if (V.serverMuted && !V.micOn) return toast("Um moderador te silenciou na voz. Só ele pode tirar.");
+  if (V.serverMuted && !V.micOn) return toast("Um moderador silenciou você na voz. Só um moderador pode remover o silenciamento.");
   if (!V.mic) {
     if (V.channel) return LobbyUI.alert("O navegador não liberou o microfone. Clique no cadeado ao lado do endereço e permita.");
   }
@@ -5959,7 +5959,7 @@ async function toggleCam() {
       const video = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
       V.cam = await navigator.mediaDevices.getUserMedia({ video: camId ? { ...video, deviceId: { exact: camId } } : video })
         .catch(() => navigator.mediaDevices.getUserMedia({ video }));
-    } catch { return LobbyUI.alert("Não consegui abrir a câmera."); }
+    } catch { return LobbyUI.alert("Não foi possível acessar a câmera. Verifique se ela está conectada e se outro programa não está usando o dispositivo."); }
     for (const p of V.peers.values()) if (p.videoAttached) attachVideo(p);
   Sfu.sync();
   }
@@ -6417,7 +6417,7 @@ function renderLiveChat() {
   const list = $("#lcList");
   const msgs = (S.messages[V.channel] || []).slice(-60);
   list.innerHTML = "";
-  if (!msgs.length) list.append(el("div", "lc-empty", "Ninguém escreveu ainda. Comenta a live!"));
+  if (!msgs.length) list.append(el("div", "lc-empty", "Nenhuma mensagem ainda. Comente a transmissão."));
   for (const m of msgs) list.append(lcMessage(m));
   list.scrollTop = list.scrollHeight;
 }
@@ -6431,7 +6431,7 @@ $("#lcForm").onsubmit = (e) => {
   e.preventDefault();
   const text = $("#lcInput").value.trim();
   if (!text || !V.channel) return;
-  S.socket.emit("message", { channelId: V.channel, text }, (r) => { if (!r?.ok) toast(r?.erro || "Não consegui mandar."); });
+  S.socket.emit("message", { channelId: V.channel, text }, (r) => { if (!r?.ok) toast(r?.erro || "Não foi possível enviar."); });
   $("#lcInput").value = "";
 };
 $("#lcEmoji").onclick = (e) => openEmojiPicker(e.currentTarget, (t) => insertAtCursor($("#lcInput"), t));
@@ -7340,7 +7340,7 @@ setInterval(async () => {
     reset();
     VoiceGuard.directAt = performance.now();
     await Mic.setDirect(true);
-    if (VoiceGuard.trips === 1) toast("Seu PC ficou sem folga e a sua voz estava picotando: mandei o microfone direto até passar.");
+    if (VoiceGuard.trips === 1) toast("O PC está sobrecarregado e sua voz estava falhando. O microfone foi trocado para o modo direto até normalizar.");
   } catch {}
 }, 5000);
 
@@ -7581,7 +7581,7 @@ $("#cScreen").onclick = toggleScreen;
 $("#cSb").onclick = (e) => toggleSoundboard(e.currentTarget);
 $("#vbSb").onclick = (e) => toggleSoundboard(e.currentTarget);
 $("#cKitty").onclick = async () => {
-  const link = await LobbyUI.prompt("Cole o link da música (YouTube, SoundCloud ou .mp3) que a KittyBot toca para a sala toda:", "", { title: "🐱 Chamar a KittyBot", ok: "Tocar" });
+  const link = await LobbyUI.prompt("Cole o link da música (YouTube, SoundCloud ou .mp3) que a KittyBot toca para a sala toda:", "", { title: "Chamar a KittyBot", ok: "Tocar" });
   if (link && link.trim()) S.socket.emit("music-cmd", { text: "/tocar " + link.trim() }, (res) => { if (res?.msgs?.length) toast(res.msgs[res.msgs.length - 1].replace(/\*\*/g, "")); });
 };
 window.addEventListener("beforeunload", () => V.channel && S.socket?.emit("voice-leave"));
@@ -7846,7 +7846,7 @@ $("#cMicMore").onclick = async (e) => {
   row("Saída de áudio", cloneSel($("#aOut")));
   pop.append(el("div", "sep"));
   row("Volume do microfone", cloneRange($("#aInVol")));
-  row("Volume dos amigos", cloneRange($("#aOutVol")));
+  row("Volume das pessoas", cloneRange($("#aOutVol")));
   pop.append(el("div", "sep"));
   const go = el("button", "mp-link");
   go.type = "button";
@@ -7891,7 +7891,7 @@ function inviteTile() {
   const box = (inviteTile.el ||= (() => {
     const d = el("div", "tile invite-tile");
     d.innerHTML = '<i class="ph-duotone ph-users-three"></i>';
-    d.append(el("b", null, "Tá vazio por aqui"), el("span", null, "Chame a galera para a call"));
+    d.append(el("b", null, "Tá vazio por aqui"), el("span", null, "Convide pessoas para a chamada"));
     const row = el("div", "it-row");
     const inv = el("button", "btn primary", "Copiar convite");
     inv.type = "button";
@@ -7903,7 +7903,7 @@ function inviteTile() {
       const txt = S.channels.find((c) => c.type === "text" && !c.dm && !c.discord && (!c.roles || !c.roles.length));
       const vc = S.channels.find((c) => c.id === V.channel);
       if (!txt) return;
-      S.socket.emit("message", { channelId: txt.id, text: `🔊 Tô na ${vc ? vc.name : "sala de voz"}, cola aí!` }, (r) => (r?.ok ? toast(`Avisei no #${txt.name}`) : LobbyUI.alert(r?.erro || "Não consegui avisar.")));
+      S.socket.emit("message", { channelId: txt.id, text: `Entrou em ${vc ? vc.name : "sala de voz"}.` }, (r) => (r?.ok ? toast(`Aviso enviado em #${txt.name}.`) : LobbyUI.alert(r?.erro || "Não foi possível enviar o aviso.")));
     };
     row.append(inv, call);
     d.append(row);
@@ -7973,7 +7973,7 @@ function openInbox() {
       const ms = [];
       for (const [cid, arr] of Object.entries(S.messages || {})) for (const m of arr || []) if (m.authorKey !== S.me?.uid && mentionsMe(m)) ms.push({ ...m, channelId: m.channelId || cid });
       ms.sort((a, b) => b.at - a.at);
-      if (!ms.length) return list.append(el("p", "find-empty", "Ninguém te mencionou ainda."));
+      if (!ms.length) return list.append(el("p", "find-empty", "Você não tem menções."));
       for (const m of ms.slice(0, 40)) list.append(findItem(m));
     }
   };
@@ -8025,9 +8025,9 @@ function openEvents() {
     e.preventDefault();
     const at = new Date(`${form.querySelector("#evDate").value}T${form.querySelector("#evTime").value}`).getTime();
     S.socket.emit("event-create", { title: form.querySelector("#evTitle").value, desc: form.querySelector("#evDesc").value, at }, (r) => {
-      if (!r?.ok) return LobbyUI.alert(r?.erro || "Não consegui criar o evento.");
+      if (!r?.ok) return LobbyUI.alert(r?.erro || "Não foi possível criar o evento.");
       form.querySelector("#evTitle").value = ""; form.querySelector("#evDesc").value = "";
-      toast("Evento criado");
+      toast("Evento criado.");
     });
   };
   const draw = () => {
@@ -8076,7 +8076,7 @@ setInterval(() => {
     if (!(ev.going || []).includes(S.me.uid)) continue;
     const left = ev.at - Date.now();
     const k10 = ev.id + ":10", k0 = ev.id + ":0";
-    if (left <= 10 * 60e3 && left > 0 && !seen[k10]) { seen[k10] = 1; toast(`Daqui a pouco: ${ev.title} (${new Date(ev.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })})`); cornerNotify({ title: "Evento daqui a pouco", body: ev.title }); }
+    if (left <= 10 * 60e3 && left > 0 && !seen[k10]) { seen[k10] = 1; toast(`Evento em breve: ${ev.title}, às ${new Date(ev.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.`); cornerNotify({ title: "Evento em breve", body: ev.title }); }
     if (left <= 0 && left > -15 * 60e3 && !seen[k0]) { seen[k0] = 1; toast(`Começou: ${ev.title}`); cornerNotify({ title: "Começou agora", body: ev.title }); }
   }
   try { localStorage.setItem("lobbyEvAvisos", JSON.stringify(seen)); } catch {}
@@ -8185,7 +8185,7 @@ function forwardMsg(m) {
     b.onclick = () => {
       const extra = m.image ? `\n${location.origin}${m.image}` : m.file?.url ? `\n${location.origin}${m.file.url}` : "";
       const text = `↪ Encaminhada de ${who}${from && !from.dm ? " em #" + from.name : ""}:\n${m.text || ""}${extra}`.slice(0, 4000);
-      S.socket.emit("message", { channelId: c.id, text }, (r) => (r?.ok ? toast(`Encaminhada para ${c.dm ? c.name : "#" + c.name}`) : LobbyUI.alert(r?.erro || "Não consegui encaminhar.")));
+      S.socket.emit("message", { channelId: c.id, text }, (r) => (r?.ok ? toast(`Encaminhada para ${c.dm ? c.name : "#" + c.name}`) : LobbyUI.alert(r?.erro || "Não foi possível encaminhar.")));
       closePopPanel();
     };
     body.append(b);
@@ -8259,7 +8259,7 @@ setInterval(() => {
   const due = all.filter((x) => x.server === location.host && x.at <= Date.now() && S.channels.some((c) => c.id === x.channelId));
   if (!due.length) return;
   Scheduled.save(all.filter((x) => !due.includes(x)));
-  for (const x of due) S.socket.emit("message", { channelId: x.channelId, text: x.text }, (r) => { if (!r?.ok) toast("Uma mensagem agendada não foi enviada: " + (r?.erro || "erro")); });
+  for (const x of due) S.socket.emit("message", { channelId: x.channelId, text: x.text }, (r) => { if (!r?.ok) toast("Uma mensagem agendada não foi enviada. " + (r?.erro || "Tente novamente.")); });
 }, 15e3);
 
 // ---- Ctrl+/ : todos os atalhos do Lobby numa janela
@@ -8529,7 +8529,7 @@ function fillSteamChannel() {
   sel.value = S.steamChannel || "";
   sel.disabled = !can("manageServer");
 }
-$("#srvSteamChannel").onchange = (e) => { S.socket.emit("steam-channel", e.target.value || null); toast(e.target.value ? "Avisos da Steam ligados" : "Avisos da Steam desligados"); };
+$("#srvSteamChannel").onchange = (e) => { S.socket.emit("steam-channel", e.target.value || null); toast(e.target.value ? "Avisos da Steam ativados." : "Avisos da Steam desativados."); };
 const openServerSettingsSteam = openServerSettings;
 openServerSettings = function (...a) { const r = openServerSettingsSteam.apply(this, a); fillSteamChannel(); return r; };
 
@@ -8549,7 +8549,7 @@ const Nav = {
   async canLeave() {
     if (!V.channel) return true;
     const ch = S.channels.find((c) => c.id === V.channel);
-    return LobbyUI.confirm(`Você vai sair da call${ch ? " em " + ch.name : ""}.`, { title: "Trocar de tela?", ok: "Sair e trocar", danger: true });
+    return LobbyUI.confirm(`Você vai sair da chamada${ch ? " em " + ch.name : ""}.`, { title: "Trocar de tela?", ok: "Sair e trocar", danger: true });
   },
   leaving() {
     if (document.querySelector(".nav-leave")) return;
@@ -8558,7 +8558,7 @@ const Nav = {
   // a pagina deste servidor continua ligada por tras (a call tambem): trocar de tela e na hora, sem carregar
   async go(id) {
     const r = await window.lobbyDesktop.navOpen(id);
-    if (!r?.ok) LobbyUI.alert(r?.erro || "Não deu para abrir esse servidor.");
+    if (!r?.ok) LobbyUI.alert(r?.erro || "Não foi possível abrir este servidor.");
   },
   home() { window.lobbyDesktop.voltar(); },
   async back() {
@@ -8631,7 +8631,7 @@ const Nav = {
       const p = S.profiles?.[c.uid] || {};
       return this.dmPill({ nome: p.name || c.name, avatar: p.avatar, cor: p.color, n: S.dmCount?.get(c.id) || 1, onClick: () => openChannel(c.id) });
     });
-    const other = (d.dms || []).map((x) => this.dmPill({ nome: x.nome, avatar: x.avatar, cor: x.cor, n: x.naoLidas, onClick: async () => { const r = await window.lobbyDesktop.navDm?.(x.id); if (r && !r.ok) LobbyUI.alert(r.erro || "Não deu para abrir essa conversa."); } }));
+    const other = (d.dms || []).map((x) => this.dmPill({ nome: x.nome, avatar: x.avatar, cor: x.cor, n: x.naoLidas, onClick: async () => { const r = await window.lobbyDesktop.navDm?.(x.id); if (r && !r.ok) LobbyUI.alert(r.erro || "Não foi possível abrir esta conversa."); } }));
     // ate 3 (como no Inicio): nao lidas primeiro, depois as conversas recentes que o Inicio mandou
     const conversas = [...own.map((b) => [b, 1]), ...other.map((b, i) => [b, (d.dms[i]?.naoLidas || 0) > 0 ? 1 : 0])];
     for (const [b] of conversas.sort((a, b) => b[1] - a[1]).slice(0, 3)) rail.append(b);
@@ -8639,7 +8639,7 @@ const Nav = {
     const mine = this.pill(d.mine, { cls: "mine", tip: d.mine.nome + (d.mine.online ? "" : " (desligado)"), onClick: () => (d.mine.atual ? null : this.go(d.mine.id)) });
     rail.append(mine);
     for (const s of d.servers) rail.append(this.pill(s, { onClick: () => (s.atual ? null : this.go(s.id)) }));
-    rail.append(this.pill(null, { cls: "add", tip: "Entrar no servidor de um amigo", html: '<i class="ph-bold ph-plus"></i>', onClick: () => window.lobbyDesktop.navAdd?.() }));
+    rail.append(this.pill(null, { cls: "add", tip: "Entrar em um servidor", html: '<i class="ph-bold ph-plus"></i>', onClick: () => window.lobbyDesktop.navAdd?.() }));
   },
 };
 // cor fixa para cada servidor sem foto (a mesma na tela inicial)
@@ -8679,7 +8679,7 @@ if (window.lobbyDesktop?.navList) {
     renderMediaButtons();
   });
   // entrou numa call em outro servidor: sai desta
-  window.lobbyDesktop.onLeaveVoice?.(() => { if (V.channel) { leaveVoice(); toast("Você saiu desta call porque entrou em outra."); } });
+  window.lobbyDesktop.onLeaveVoice?.(() => { if (V.channel) { leaveVoice(); toast("Você saiu desta chamada porque entrou em outra."); } });
   window.addEventListener("keydown", (e) => { if (e.altKey && e.key === "ArrowLeft" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) { e.preventDefault(); Nav.back(); } });
   window.addEventListener("mouseup", (e) => { if (e.button === 3) { e.preventDefault(); Nav.back(); } });
   // lembra o canal aberto em cada servidor
@@ -8839,7 +8839,7 @@ const UpdModal = {
       b.textContent = "Baixando…";
       card.querySelector(".upd-note").textContent = "Baixando a versão nova. O Lobby fecha e abre de novo sozinho em instantes.";
       const r = await window.lobbyDesktop?.updateGo?.().catch(() => null);
-      if (r?.status !== "baixando") { b.disabled = false; card.querySelector(".upd-later").disabled = false; b.textContent = "Tentar de novo"; card.querySelector(".upd-note").textContent = "Não deu para baixar agora. Confira a internet e tente de novo."; }
+      if (r?.status !== "baixando") { b.disabled = false; card.querySelector(".upd-later").disabled = false; b.textContent = "Tentar de novo"; card.querySelector(".upd-note").textContent = "Não foi possível baixar agora. Verifique sua conexão e tente novamente."; }
     };
     setTimeout(() => card.querySelector(".upd-go")?.focus(), 50);
   },
@@ -8929,13 +8929,13 @@ function npCard(ch) {
   if (cur) {
     r.append(el("b", "np-title", cur.title || "Música"));
     r.append(el("span", "np-by", [cur.author, cur.by ? "pedido por " + cur.by : ""].filter(Boolean).join(" · ")));
-  } else r.append(el("span", "np-by", "Cola um link com /tocar para começar de novo."));
+  } else r.append(el("span", "np-by", "Use /tocar com um link para começar novamente."));
   // a fila num recibo
   const q = st?.queue || [];
   if (cur) {
     const t = el("div", "np-ticket");
-    t.append(el("h4", null, "★ SETLIST DA KITTY ★"));
-    if (!q.length) t.append(el("p", "np-empty", "fila vazia · /tocar <link> pra pedir"));
+    t.append(el("h4", null, "SETLIST DA KITTYBOT"));
+    if (!q.length) t.append(el("p", "np-empty", "fila vazia · use /tocar <link> para pedir"));
     q.slice(0, 5).forEach((it, i) => {
       const line = el("div", "np-q");
       line.append(el("span", "np-qt", `${String(i + 2).padStart(2, "0")} ${it.title || "Música"}`), el("span", "np-qb", it.by || ""));

@@ -284,7 +284,7 @@ function createWindow() {
       win.hide();
       if (!trayHintShown) {
         trayHintShown = true;
-        try { tray.displayBalloon({ iconType: "info", title: "O Lobby continua aberto", content: srv ? "Seu servidor segue ligado. Para fechar de vez: botão direito no ícone do Lobby aqui embaixo > Sair do Lobby." : "Ele fica aqui perto do relógio. Para fechar de vez: botão direito no ícone > Sair do Lobby." }); } catch {}
+        try { tray.displayBalloon({ iconType: "info", title: "O Lobby continua aberto", content: srv ? "Seu servidor continua ativo. Para fechar o Lobby, clique com o botão direito no ícone do Lobby na barra de tarefas e escolha Sair do Lobby." : "Ele fica aqui perto do relógio. Para fechar de vez: botão direito no ícone > Sair do Lobby." }); } catch {}
       }
       return;
     }
@@ -444,7 +444,7 @@ async function resolveCode(codigo, lastUrl, { quick = false } = {}) {
     if (ok) return ok;
     await new Promise((r) => setTimeout(r, 2500));
   }
-  return { erro: "Servidor desligado ou ainda ligando. Tente de novo em alguns segundos." };
+  return { erro: "Servidor desligado ou iniciando. Tente novamente em alguns segundos." };
 }
 
 function rememberServer(entry) {
@@ -572,7 +572,7 @@ ipcMain.handle("host:start", async () => {
   if (remoteHome()) return { ok: true, ...hostInfo() }; // servidor no VPS: nada para ligar aqui
   loadConfig();
   await ensureAppId();
-  await reclaimFromStandIn().catch((e) => send("host:log", "Não deu para pegar os dados do substituto: " + e.message));
+  await reclaimFromStandIn().catch((e) => send("host:log", "Não foi possível obter os dados do substituto: " + e.message));
   try {
     const { startServer } = await import(pathToFileURL(path.join(HERE, "..", "server.js")).href);
     let resolveLink;
@@ -631,7 +631,7 @@ ipcMain.handle("servers:add", async (_e, input) => {
   let u;
   try { u = new URL(/^https?:\/\//i.test(input) ? input : "https://" + input); } catch { return { ok: false, erro: "Isso não parece um código nem um link." }; }
   const info = await probe(u.origin);
-  if (!info) return { ok: false, erro: "Não achei um servidor do Lobby nesse link." };
+  if (!info) return { ok: false, erro: "Nenhum servidor do Lobby foi encontrado neste link." };
   return openServer(info.codigo ? { codigo: info.codigo, url: info.url } : { url: info.url, nome: info.nome });
 });
 
@@ -652,8 +652,8 @@ ipcMain.handle("servers:criar", async (_e, { nome, modelo, icone } = {}) => {
   try {
     r = await (await fetch(CENTRAL_URL + "/servidores/criar", { method: "POST", headers: { "content-type": "application/json", "x-central-chave": centralKey() },
       body: JSON.stringify({ codigo, ownerUid, nome, modelo, icone }), signal: AbortSignal.timeout(30000) })).json();
-  } catch { return { ok: false, erro: "Não deu para falar com o Lobby agora. Confira a internet e tente de novo." }; }
-  if (!r?.ok) return { ok: false, erro: r?.erro || "Não deu para criar agora. Tente de novo." };
+  } catch { return { ok: false, erro: "Não foi possível conectar ao Lobby agora. Verifique sua conexão e tente novamente." }; }
+  if (!r?.ok) return { ok: false, erro: r?.erro || "Não foi possível criar agora. Tente novamente." };
   return openServer({ codigo: r.codigo, url: r.url, nome: r.nome });
 });
 ipcMain.handle("servers:meu", async () => {
@@ -710,7 +710,7 @@ async function checkUpdate(baseUrl, ask = true) {
   if (!info?.download || !(Number(info.build) > APP_BUILD)) return;
   const { response } = !ask ? { response: 0 } : await dialog.showMessageBox(win, {
     type: "info", title: "Atualização do Lobby", icon: ICON,
-    message: "Tem uma versão nova do Lobby!",
+    message: "Nova versão do Lobby disponível.",
     detail: "O dono do servidor atualizou o app. Atualizar agora? O Lobby fecha, baixa a versão nova e abre de novo sozinho.",
     buttons: ["Atualizar agora", "Depois"], defaultId: 0, cancelId: 1,
   });
@@ -732,7 +732,7 @@ async function baixarExe(url, sha256, dest, progresso) {
   }
   await new Promise((res, rej) => out.end((e) => (e ? rej(e) : res())));
   if (total && got !== total) { try { fs.unlinkSync(part); } catch {} throw new Error("download incompleto"); }
-  if (sha256 && sha256File(part) !== sha256) { try { fs.unlinkSync(part); } catch {} throw new Error("o arquivo baixado não confere (SHA-256 diferente)"); }
+  if (sha256 && sha256File(part) !== sha256) { try { fs.unlinkSync(part); } catch {} throw new Error("o arquivo baixado não é válido (SHA-256 diferente)"); }
   fs.renameSync(part, dest);
 }
 const sha256File = (f) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
@@ -791,7 +791,7 @@ async function downloadAndSwap(url, sha256 = null) {
   } catch (e) {
     updating = false;
     win?.setProgressBar(-1);
-    mostrarErro({ titulo: "Não consegui baixar a atualização", texto: "Confere a internet e tenta de novo mais tarde. O Lobby continua funcionando na versão atual.", detalhe: String(e.message || e) });
+    mostrarErro({ titulo: "Não foi possível baixar a atualização", texto: "Verifique sua conexão e tente novamente mais tarde. O Lobby continua funcionando na versão atual.", detalhe: String(e.message || e) });
   }
 }
 // ---------- atualizar ao reiniciar (02-12-2026, pedido dela) ----------
@@ -1041,8 +1041,8 @@ ipcMain.handle("kitty:save", async (_e, data = {}) => {
     spotifySecret: String(data.spotifySecret || "").trim() || c.spotifyClientSecret || "",
   };
   const test = await testKittyKeys(next);
-  if (next.youtubeKey && test.youtube === false) return { ok: false, erro: "A chave do YouTube não funcionou. Confere se copiou inteira e se ativou a \"YouTube Data API v3\" no projeto." };
-  if (next.spotifyId && test.spotify === false) return { ok: false, erro: "O Client ID / Secret do Spotify não funcionaram. Confere no painel do Spotify for Developers." };
+  if (next.youtubeKey && test.youtube === false) return { ok: false, erro: "A chave do YouTube não funcionou. Verifique se a chave foi copiada inteira e se a \"YouTube Data API v3\" está ativada no projeto." };
+  if (next.spotifyId && test.spotify === false) return { ok: false, erro: "O Client ID ou o Secret do Spotify não funcionaram. Verifique no painel do Spotify for Developers." };
   c.youtubeKey = next.youtubeKey;
   c.spotifyClientId = next.spotifyId;
   c.spotifyClientSecret = next.spotifySecret;
@@ -1068,7 +1068,7 @@ ipcMain.handle("open-url", (_e, url) => {
 // Usa o "implicit grant" do Discord: so pede para ver nome e foto (scope identify).
 const DISCORD_REDIRECT = "http://localhost:53682/discord";
 ipcMain.handle("discord:login", (_e, appId) => {
-  if (!/^\d{5,25}$/.test(String(appId || ""))) return { ok: false, erro: "Este servidor não tem o login com Discord ligado." };
+  if (!/^\d{5,25}$/.test(String(appId || ""))) return { ok: false, erro: "Este servidor não tem o login com Discord ativado." };
   const p = loadPrefs();
   const saved = p.discordAuth?.[appId];
   if (saved && saved.ate > Date.now() + 60_000) return { ok: true, token: saved.token };
@@ -1276,7 +1276,7 @@ ipcMain.handle("settings:open", async (e, pane) => {
     if (ok) return { ok: true };
     await new Promise((res) => setTimeout(res, 250));
   }
-  return { ok: false, erro: "O servidor demorou para abrir. Tente de novo." };
+  return { ok: false, erro: "O servidor demorou para responder. Tente novamente." };
 });
 async function navBack() {
   if (navHist.length < 2) return { ok: false };
@@ -1921,7 +1921,7 @@ async function startStandIn(codigo) {
       appBuild: APP_BUILD,
       exeFile: process.env.PORTABLE_EXECUTABLE_FILE || null,
       standIn: true,
-      standInName: loadPrefs().profile?.nome || "um amigo",
+      standInName: loadPrefs().profile?.nome || "outra pessoa",
       // o dono voltou: desliga e vai para o servidor dele
       onHandoff: () => {
         const was = standIn;

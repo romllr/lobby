@@ -242,7 +242,7 @@ const KittyMusic = (() => {
     const voted = meta.votes.includes(S.me?.uid);
     const sk = $("#djSkip");
     sk.classList.toggle("on", voted);
-    sk.title = isMine ? "Pular a sua música" : voted ? "Tirar meu voto" : "Votar para pular";
+    sk.title = isMine ? "Pular a sua música" : voted ? "Remover meu voto" : "Votar para pular";
     $("#djVotes").textContent = isMine ? "Pular" : `${meta.votes.length}/${meta.need}`;
   }
   $("#djPause").onclick = () => S.socket.emit("dj-pause", { channelId: djChannel() });

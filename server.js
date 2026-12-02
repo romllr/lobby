@@ -370,7 +370,7 @@ async function steamWatch() {
       if (db.steam.newsSeen[n.gid] || n.date * 1000 < Date.now() - 2 * 864e5) { db.steam.newsSeen[n.gid] ||= Date.now(); continue; }
       db.steam.newsSeen[n.gid] = Date.now();
       if (!/^https:\/\/(store\.steampowered\.com|steamcommunity\.com|steamstore-a\.akamaihd\.net)\//.test(n.url || "")) continue;
-      steamPost(`📰 Novidade em ${name}: ${n.title}`, { kind: "news", appid, title: n.title, url: n.url, game: name });
+      steamPost(`Novidade em ${name}: ${n.title}`, { kind: "news", appid, title: n.title, url: n.url, game: name });
       if (++posted >= 3) break;
     }
   }
@@ -576,12 +576,12 @@ function pickYt(item, found) {
   return best;
 }
 const spotifyErr = (e) => ({
-  "sem-youtube": "🐱 Para tocar link do Spotify, a dona do servidor precisa colocar a chave do YouTube (Configurações do servidor → Bots).",
-  "sem-spotify": "🐱 Para playlists e álbuns do Spotify, a dona do servidor precisa colocar o app do Spotify (Configurações do servidor → Bots).",
-  "spotify-chave": "🐱 A chave do Spotify não funcionou. Confere o Client ID e o Secret em Configurações do servidor → Bots.",
-  "spotify-404": "🐱 Não consegui abrir esse link do Spotify. Se for playlist, ela precisa ser pública (não funciona com playlists privadas nem com as feitas pelo Spotify, tipo \"Daily Mix\").",
-  "youtube-cota": "🐱 A cota grátis do YouTube de hoje acabou. Amanhã volta! Enquanto isso, links diretos do YouTube funcionam.",
-}[e.message] || "🐱 Deu um erro falando com o Spotify/YouTube (" + e.message + "). Tenta de novo daqui a pouco.");
+  "sem-youtube": "Para tocar links do Spotify, o dono do servidor precisa adicionar a chave do YouTube (Configurações do servidor → Bots).",
+  "sem-spotify": "Para playlists e álbuns do Spotify, o dono do servidor precisa configurar o app do Spotify (Configurações do servidor → Bots).",
+  "spotify-chave": "A chave do Spotify não funcionou. Verifique o Client ID e o Secret em Configurações do servidor → Bots.",
+  "spotify-404": "Não foi possível abrir este link do Spotify. Playlists precisam ser públicas (playlists privadas e as criadas pelo Spotify, como \"Daily Mix\", não funcionam).",
+  "youtube-cota": "A cota gratuita do YouTube de hoje acabou e volta amanhã. Enquanto isso, links diretos do YouTube funcionam.",
+}[e.message] || "Ocorreu um erro ao falar com o Spotify/YouTube (" + e.message + "). Tente novamente em alguns minutos.");
 
 // Sala do DJ: canal de texto com a opcao ligada. Quem esta com o canal aberto ouve junto.
 const isDj = (ch) => !!db.channels.find((c) => c.id === ch && c.type === "text" && c.dj);
@@ -620,7 +620,7 @@ async function startItem(ch, item) {
     }
     if (music.get(ch) !== m) return; // pararam enquanto procurava
     m.loading = null;
-    if (!hit) { musicNotice(ch, `🐱 Não achei **${item.title}** no YouTube. Pulando...`); return nextItem(ch); }
+    if (!hit) { musicNotice(ch, `Não foi possível encontrar **${item.title}** no YouTube. Pulando para a próxima.`); return nextItem(ch); }
     item = { ...item, kind: "yt", vid: hit.vid, thumb: hit.thumb };
   }
   const auto = !!m.current || m.queueStarted;
@@ -630,7 +630,7 @@ async function startItem(ch, item) {
   m.pausedAt = null;
   m.votes = new Set();
   broadcastMusic(ch);
-  if (auto) musicNotice(ch, `🎶 Agora: **${item.title}**${item.author ? " — " + item.author : ""}${isDj(ch) ? ` (pedido por ${item.by})` : ""}`);
+  if (auto) musicNotice(ch, `Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""}${isDj(ch) ? ` (pedido por ${item.by})` : ""}`);
 }
 function nextItem(ch) {
   const m = music.get(ch);
@@ -705,7 +705,7 @@ app.post("/app/feedback", express.json({ limit: "32kb" }), (req, res) => {
   const now = Date.now(), ip = req.ip || "?";
   if (fbHits.size > 2000) fbHits.clear();
   const hits = (fbHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
-  if (hits.length >= 6) return res.status(429).json({ ok: false, erro: "Muitos envios seguidos. Tenta de novo daqui a pouco." });
+  if (hits.length >= 6) return res.status(429).json({ ok: false, erro: "Muitos envios seguidos. Tente novamente em alguns minutos." });
   const b = req.body && typeof req.body === "object" ? req.body : {};
   const item = {
     id: crypto.randomBytes(6).toString("hex"), em: now,
@@ -720,7 +720,7 @@ app.post("/app/feedback", express.json({ limit: "32kb" }), (req, res) => {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     if (fs.existsSync(FEEDBACK_FILE) && fs.statSync(FEEDBACK_FILE).size > 5 * 1024 * 1024) fs.renameSync(FEEDBACK_FILE, FEEDBACK_FILE + ".1");
     fs.appendFileSync(FEEDBACK_FILE, JSON.stringify(item) + "\n");
-  } catch { return res.status(500).json({ ok: false, erro: "Não deu para guardar agora. Tenta de novo daqui a pouco." }); }
+  } catch { return res.status(500).json({ ok: false, erro: "Não foi possível salvar agora. Tente novamente em alguns minutos." }); }
   res.json({ ok: true });
 });
 function feedbackList() {
@@ -843,7 +843,7 @@ app.get("/auth/config", (req, res) => {
 });
 
 app.get("/auth/discord", (req, res) => {
-  if (!discordOn()) return res.status(404).send("Login com Discord nao configurado.");
+  if (!discordOn()) return res.status(404).send("Login com Discord não configurado.");
   const state = crypto.randomBytes(16).toString("hex");
   oauthStates.set(state, Date.now() + 10 * 60 * 1000);
   const q = new URLSearchParams({
@@ -1152,8 +1152,8 @@ io.on("connection", (socket) => {
     const v = inCall || (djCh ? { channelId: djCh } : null);
     const dj = !inCall && !!djCh;
     if (["ajuda", "help", "kitty"].includes(cmd)) {
-      if (dj) return say("🐱 Aqui é a Sala do DJ! Cola um link do YouTube, SoundCloud, Spotify ou .mp3 que eu toco para quem estiver neste chat.\nNo player lá em cima: pausar (quem pediu), pular (votação) e o seu volume.");
-      return say("🐱 Oi! Eu sou a KittyBot, a DJ do servidor. Entra numa sala de voz e usa:\n/tocar <link> — toca ou põe na fila (YouTube, SoundCloud, .mp3 e Spotify: música, playlist ou álbum)\n/pular · /pausar · /continuar · /parar · /fila\nTambém dá para escrever: @KittyBot tocar <link>");
+      if (dj) return say("Esta é a Sala do DJ. Envie um link do YouTube, SoundCloud, Spotify ou .mp3 e a KittyBot toca para quem estiver neste chat.\nNo player acima: pausar (quem pediu), pular (votação) e o seu volume.");
+      return say("KittyBot é a DJ do servidor. Entre em uma sala de voz e use:\n/tocar <link> — toca ou põe na fila (YouTube, SoundCloud, .mp3 e Spotify: música, playlist ou álbum)\n/pular · /pausar · /continuar · /parar · /fila\nVocê também pode escrever: @KittyBot tocar <link>");
     }
     // pediu pelo chat sem estar numa sala: vou para a sala onde a galera esta (a mais cheia)
     let ch = v?.channelId;
@@ -1162,18 +1162,18 @@ io.on("connection", (socket) => {
       for (const x of voice.values()) count[x.channelId] = (count[x.channelId] || 0) + 1;
       ch = Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0];
       const asksToPlay = ["tocar", "play", "p"].includes(cmd);
-      if (!ch) return say(asksToPlay ? `🐱 ${me.name}, ninguém está numa sala de voz agora. Entra numa que eu vou junto!` : "🐱 Não tem nada tocando.");
+      if (!ch) return say(asksToPlay ? `🐱 ${me.name}, ninguém está em uma sala de voz agora. Entre em uma e a KittyBot entra junto.` : "Nada está tocando.");
     }
     const m = music.get(ch) || { queue: [], current: null, startedAt: 0, pausedAt: null };
     music.set(ch, m);
     const chName = db.channels.find((c) => c.id === ch)?.name || "sala";
     if (["tocar", "play", "p"].includes(cmd)) {
-      if (!arg) return say("🐱 Cola o link junto: /tocar https://youtu.be/...");
+      if (!arg) return say("Envie o link junto: /tocar https://youtu.be/...");
       const link = parseMusicLink(arg);
-      if (!link) return say("🐱 Isso não parece um link. Tenta um do YouTube, SoundCloud ou de um arquivo .mp3.");
+      if (!link) return say("Isso não parece um link. Use um link do YouTube, SoundCloud ou de um arquivo .mp3.");
       if (link.kind === "spotify") {
         const sp = parseSpotify(link.url);
-        if (!sp) return say("🐱 Esse link do Spotify eu não entendi. Manda o link de uma música, playlist ou álbum.");
+        if (!sp) return say("Este link do Spotify não é válido. Envie o link de uma música, playlist ou álbum.");
         let items = [], label = "";
         try {
           if (sp.type === "track") { items = [await spotifyTrack(sp.id, me.name)]; }
@@ -1183,56 +1183,56 @@ io.on("connection", (socket) => {
             label = list.name;
           }
         } catch (e) { return say(spotifyErr(e)); }
-        if (!items.length) return say("🐱 Essa playlist está vazia (ou só tem músicas locais).");
+        if (!items.length) return say("Esta playlist está vazia ou só tem músicas locais.");
         items.forEach((x) => { x.byUid = uid; x.id ||= crypto.randomUUID(); });
         const busy = !!(m.current || m.loading);
         if (!busy) {
           const first = items.shift();
           m.queue.push(...items);
-          if (dj) say(sp.type === "track" ? `🎶 Tocando agora: **${first.title}**${first.author ? " — " + first.author : ""}` : `🎶 Tocando agora: **${first.title}**. Mais ${items.length} músicas de **${label}** na fila`);
+          if (dj) say(sp.type === "track" ? `Tocando agora: **${first.title}**${first.author ? " — " + first.author : ""}` : `Tocando agora: **${first.title}**. Mais ${items.length} músicas de **${label}** na fila`);
           else say(sp.type === "track"
-            ? `🎶 Achando no YouTube e tocando em 🔊 ${chName}: **${first.title}**${first.author ? " — " + first.author : ""} (do Spotify, pedido por ${me.name})`
+            ? `Buscando no YouTube para tocar em ${chName}: **${first.title}**${first.author ? " — " + first.author : ""} (do Spotify, pedido por ${me.name})`
             : `📃 **${label}**: ${items.length + 1} músicas na fila (do Spotify, pedido por ${me.name}). Começando por **${first.title}**!`, { np: ch, npTitle: first.title, npAuthor: first.author || "" });
           startItem(ch, first);
         } else {
           m.queue.push(...items);
           if (dj) say(sp.type === "track" ? `🎶 **${items[0].title}**${items[0].author ? " — " + items[0].author : ""} · ${m.queue.length}º na fila` : `📃 **${label}**: ${items.length} músicas na fila`);
-          else say(sp.type === "track" ? `➕ Na fila (#${m.queue.length}): **${items[0].title}** — do Spotify, pedido por ${me.name}` : `📃 **${label}**: +${items.length} músicas na fila (do Spotify, pedido por ${me.name})`, { np: ch, npTitle: items[0].title, npAuthor: items[0].author || "", npQueued: true });
+          else say(sp.type === "track" ? `Na fila (#${m.queue.length}): **${items[0].title}** — do Spotify, pedido por ${me.name}` : `📃 **${label}**: +${items.length} músicas na fila (do Spotify, pedido por ${me.name})`, { np: ch, npTitle: items[0].title, npAuthor: items[0].author || "", npQueued: true });
           broadcastMusic(ch);
         }
         return;
       }
-      if (link.kind === "unknown") return say("🐱 Esse site eu não sei tocar. Funciona com YouTube, SoundCloud e links diretos de áudio (.mp3, .ogg, .wav...).");
+      if (link.kind === "unknown") return say("Este site não é compatível. Funciona com YouTube, SoundCloud e links diretos de áudio (.mp3, .ogg, .wav...).");
       const info = await musicTitle(link);
       const item = { id: crypto.randomUUID(), ...link, ...info, by: me.name, byUid: uid };
       if (!m.current && !m.loading) {
         startItem(ch, item);
-        say(dj ? `🎶 Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""}` : `🎶 Tocando agora em 🔊 ${chName}: **${item.title}**${item.author ? " — " + item.author : ""} (pedido por ${me.name})`, dj ? undefined : { np: ch, npTitle: item.title, npAuthor: item.author || "" });
+        say(dj ? `Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""}` : `Tocando agora em ${chName}: **${item.title}**${item.author ? " — " + item.author : ""} (pedido por ${me.name})`, dj ? undefined : { np: ch, npTitle: item.title, npAuthor: item.author || "" });
       } else {
         m.queue.push(item);
-        say(dj ? `🎶 **${item.title}**${item.author ? " — " + item.author : ""} · ${m.queue.length}º na fila` : `➕ Na fila (#${m.queue.length}): **${item.title}** — pedido por ${me.name}`, dj ? undefined : { np: ch, npTitle: item.title, npAuthor: item.author || "", npQueued: true });
+        say(dj ? `🎶 **${item.title}**${item.author ? " — " + item.author : ""} · ${m.queue.length}º na fila` : `Na fila (#${m.queue.length}): **${item.title}** — pedido por ${me.name}`, dj ? undefined : { np: ch, npTitle: item.title, npAuthor: item.author || "", npQueued: true });
         broadcastMusic(ch);
       }
       return;
     }
-    if (!m.current) return say("🐱 Não tem nada tocando. Usa /tocar <link>!");
+    if (!m.current) return say("Nada está tocando. Use /tocar <link>.");
     if (["pular", "skip"].includes(cmd)) {
       if (dj) return djSkip(ch, say);
       say(`⏭ ${me.name} pulou **${m.current.title}**`); return nextItem(ch, true);
     }
-    if (dj && ["pausar", "pause", "continuar", "resume"].includes(cmd) && m.current.byUid !== uid) return say(`🐱 Só quem pediu a música (${m.current.by}) pode pausar.`);
-    if (dj && ["parar", "stop"].includes(cmd) && !can("manageServer")) return say("🐱 Na Sala do DJ, só quem gerencia o servidor para a música toda. Para pular, vota no ⏭ lá em cima!");
+    if (dj && ["pausar", "pause", "continuar", "resume"].includes(cmd) && m.current.byUid !== uid) return say(`Só quem pediu a música (${m.current.by}) pode pausar.`);
+    if (dj && ["parar", "stop"].includes(cmd) && !can("manageServer")) return say("Na Sala do DJ, só quem gerencia o servidor pode parar a música. Para pular, vote no botão de pular no player.");
     if (["pausar", "pause"].includes(cmd)) {
-      if (m.pausedAt) return say("🐱 Já está pausado. /continuar para voltar.");
+      if (m.pausedAt) return say("A música já está pausada. Use /continuar para retomar.");
       m.pausedAt = Date.now(); broadcastMusic(ch); return say(`⏸ Pausado por ${me.name}`);
     }
     if (["continuar", "resume"].includes(cmd)) {
-      if (!m.pausedAt) return say("🐱 Já está tocando!");
+      if (!m.pausedAt) return say("A música já está tocando.");
       m.startedAt += Date.now() - m.pausedAt; m.pausedAt = null; broadcastMusic(ch); return say(`▶ ${me.name} voltou a música`);
     }
-    if (["parar", "stop"].includes(cmd)) { stopMusic(ch); return say(`⏹ ${me.name} parou a música. Tchau tchau! 🐾`); }
+    if (["parar", "stop"].includes(cmd)) { stopMusic(ch); return say(`⏹ ${me.name} parou a música.`); }
     if (["fila", "queue"].includes(cmd)) {
-      const lines = [`🎶 Agora: **${m.current.title}** (${m.current.by})`, ...m.queue.slice(0, 10).map((x, i) => `${i + 1}. ${x.title} (${x.by})`)];
+      const lines = [`Tocando agora: **${m.current.title}** (${m.current.by})`, ...m.queue.slice(0, 10).map((x, i) => `${i + 1}. ${x.title} (${x.by})`)];
       if (!m.queue.length) lines.push("A fila está vazia. /tocar <link> para adicionar.");
       return say(lines.join("\n"));
     }
@@ -1240,12 +1240,12 @@ io.on("connection", (socket) => {
   // votar para pular (Sala do DJ): quem pediu pula na hora; os outros votam (metade de quem esta ouvindo)
   function djSkip(ch, say) {
     const m = music.get(ch);
-    if (!m?.current) return say?.("🐱 Não tem nada tocando.");
+    if (!m?.current) return say?.("Nada está tocando.");
     if (m.current.byUid === uid) { musicNotice(ch, `⏭ ${me.name} pulou a própria música`); return nextItem(ch); }
     m.votes ||= new Set();
     if (m.votes.has(uid)) m.votes.delete(uid); else m.votes.add(uid); // clicar de novo tira o voto
     const need = djNeed(ch);
-    if (m.votes.size >= need) { musicNotice(ch, `⏭ A galera votou e pulou **${m.current.title}**`); return nextItem(ch); }
+    if (m.votes.size >= need) { musicNotice(ch, `A música foi pulada por votação: **${m.current.title}**`); return nextItem(ch); }
     broadcastMusic(ch);
   }
   // app desktop: pode segurar o servidor se o dono sair
@@ -1291,7 +1291,7 @@ io.on("connection", (socket) => {
   socket.on("music-ended", ({ channelId, itemId, error } = {}) => {
     const m = music.get(channelId);
     if (!m?.current || m.current.id !== itemId) return; // outra pessoa ja avisou
-    if (error) musicNotice(channelId, `🐱 Não consegui tocar **${m.current.title}** (o dono não deixa tocar fora do site). Pulando...`);
+    if (error) musicNotice(channelId, `Não foi possível tocar **${m.current.title}** (o dono não deixa tocar fora do site). Pulando...`);
     nextItem(channelId, true);
   });
 
@@ -1494,7 +1494,7 @@ io.on("connection", (socket) => {
   socket.on("message", async ({ channelId, text, image, video, replyTo, file, poll, sticker } = {}, ack) => {
     const reply = (r) => typeof ack === "function" && ack(r);
     const to = db.timeouts[uid];
-    if (to && to > Date.now()) return reply({ ok: false, erro: `Você está de castigo até ${new Date(to).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} e não pode mandar mensagens.` });
+    if (to && to > Date.now()) return reply({ ok: false, erro: `Você está de castigo até ${new Date(to).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} e não pode enviar mensagens.` });
     let body = clean(text, 4000);
     // "@KittyBot tocar <link>" / "kitty, tocar <link>" viram o comando "/tocar <link>"
     const called = /^@?kitty(?:bot)?[\s,:!]+(tocar|toca|play|p|pular|pula|skip|pausar|pausa|pause|continuar|continua|resume|parar|para|stop|fila|queue|ajuda|help)\b\s*(.*)$/i.exec(body);
@@ -1687,8 +1687,8 @@ io.on("connection", (socket) => {
       spotifySecret: clean(data.spotifySecret, 200) || config.spotifyClientSecret || "",
     };
     const test = await testKittyKeys(next);
-    if (next.youtubeKey && test.youtube === false) return reply({ ok: false, erro: "A chave do YouTube não funcionou. Confere se copiou inteira e se ativou a \"YouTube Data API v3\" no projeto." });
-    if (next.spotifyId && test.spotify === false) return reply({ ok: false, erro: "O Client ID / Secret do Spotify não funcionaram. Confere no painel do Spotify for Developers." });
+    if (next.youtubeKey && test.youtube === false) return reply({ ok: false, erro: "A chave do YouTube não funcionou. Verifique se a chave foi copiada inteira e se a \"YouTube Data API v3\" está ativada no projeto." });
+    if (next.spotifyId && test.spotify === false) return reply({ ok: false, erro: "O Client ID ou o Secret do Spotify não funcionaram. Verifique no painel do Spotify for Developers." });
     Object.assign(config, { youtubeKey: next.youtubeKey, spotifyClientId: next.spotifyId, spotifyClientSecret: next.spotifySecret });
     spToken = null;
     saveConfig();
@@ -1860,7 +1860,7 @@ io.on("connection", (socket) => {
         io.sockets.sockets.get(id)?.emit(action === "vmove" ? "voice-moved" : "voice-kicked", { by: me.name, channelId: ch?.id || null, canal: ch?.name || null });
         n++;
       }
-      return reply(n ? { ok: true } : { ok: false, erro: "A pessoa não está em nenhuma call." });
+      return reply(n ? { ok: true } : { ok: false, erro: "A pessoa não está em nenhuma chamada." });
     }
     if (action === "unban") { delete db.bans[target]; saveDb(); io.emit("roles", rolesPayload()); return reply({ ok: true }); }
     if (action === "mute" || action === "unmute") {
@@ -2091,7 +2091,7 @@ try {
   if (opts.standIn && ch) {
     // substituto: avisa no chat quem esta segurando o servidor
     const msg = { id: crypto.randomUUID(), channelId: ch.id, authorKey: LOBBYBOT.uid, author: LOBBYBOT.name, avatar: LOBBYBOT.avatar, color: LOBBYBOT.color,
-      bot: true, at: Date.now(), text: `🔁 O dono saiu, então ${opts.standInName || "um amigo"} está segurando o servidor. Quando o dono voltar, tudo volta para ele.` };
+      bot: true, at: Date.now(), text: `O dono saiu, então ${opts.standInName || "outra pessoa"} está segurando o servidor. Quando o dono voltar, tudo volta para ele.` };
     (db.messages[ch.id] ||= []).push(msg);
     saveDb();
   }
@@ -2148,7 +2148,7 @@ async function startTunnel() {
     const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(chunk.toString());
     if (m && !inviteLink) {
       inviteLink = m[0];
-      log("LINK PARA OS AMIGOS: " + inviteLink);
+      log("LINK DO SERVIDOR: " + inviteLink);
       log("Senha: " + (config.senha || "(sem senha)"));
       if (discordOn()) log("Login com Discord - Redirect para o Developer Portal: " + inviteLink + "/auth/discord/callback");
       log("Codigo do servidor: " + config.codigo);

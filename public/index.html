@@ -26,7 +26,7 @@
         <div class="brand-mark logo" id="loginIcon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></div>
         <div class="lg-id">
           <h1 id="loginTitle">Lobby</h1>
-          <p class="muted" id="loginSub">Entre para conversar com a galera.</p>
+          <p class="muted" id="loginSub">Entre para ver seus servidores e conversas.</p>
         </div>
       </div>
 
@@ -44,7 +44,7 @@
           <input id="loginAvFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
           <label class="lg-name">Seu apelido
             <span class="lg-field">
-              <input id="nameInput" maxlength="32" placeholder="Como a galera te chama" />
+              <input id="nameInput" maxlength="32" placeholder="É assim que os outros veem você." />
               <button type="button" class="lg-cor" id="loginCorBtn" title="Escolher sua cor" aria-label="Escolher sua cor" aria-expanded="false"></button>
             </span>
           </label>
@@ -198,7 +198,7 @@
       <section id="voiceView" class="voice-view" hidden>
         <div id="stage" class="stage"></div>
         <div id="liveBar" class="live-bar" hidden>
-          <div class="lb-modes" role="group" aria-label="Jeito de ver a live">
+          <div class="lb-modes" role="group" aria-label="Modo de visualização da transmissão">
             <button type="button" data-mode="normal" title="Normal"><i class="ph-bold ph-squares-four"></i><span>Normal</span></button>
             <button type="button" data-mode="cinema" title="Cinema: esconde as barras laterais"><i class="ph-bold ph-film-strip"></i><span>Cinema</span></button>
           </div>
@@ -266,10 +266,10 @@
         <label><input type="radio" name="ctype" value="voice" /><i class="ph-bold ph-speaker-high"></i> Voz</label>
       </div>
       <label class="field">Nome do canal
-        <input id="newChannelName" maxlength="40" placeholder="ex.: ・geral, 🎮 jogos" required />
+        <input id="newChannelName" maxlength="40" placeholder="ex.: geral, jogos" required />
       </label>
       <label class="field">Categoria <span class="hint">Opcional</span>
-        <input id="newChannelGroup" maxlength="40" list="groupList" placeholder="ex.: 👋 — Information" />
+        <input id="newChannelGroup" maxlength="40" list="groupList" placeholder="ex.: Informações" />
       </label>
       <datalist id="groupList"></datalist>
       <div class="row">
@@ -306,9 +306,9 @@
         <input id="chEditName" maxlength="40" required />
       </label>
       <label class="field">Categoria <span class="hint">Vazio usa a padrão.</span>
-        <input id="chEditGroup" maxlength="40" list="groupList" placeholder="ex.: 🔥 — Keyflame" />
+        <input id="chEditGroup" maxlength="40" list="groupList" placeholder="ex.: Comunidade" />
       </label>
-      <label class="sg-row dj-toggle" id="chEditDjBox"><span class="sg-l"><b>Sala do DJ</b><small>Vira o chat da KittyBot: colou um link de música, toca para todo mundo que estiver aqui.</small></span><input type="checkbox" class="sw" id="chEditDj" /></label>
+      <label class="sg-row dj-toggle" id="chEditDjBox"><span class="sg-l"><b>Sala do DJ</b><small>Este canal vira o chat da KittyBot: links de música enviados aqui tocam para todos no canal.</small></span><input type="checkbox" class="sw" id="chEditDj" /></label>
       <div class="field" id="chEditRolesBox" hidden>Quem pode ver <span class="hint">Nenhum marcado = todo mundo. Marcando cargos, o canal fica privado: só esses cargos (e quem é admin) veem e entram.</span>
         <div id="chEditRoles" class="role-picks"></div>
       </div>
@@ -333,7 +333,7 @@
 
   <dialog id="inviteDialog" class="dialog invite">
     <form method="dialog">
-      <h3>Chamar a galera</h3>
+      <h3>Convidar pessoas</h3>
       <div class="inv-block">
         <span class="inv-label">No app Lobby, cole o código</span>
         <div class="inv-value" id="invCode"></div>
@@ -383,7 +383,7 @@
                 </label>
               </span></div>
             <label class="sg-row"><span class="sg-l"><b>Nome do servidor</b><small>Aparece no topo da lista de canais</small></span><span class="sg-c"><input id="srvNameInput" maxlength="40" class="text-in" /><button type="button" class="btn primary sm" id="srvNameSave" hidden>Salvar</button></span></label>
-            <label class="sg-row"><span class="sg-l"><b>Avisos da Steam</b><small>O bot posta neste canal as atualizações e promoções dos jogos da galera.</small></span><span class="sg-c"><select id="srvSteamChannel" class="text-in"></select></span></label>
+            <label class="sg-row"><span class="sg-l"><b>Avisos da Steam</b><small>O bot publica neste canal as atualizações e promoções dos jogos dos membros.</small></span><span class="sg-c"><select id="srvSteamChannel" class="text-in"></select></span></label>
             <div class="sg-row col">
               <div class="sg-top"><span class="sg-l"><b>Capa do servidor</b><small>Aparece atrás do nome, no topo da lista de canais, e no cartão grande da tela inicial. Foto, GIF de até 15 MB, ou um vídeo (vira GIF).</small></span>
                 <span class="sg-c"><button type="button" id="srvBannerRemove" class="btn ghost sm">Remover</button><label class="btn ghost sm">Mudar<input id="srvBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label></span></div>
@@ -433,7 +433,7 @@
           </div>
         </section>
         <section class="pane" data-pane="feedback" hidden>
-          <p class="pane-desc">O que a galera mandou pelo botão "Enviar feedback" e pela janela de erro do app. Marque como resolvido quando corrigir.</p>
+          <p class="pane-desc">Feedbacks enviados pelos membros pelo botão "Enviar feedback" e pela janela de erro do app. Marque como resolvido quando corrigir.</p>
           <div id="fbList" class="role-list"></div>
         </section>
         <section class="pane" data-pane="bans" hidden>
@@ -441,7 +441,7 @@
           <div id="banList" class="role-list"></div>
         </section>
         <section class="pane" data-pane="cargos" hidden>
-          <p class="pane-desc">O cargo mais alto com cor pinta o nick (quem usa degradê mantém o degradê). Para dar um cargo, clique no nome de alguém.</p>
+          <p class="pane-desc">A cor do cargo mais alto aparece no nome do membro (quem usa degradê mantém o degradê). Para atribuir um cargo, clique no nome de um membro.</p>
           <div id="roleList" class="role-list"></div>
           <button type="button" class="btn primary" id="roleCreate" style="align-self:flex-start"><i class="ph-bold ph-plus"></i> Criar cargo</button>
         </section>
@@ -526,7 +526,7 @@
   <dialog id="shareDialog" class="dialog share">
     <form method="dialog">
       <h3>Transmitir tela</h3>
-      <p class="sh-sub" id="shareSub">Seus amigos na sala veem ao vivo</p>
+      <p class="sh-sub" id="shareSub">Quem está no canal vê ao vivo</p>
       <div class="field" id="shareSrcBox">O que transmitir
         <div class="pills">
           <label><input type="radio" name="shareSrc" value="screen" /><span>Tela ou janela</span></label>
@@ -540,11 +540,11 @@
         <label class="field">Áudio do jogo
           <select id="shareCardAudio"></select>
         </label>
-        <p class="hint" id="shareCardHint">Ligue o console ou PC do jogo na entrada HDMI da placa. Os amigos ouvem o som do jogo junto com a imagem.</p>
-        <label class="sh-audio"><span class="sg-l"><b>Jogar por aqui</b><small>Toca o som do jogo neste PC e mostra a imagem no Lobby. Feche o capture viewer: a placa só abre em um programa</small></span><input type="checkbox" class="sw" id="shareCardMonitor" /></label>
+        <p class="hint" id="shareCardHint">Ligue o console ou PC do jogo na entrada HDMI da placa. As pessoas ouvem o som do jogo junto com a imagem.</p>
+        <label class="sh-audio"><span class="sg-l"><b>Jogar por aqui</b><small>Reproduz o som do jogo neste PC e mostra a imagem no Lobby. Feche o capture viewer: a placa só abre em um programa por vez.</small></span><input type="checkbox" class="sw" id="shareCardMonitor" /></label>
       </div>
-      <div class="sh-audio sh-switch" id="shareSwitchBox" hidden><span class="sg-l"><b>Tela ou janela</b><small>Troque o que os amigos veem sem parar a transmissão</small></span><button value="switch" class="btn ghost sm" formnovalidate>Trocar</button></div>
-      <label class="sh-audio"><span class="sg-l"><b>Deixar desenhar</b><small>A galera pode rabiscar na sua transmissão. Desligado, a camada de desenho nem abre (mais leve)</small></span><input type="checkbox" class="sw" id="shareDraw" /></label>
+      <div class="sh-audio sh-switch" id="shareSwitchBox" hidden><span class="sg-l"><b>Tela ou janela</b><small>Troque o que as pessoas veem sem interromper a transmissão</small></span><button value="switch" class="btn ghost sm" formnovalidate>Trocar</button></div>
+      <label class="sh-audio"><span class="sg-l"><b>Deixar desenhar</b><small>As pessoas podem desenhar na sua transmissão. Desativado, a camada de desenho não é carregada (mais leve).</small></span><input type="checkbox" class="sw" id="shareDraw" /></label>
       <label class="sh-audio" id="shareAudioBox"><span class="sg-l"><b>Som do computador</b><small>Janela: só o som dela. Tela inteira: o som do PC todo, menos o Lobby</small></span><input type="checkbox" class="sw" id="shareAudio" /></label>
       <div class="field">Resolução
         <div class="pills">
@@ -591,7 +591,7 @@
           <button type="button" id="feedbackBtn">Enviar feedback</button>
         </nav>
         <div class="set-sep"></div>
-        <div class="set-ver">Lobby · chat, voz e tela com a galera</div>
+        <div class="set-ver">Lobby · chat, voz e tela</div>
       </div></aside>
       <div class="set-main" tabindex="-1" autofocus><div class="set-main-in">
         <h2 class="set-title" id="setTitle">Perfil</h2>
@@ -601,7 +601,7 @@
         <div class="pf-form">
           <!-- linhas: nome e explicacao a esquerda, o controle a direita (opcao 3 dela, 02-12-2026) -->
           <div class="sg">
-            <label class="sg-row"><span class="sg-l"><b>Nome de exibição</b><small>Como a galera te vê</small></span><span class="sg-c"><input id="setName" class="text-in" maxlength="32" autocomplete="off" /></span></label>
+            <label class="sg-row"><span class="sg-l"><b>Nome de exibição</b><small>É assim que os outros veem você.</small></span><span class="sg-c"><input id="setName" class="text-in" maxlength="32" autocomplete="off" /></span></label>
             <label class="sg-row"><span class="sg-l"><b>Status</b><small>Embaixo do seu nome · <span id="pcSubCount">0/60</span></small></span><span class="sg-c"><input id="pcSub" maxlength="60" class="text-in" placeholder="O que você está fazendo?" autocomplete="off" /></span></label>
             <div class="sg-row"><span class="sg-l"><b>Avatar</b><small>Foto, GIF ou vídeo. Você ajusta o enquadramento.</small></span><span class="sg-c"><button type="button" id="avatarRemove" class="btn ghost sm">Remover</button><label class="btn ghost sm">Mudar<input id="avatarFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label></span></div>
             <div class="sg-row"><span class="sg-l"><b>Capa</b><small>Foto, GIF de até 15 MB ou vídeo. Sem capa, o perfil usa a cor abaixo.</small></span><span class="sg-c"><button type="button" id="setBannerRemove" class="btn ghost sm">Remover</button><label class="btn ghost sm">Mudar<input id="setBannerFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden /></label></span></div>
@@ -646,7 +646,7 @@
               </div>
             </div>
             <div class="sg-row col">
-              <div class="sg-top"><label class="sg-l" for="pcBio"><b>Sobre mim</b><small>Dá para usar os emojis do servidor.</small></label><span class="count" id="pcBioCount">0/190</span></div>
+              <div class="sg-top"><label class="sg-l" for="pcBio"><b>Sobre mim</b><small>Você pode usar os emojis do servidor.</small></label><span class="count" id="pcBioCount">0/190</span></div>
               <div class="pc-bio">
                 <textarea id="pcBio" maxlength="190" rows="4" class="text-in"></textarea>
                 <button type="button" class="icon-btn" id="pcBioEmoji" title="Emojis do servidor" aria-label="Emojis do servidor"><i class="ph-bold ph-smiley"></i></button>
@@ -668,7 +668,7 @@
       <section class="pane ap-pane" data-pane="tema" hidden>
         <div class="ap-sec">
           <div class="ap-head ap-head-row">
-            <div><h3>Tema</h3><p>Todos escuros e confortáveis para os olhos. Dá para ver o resultado ao vivo atrás desta janela.</p></div>
+            <div><h3>Tema</h3><p>Todos escuros e confortáveis para os olhos. O resultado aparece ao vivo atrás desta janela.</p></div>
           </div>
           <div id="setFlavors" class="flavors"></div>
         </div>
@@ -683,7 +683,7 @@
             <div id="setCustom" class="custom-grid"></div>
           </div>
           <div class="ap-sec">
-            <div class="ap-head"><h3>Salvar e compartilhar</h3><p>Guarde as cores de agora como um tema seu, ou mande o código para um amigo usar o mesmo.</p></div>
+            <div class="ap-head"><h3>Salvar e compartilhar</h3><p>Salve as cores atuais como um tema seu ou envie o código para outra pessoa usar o mesmo.</p></div>
             <div class="row-btns">
               <button type="button" class="btn ghost" id="themeSave"><i class="ph-bold ph-floppy-disk"></i> Salvar como meu tema</button>
               <button type="button" class="btn ghost" id="themeCopy">Copiar código do tema</button>
@@ -712,7 +712,7 @@
         <div class="sg">
           <h3 class="sg-h">Avisos no canto da tela</h3>
           <label class="sg-row"><span class="sg-l"><b>Mensagens novas</b><small>Quando chega mensagem e o Lobby não está na frente.</small></span><input type="checkbox" class="sw" id="nMsg" /></label>
-          <label class="sg-row"><span class="sg-l"><b>Alguém ficou online</b><small>Quando um amigo entra no Lobby.</small></span><input type="checkbox" class="sw" id="nOnline" /></label>
+          <label class="sg-row"><span class="sg-l"><b>Alguém ficou online</b><small>Quando alguém entra no Lobby.</small></span><input type="checkbox" class="sw" id="nOnline" /></label>
           <div class="sg-row"><span class="sg-l"><b>Testar</b><small>Mostra um aviso de exemplo no canto da tela.</small></span><button type="button" class="btn ghost sm" id="nTest">Mostrar aviso</button></div>
         </div>
       </section>
@@ -725,7 +725,7 @@
           <label class="sg-row"><span class="sg-l"><b>Microfone</b></span><span class="sg-c"><select id="aIn"></select></span></label>
           <label class="sg-row"><span class="sg-l"><b>Volume do microfone</b></span><span class="sg-c rng"><input type="range" id="aInVol" min="0" max="200" /><b id="aInVolV"></b></span></label>
           <label class="sg-row"><span class="sg-l"><b>Saída de áudio</b></span><span class="sg-c"><select id="aOut"></select></span></label>
-          <label class="sg-row"><span class="sg-l"><b>Volume dos amigos</b><small>Para um amigo só: botão direito no nome dele.</small></span><span class="sg-c rng"><input type="range" id="aOutVol" min="0" max="100" /><b id="aOutVolV"></b></span></label>
+          <label class="sg-row"><span class="sg-l"><b>Volume das pessoas</b><small>Para uma pessoa específica: clique com o botão direito no nome dela.</small></span><span class="sg-c rng"><input type="range" id="aOutVol" min="0" max="100" /><b id="aOutVolV"></b></span></label>
           <div class="sg-row col">
             <span class="sg-l"><b>Testar microfone</b><small>Fica verde quando o microfone abre. A linha mostra o ponto de corte.</small></span>
             <div class="meter"><div id="meterFill"></div><div id="meterMark"></div></div>
@@ -737,7 +737,7 @@
               <button type="button" class="btn ghost" id="aRecord"><i class="ph-bold ph-record"></i> Gravar e ouvir (8 s)</button>
               <button type="button" class="btn ghost" id="aRecordIn"><i class="ph-bold ph-ear"></i> Gravar o que eu ouço (8 s)</button>
             </div>
-            <small class="rec-hint">Grava a sua voz do jeito que a galera recebe (ou, numa call, o som dos amigos como chega para você) e salva o arquivo na Área de Trabalho.</small>
+            <small class="rec-hint">Grava a sua voz como os outros a recebem (ou, em uma chamada, o som das pessoas como chega para você) e salva o arquivo na Área de Trabalho.</small>
           </div>
         </div>
 
@@ -778,7 +778,7 @@
 
         <div class="sg">
           <h3 class="sg-h">Sons</h3>
-          <label class="sg-row"><span class="sg-l"><b>Sons do app</b><small>Mensagem, entrar e sair da call, mutar.</small></span><input type="checkbox" class="sw" id="aSfxOn" /></label>
+          <label class="sg-row"><span class="sg-l"><b>Sons do app</b><small>Mensagem, entrar e sair da chamada, silenciar.</small></span><input type="checkbox" class="sw" id="aSfxOn" /></label>
           <label class="sg-row"><span class="sg-l"><b>Estilo dos sons</b></span>
             <span class="sg-c"><select id="aSfxStyle">
               <option value="discord">Discord</option>
@@ -786,7 +786,7 @@
               <option value="lobby">Lobby (originais)</option>
             </select></span></label>
           <div class="sg-row"><span class="sg-l"><b>Volume dos sons</b></span><span class="sg-c rng"><input type="range" id="aSfxVol" min="0" max="100" aria-label="Volume dos sons" /><b id="aSfxVolV"></b><button type="button" class="btn ghost sm" id="aSfxTest">Ouvir</button></span></div>
-          <label class="sg-row"><span class="sg-l"><b>Soundboard</b><small>Ouvir os sons que a galera toca.</small></span><input type="checkbox" class="sw" id="aSbOn" /></label>
+          <label class="sg-row"><span class="sg-l"><b>Soundboard</b><small>Ouvir os sons que os membros tocam.</small></span><input type="checkbox" class="sw" id="aSbOn" /></label>
           <label class="sg-row"><span class="sg-l"><b>Volume do soundboard</b></span><span class="sg-c rng"><input type="range" id="aSbVol" min="0" max="100" /><b id="aSbVolV"></b></span></label>
         </div>
 
@@ -802,7 +802,7 @@
       </section>
 
       <footer class="set-save">
-        <span>Cuidado: você tem alterações que não foram salvas</span>
+        <span>Cuidado: você tem alterações não salvas.</span>
         <button type="button" class="btn ghost" id="setUndo">Desfazer</button>
         <button type="button" class="btn primary" id="setSave">Salvar</button>
       </footer>

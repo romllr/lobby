@@ -145,7 +145,7 @@ export async function startCentral(opts = {}) {
       if (!dm || (dm.a !== me && dm.b !== me)) return done({ ok: false, erro: "Conversa não encontrada." });
       const t = String(text ?? "").replace(/\r/g, "").trim().slice(0, MAX_TEXT);
       if (!t) return done({ ok: false });
-      if (!allowed(me)) return done({ ok: false, erro: "Calma! Muitas mensagens seguidas." });
+      if (!allowed(me)) return done({ ok: false, erro: "Muitas mensagens seguidas. Aguarde alguns segundos." });
       const msg = { id: crypto.randomBytes(8).toString("hex"), author: me, text: t, at: Date.now() };
       dm.msgs.push(msg);
       if (dm.msgs.length > MAX_MSGS) dm.msgs.splice(0, dm.msgs.length - MAX_MSGS);
