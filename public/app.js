@@ -8661,7 +8661,7 @@ if (window.lobbyDesktop?.navList) {
     if (document.hidden) a.classList.add("nav-out");
     else requestAnimationFrame(() => requestAnimationFrame(() => a.classList.remove("nav-out")));
   });
-  window.lobbyDesktop.onNavGoto?.((id) => { if (id && S.channels.some((c) => c.id === id)) openChannel(id); });
+  window.lobbyDesktop.onNavGoto?.((id) => { if (enterVoiceFromHome(id)) return; if (id && S.channels.some((c) => c.id === id)) openChannel(id); });
   window.lobbyDesktop.onNavRefresh?.(() => Nav.load());
   // microfone/fone mudados no Inicio (ou em outro servidor): aplica aqui na hora, inclusive na call que esta ligada.
   // Antes so o icone do Inicio mudava e as pessoas continuavam ouvindo/sendo ouvidas (01-12-2026)
@@ -8695,7 +8695,17 @@ async function navRestoreChannel() {
   const D = window.lobbyDesktop;
   if (!D?.navCanal) return;
   const want = (await D.navPending?.().catch(() => null)) || (await D.navCanal().catch(() => null));
+  if (enterVoiceFromHome(want)) return;
   if (want && want !== S.current && S.channels.some((c) => c.id === want && c.type !== "voice")) openChannel(want);
+}
+// "Entrar na sala" (ou dois cliques na sala) no Inicio: chega "voz:<id da sala>" -> abre a sala e entra na call
+function enterVoiceFromHome(want) {
+  if (typeof want !== "string" || !want.startsWith("voz:")) return false;
+  const id = want.slice(4);
+  if (!S.channels.some((c) => c.id === id && c.type === "voice")) return true;
+  openChannel(id);
+  if (V.channel !== id) joinVoice(id);
+  return true;
 }
 
 // =====================================================================

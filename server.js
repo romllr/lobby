@@ -765,7 +765,7 @@ app.get("/app/resumo", (req, res) => {
   for (const [chId, list] of Object.entries(voiceSnapshot())) {
     const ch = chById(chId);
     if (!ch || !canSeeCh(uid, ch)) continue;
-    const ppl = list.filter((u) => u.uid !== uid && u.status !== "invisible" && !String(u.uid).startsWith("bot:")).map(pub);
+    const ppl = list.filter((u) => u.uid !== uid && u.status !== "invisible" && !String(u.uid).startsWith("bot:")).map((u) => ({ ...pub(u), tela: !!u.screen }));
     if (ppl.length) voz.push({ channelId: chId, canal: ch.name, pessoas: ppl });
   }
   const jogando = gente.filter((u) => u.activity?.name).map((u) => ({ ...pub(u), jogo: String(u.activity.name).slice(0, 60), ouvindo: u.activity.type === "listening" }));
@@ -794,7 +794,23 @@ app.get("/app/resumo", (req, res) => {
     });
   }
   dms.sort((a, b) => b.ultima.at - a.ultima.at);
-  res.json({ ok: true, nome: config.nomeDoServidor || "Lobby", online: gente.length, voz, jogando, novas, mencoes, dms: dms.slice(0, 20) });
+  // Inicio aprovado (01-12-2026), "Acontecendo agora": as 3 ultimas mensagens dos canais que a pessoa ve e os proximos eventos
+  const ultimas = [];
+  for (const ch of visibleChannels(uid)) {
+    if (ch.type !== "text") continue;
+    const list = db.messages?.[ch.id] || [];
+    for (let i = list.length - 1; i >= 0 && i >= list.length - 3; i--) {
+      const m = list[i];
+      if (m.deleted) continue;
+      ultimas.push({ autor: db.nicks?.[m.authorKey] || m.author || "Alguém", avatar: m.avatar || null, color: m.color || null, canal: ch.name, channelId: ch.id,
+        text: String(m.text || (m.image || m.media || m.sticker ? "mandou um anexo" : "")).slice(0, 90), at: m.at, minha: m.authorKey === uid });
+    }
+  }
+  ultimas.sort((a, b) => b.at - a.at);
+  const eventos = (db.events || []).filter((e) => e.at > Date.now() - 3600e3).sort((a, b) => a.at - b.at).slice(0, 2)
+    .map((e) => ({ id: e.id, title: e.title, at: e.at, vao: (e.going || []).length }));
+  res.json({ ok: true, nome: config.nomeDoServidor || "Lobby", icone: db.serverIcon || null, capa: db.serverBanner || null, online: gente.length, voz, jogando, novas, mencoes,
+    dms: dms.slice(0, 20), ultimas: ultimas.slice(0, 3), eventos });
 });
 
 app.get("/auth/config", (req, res) => {

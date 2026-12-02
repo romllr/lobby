@@ -1318,7 +1318,7 @@ async function fetchResumos() {
       const j = r.ok ? await r.json() : null;
       // fotos com o endereco completo daquele servidor (a tela inicial e um arquivo local)
       const abs = (p) => { if (p?.avatar && p.avatar.startsWith("/")) p.avatar = a.url.replace(/\/$/, "") + p.avatar; };
-      if (j) { for (const v of j.voz || []) v.pessoas.forEach(abs); (j.jogando || []).forEach(abs); for (const d of j.dms || []) abs(d.outro); }
+      if (j) { for (const v of j.voz || []) v.pessoas.forEach(abs); (j.jogando || []).forEach(abs); (j.ultimas || []).forEach(abs); for (const d of j.dms || []) abs(d.outro); for (const k of ["icone", "capa"]) if (typeof j[k] === "string" && j[k].startsWith("/")) j[k] = a.url.replace(/\/$/, "") + j[k]; }
       out[a.key] = j;
     } catch { out[a.key] = null; }
   }));
@@ -1586,20 +1586,16 @@ async function smokeTest(dir) {
       check("aviso de fechar no estilo do app", await js(`return !!document.querySelector(".lui-box")`));
       await shot("1b-aviso-fechar.png");
       await js(`document.querySelector(".lui-box .lui-btn").click()`);
-      await js(`document.querySelector("#dcOpen").click()`);
-      await wait(600);
-      await shot("1c-ponte-discord.png");
-      await js(`document.querySelector("#dcDlg").close()`);
+      await js(`document.querySelector("#codeLink").click()`);
+      await wait(500);
+      check("janela Entrar com código abre na tela inicial", await js(`return document.querySelector("#codeDlg").open`));
+      await shot("1c-entrar-codigo.png");
+      await js(`document.querySelector("#codeDlg").close()`);
       await js(`document.querySelector("#gamesBtn").click()`);
       await wait(1500);
       check("janela de Jogos abre na tela inicial", await js(`return document.querySelector("#gamesDlg").open && document.querySelectorAll("#gmRunning .gm-row").length >= 0`));
       await shot("1e-jogos.png");
       await js(`document.querySelector("#gamesDlg").close()`);
-      await js(`document.querySelector("#kittyOpen").click()`);
-      await wait(700);
-      check("janela da KittyBot com Spotify abre na tela inicial", await js(`return document.querySelector("#kittyDlg").open`));
-      await shot("1d-kitty-spotify.png");
-      await js(`document.querySelector("#kittyDlg").close()`);
       const p = loadPrefs();
       p.profile.nome = "Teste";
       p.profile.tema = { flavor: "mocha", accent: "mauve" };
@@ -2129,10 +2125,19 @@ async function navTest(dir) {
     await until(() => home(`return !document.querySelector("#home").hidden`) && Promise.resolve(activeKey === null));
     check("Início aparece na hora (sem carregar)", activeKey === null && Date.now() - t0 < 1500, (Date.now() - t0) + " ms");
     await bjs(`S.socket.emit("activity", { name: "Stardew Valley", since: Date.now() }); openDm(${JSON.stringify(meUid)}); S.socket.emit("message", { channelId: S.current, text: "oi! bora jogar?" }); 0`);
+    await bjs(`S.socket.emit("message", { channelId: S.channels.find((c) => c.type === "text" && !c.dm).id, text: "alguém topa uma partida às 21h?" }); S.socket.emit("event-create", { title: "Noite do terror", at: Date.now() + 2 * 864e5 }); joinVoice(${JSON.stringify(voz)}); 0`);
+    await wait(2500);
+    await bjs(`S.socket.emit("voice-media", { mic: true, deaf: false, cam: false, screen: true, screenId: "tela-teste" }); 0`);
+    await wait(600);
     await wait(1200);
     await home(`await loadResumos()`);
     await wait(600);
     await shot("n2-inicio-dados.png");
+    // Inicio aprovado (01-12-2026): destaque do servidor + Acontecendo agora
+    const inicio = JSON.parse(await home(`return JSON.stringify({ hero: document.querySelector("#hero")?.textContent || "", sala: document.querySelector("#hnow .hn-card.room")?.textContent || "", tudo: document.querySelector("#hnow")?.textContent || "" })`));
+    check("Início: destaque do servidor com Entrar e quem está na voz", /Entrar no/.test(inicio.hero) && /1 na voz/.test(inicio.hero), inicio.hero.slice(0, 80));
+    check("Início: a sala com a Bia, AO VIVO e transmitindo", /Bia/.test(inicio.sala) && /AO VIVO/.test(inicio.sala) && /transmitindo/.test(inicio.sala), inicio.sala.slice(0, 80));
+    check("Início: últimas mensagens e próximo evento", /partida às 21h/.test(inicio.tudo) && /Noite do terror/.test(inicio.tudo) && /1 vai/.test(inicio.tudo));
     // mesmo molde (01-12-2026): Inicio e servidor tem que ter as colunas nos mesmos lugares, senao o app "pula" ao trocar
     const molde = (sel) => `const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
       return JSON.stringify(Object.fromEntries(Object.entries(${JSON.stringify(sel)}).map(([k, s]) => [k, r(s)])));`;
@@ -2172,6 +2177,13 @@ async function navTest(dir) {
     check("mesmo molde: barra do usuario no mesmo lugar e altura", mesmo("eu", 1) && mesmo("eu", 3));
     check("mesmo molde: primeiro icone da barra no mesmo lugar", mesmo("icone1", 0) && mesmo("icone1", 1));
     check("mesmo molde: faixa de cima da janela igual", mesmo("faixa", 1) && mesmo("faixa", 3));
+    await run(`openChannel(S.channels.find((c) => c.name === "memes").id)`);
+    await run(`Nav.home()`);
+    await until(() => Promise.resolve(activeKey === null));
+    await home(`await loadResumos()`);
+    await home(`document.querySelector("#hnow .hn-card.room .hn-go").click()`);
+    await until(() => run(`return S.current === ${JSON.stringify(voz)}`), 6000);
+    check("Início: Entrar na sala abre o servidor dentro da sala de voz", (await run(`return S.current === ${JSON.stringify(voz)} && V.channel === ${JSON.stringify(voz)}`)) === true);
     B.destroy();
   } catch (e) { console.log("NAV ERRO", e.stack); }
   app.exit(0);
