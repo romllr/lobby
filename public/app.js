@@ -5463,6 +5463,16 @@ const Sfu = {
     const dropped = (st.framesDropped || 0) - (s.prevDropped ?? st.framesDropped ?? 0);
     const freezes = (st.freezeCount || 0) - (s.prevFreeze ?? st.freezeCount ?? 0);
     s.prevDropped = st.framesDropped || 0; s.prevFreeze = st.freezeCount || 0;
+    // 02-12-2026: "quando passo o mouse em cima da live o FPS trava". Nao reproduz aqui (60 FPS com e sem o vidro
+    // desfocado dos controles): registra o FPS antes e depois do mouse entrar/sair, para achar a causa no PC de quem ve
+    const hover = !!tile?.matches?.(":hover");
+    if (s.hover == null) s.hover = hover;
+    if (hover !== s.hover) { s.hoverLog = { para: hover ? "entrou" : "saiu", antes: Math.round(s.lastFps ?? fps), jogAntes: s.lastDropped ?? 0, n: 0, fps: [], jog: 0, trav: 0 }; s.hover = hover; }
+    else if (s.hoverLog && s.hoverLog.n < 3) {
+      const h = s.hoverLog; h.n++; h.fps.push(Math.round(fps)); h.jog += dropped; h.trav += freezes;
+      if (h.n === 3) diag("rx-hover", { mouse: h.para, fpsAntes: h.antes, fpsDepois: h.fps.join("/"), jogadosAntes: h.jogAntes, jogadosDepois: h.jog, travadas: h.trav, alt: st.frameHeight || 0, decodificador: st.decoderImplementation || "?" });
+    }
+    s.lastFps = fps; s.lastDropped = dropped;
     const step = rxQualityStep(s, { fps, dropped, freezes }, now);
     if (step) {
       try { s.pub.setVideoQuality(step === "LOW" ? this.lib.VideoQuality.LOW : this.lib.VideoQuality.HIGH); } catch {}
