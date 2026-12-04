@@ -143,11 +143,21 @@ const KittyMusic = (() => {
     } catch {}
     return [expectedPos(m), dur];
   }
+  // progresso de um canal (card de toca-discos da Sala do DJ): posicao pelo horario do servidor e a duracao do player
+  function progress(ch) {
+    const m = state.get(ch);
+    if (!m?.current) return [0, 0];
+    let dur = 0;
+    try {
+      if (loaded?.itemId === m.current.id && loaded.kind === "yt") dur = loaded.player.getDuration?.() || 0;
+      if (loaded?.itemId === m.current.id && loaded.kind === "file") dur = loaded.player.duration || 0;
+    } catch {}
+    return [expectedPos(m), isFinite(dur) ? dur : 0];
+  }
   const fmt = (s) => (isFinite(s) && s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
 
   // painel "tocando agora" (acima do aviso de voz conectada)
   function render() {
-    renderDj();
     const m = V.channel && listenKey() === V.channel ? state.get(V.channel) : null;
     const box = $("#kittyPanel");
     box.hidden = !m?.current;
@@ -163,11 +173,6 @@ const KittyMusic = (() => {
     const m = mine();
     if (!m?.current) return;
     const [pos, dur] = position();
-    if (djChannel()) {
-      $("#djTime").textContent = fmt(pos);
-      $("#djDur").textContent = dur ? fmt(dur) : "--:--";
-      $("#djProg").style.setProperty("--p", dur ? Math.min(1, pos / dur) : 0);
-    }
     $("#kittyTime").textContent = dur ? `${fmt(pos)} / ${fmt(dur)}` : fmt(pos);
     $("#kittyBar").style.width = dur ? Math.min(100, (pos / dur) * 100) + "%" : "0%";
   }
@@ -191,64 +196,8 @@ const KittyMusic = (() => {
     if (link && link.trim()) cmd("/tocar " + link.trim());
   };
 
-  // ---------- player da Sala do DJ (fica no topo do chat) ----------
+  // Sala do DJ: votos para pular (o card de vinil no chat mostra; o player do topo saiu no beta-ui item 1)
   const djMeta = new Map(); // canal -> { votes: [uid], need }
-  // letreiro do visor: o texto passa da direita para a esquerda, em loop (duas copias para nao ter pulo)
-  function setMarquee(text) {
-    const box = $("#djTitle");
-    const t = String(text || "").toUpperCase();
-    if (box.dataset.text === t) return;
-    box.dataset.text = t;
-    box.innerHTML = "";
-    const run = el("span", "amp-run");
-    for (let k = 0; k < 2; k++) run.append(el("span", null, t + "  ***  "));
-    run.style.setProperty("--amp-dur", Math.max(8, Math.round(t.length * 0.32)) + "s");
-    box.append(run);
-  }
-  function renderDj() {
-    const ch = djChannel();
-    const bar = $("#djBar");
-    bar.hidden = !ch;
-    if (!ch) return;
-    const m = state.get(ch);
-    bar.classList.toggle("idle", !m?.current);
-    bar.classList.toggle("paused", !!m?.pausedAt);
-    $("#djVol").value = audioCfg().musicVol ?? 60;
-    $("#djVolIcon").className = "ph-bold " + ((audioCfg().musicVol ?? 60) == 0 ? "ph-speaker-slash" : (audioCfg().musicVol ?? 60) < 45 ? "ph-speaker-low" : "ph-speaker-high");
-    if (!m?.current) {
-      setMarquee("NADA TOCANDO · COLE UM LINK DO YOUTUBE, SOUNDCLOUD OU SPOTIFY AQUI NO CHAT");
-      $("#djSub").textContent = "esperando um pedido";
-      $("#djTime").textContent = "--:--";
-      $("#djDur").textContent = "--:--";
-      $("#djQueue").textContent = "0";
-      $("#djArt").src = "/kittybot.svg";
-      $("#djArt").classList.add("kitty");
-      return;
-    }
-    const it = m.current;
-    setMarquee(`${it.title}${it.author ? " - " + it.author : ""}`);
-    $("#djTitle").title = it.title;
-    $("#djSub").textContent = `pedido por ${it.by}`;
-    $("#djQueue").textContent = String(m.queue.length);
-    const thumb = it.thumb || (it.kind === "yt" && it.vid ? `https://i.ytimg.com/vi/${it.vid}/mqdefault.jpg` : "");
-    $("#djArt").src = thumb || "/kittybot.svg";
-    $("#djArt").classList.toggle("kitty", !thumb);
-    const isMine = it.byUid && it.byUid === S.me?.uid;
-    const pb = $("#djPause");
-    pb.hidden = !isMine;
-    pb.innerHTML = m.pausedAt ? '<i class="ph-fill ph-play"></i><span>Tocar</span>' : '<i class="ph-fill ph-pause"></i><span>Pausar</span>';
-    pb.title = m.pausedAt ? "Continuar" : "Pausar (só quem pediu)";
-    const meta = djMeta.get(ch) || { votes: [], need: 1 };
-    const voted = meta.votes.includes(S.me?.uid);
-    const sk = $("#djSkip");
-    sk.classList.toggle("on", voted);
-    sk.title = isMine ? "Pular a sua música" : voted ? "Remover meu voto" : "Votar para pular";
-    $("#djVotes").textContent = isMine ? "Pular" : `${meta.votes.length}/${meta.need}`;
-  }
-  $("#djPause").onclick = () => S.socket.emit("dj-pause", { channelId: djChannel() });
-  $("#djSkip").onclick = () => S.socket.emit("dj-skip", { channelId: djChannel() });
-  $("#djVol").oninput = (e) => { saveAudio({ musicVol: Number(e.target.value) }); applyVolume(); renderDj(); };
-  $("#djVolIcon").onclick = (e) => { e.preventDefault(); const v = audioCfg().musicVol ?? 60; saveAudio({ musicVol: v > 0 ? 0 : 60 }); applyVolume(); renderDj(); };
   // abriu/saiu de um canal: avisa o servidor (conta quem esta ouvindo) e troca o que toca
   let watching = null;
   function onChannel() {
@@ -262,7 +211,7 @@ const KittyMusic = (() => {
   syncTimer = setInterval(() => { if (mine()?.current) sync(); }, 4000);
 
   // saiu da sala / entrou em outra / mudou o ensurdecer: acerta o player
-  return { onState, sync: () => { sync(true); render(); }, render, state, applyVolume, onChannel };
+  return { onState, sync: () => { sync(true); render(); }, render, state, applyVolume, onChannel, progress, djMeta };
 })();
 
 // deixa o player visivel para o app.js (const no topo nao vira window.KittyMusic)

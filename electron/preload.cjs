@@ -5,6 +5,9 @@ const isLocal = location.protocol === "file:";
 // Paginas do chat (inclusive de servidores de amigos): voltar, perfil e senha salva DESTE servidor.
 const api = {
   voltar: () => ipcRenderer.send("voltar"),
+  // "Transmitir tela" como no Discord: a pagina lista as telas/janelas e diz qual escolheu (sem o seletor separado)
+  shareSources: () => ipcRenderer.invoke("share:sources"),
+  sharePreset: (id) => ipcRenderer.invoke("share:preset", id),
   // feedback e janela de erro (02-12-2026): o texto vai para o servidor do Lobby; erroAcao so vale na janela de erro
   feedbackSend: (p) => ipcRenderer.invoke("feedback:send", p),
   erroAcao: (acao) => ipcRenderer.send("erro:acao", acao),
@@ -31,6 +34,7 @@ const api = {
   centralInfo: () => ipcRenderer.invoke("central:info"), // so responde para o Inicio
   onCentralOpen: (fn) => ipcRenderer.on("central:open", (_e, a) => fn(a)),
   centralUnread: (list) => ipcRenderer.send("central:unread", list),
+  unreadCount: (n) => ipcRenderer.send("unread:count", Number(n) || 0), // nao lidas desta pagina (titulo e barra de tarefas)
   onNavRefresh: (fn) => ipcRenderer.on("nav:refresh", () => fn()),
   voiceJoined: () => ipcRenderer.send("voice:joined"),
   onLeaveVoice: (fn) => ipcRenderer.on("nav:leave-voice", () => fn()),
@@ -39,7 +43,7 @@ const api = {
   onVoiceState: (fn) => ipcRenderer.on("voice:state", (_e, st) => fn(st)),
   voiceLeave: () => ipcRenderer.send("voice:leave-req"),
   onVoiceLeaveReq: (fn) => ipcRenderer.on("voice:leave-req", () => fn()),
-  voiceOpen: () => ipcRenderer.invoke("voice:open"),
+  voiceOpen: (o) => ipcRenderer.invoke("voice:open", { soundboard: !!o?.soundboard }),
   voiceGet: () => ipcRenderer.invoke("voice:get"),
   getProfile: () => ipcRenderer.invoke("profile:get"),
   setProfile: (patch) => ipcRenderer.invoke("profile:set", patch),
@@ -50,6 +54,9 @@ const api = {
   updateInfo: () => ipcRenderer.invoke("update:info"),
   updateGo: () => ipcRenderer.invoke("update:go"),
   onUpdateAvailable: (fn) => ipcRenderer.on("update:available", (_e, u) => fn(u)),
+  // versao nova pronta e fora de call: o Lobby reinicia sozinho em N s (null = cancelou, entrou numa call)
+  onUpdateForcing: (fn) => { ipcRenderer.on("update:forcing", (_e, s) => fn(s)); ipcRenderer.invoke("update:forca").then((s) => s != null && fn(s)).catch(() => {}); },
+  updateApplyNow: () => ipcRenderer.invoke("update:aplicar"),
   steamRun: (appid) => ipcRenderer.invoke("steam:run", appid),
   getLogin: () => ipcRenderer.invoke("login:get"),
   saveLogin: (data) => ipcRenderer.invoke("login:save", data),
@@ -59,6 +66,7 @@ const api = {
   closeShown: () => ipcRenderer.send("ui:close-shown"),
   answerClose: (yes) => ipcRenderer.send("ui:close-answer", !!yes),
   onActivity: (fn) => { ipcRenderer.on("activity", (_e, a) => fn(a)); ipcRenderer.send("activity:ready"); },
+  onSpotify: (fn) => { ipcRenderer.on("spotify", (_e, s) => fn(s)); ipcRenderer.send("spotify:ready"); },
   // atalhos que funcionam com o app minimizado (microfone/som)
   setGlobalKeys: (list) => ipcRenderer.send("keys:global", list),
   updateNow: () => ipcRenderer.invoke("update:now"),

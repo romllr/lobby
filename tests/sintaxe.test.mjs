@@ -14,7 +14,7 @@ const confere = (arquivo, nome) => {
   try { execFileSync(process.execPath, ["--check", arquivo], { stdio: "pipe" }); console.log("  ok   " + nome); }
   catch (e) { fails++; console.log("  FALHA " + nome + "\n" + String(e.stderr || e.message).split("\n").slice(0, 6).join("\n")); }
 };
-for (const f of ["server.js", "central.js", "bridge.js", "atalho.js", "electron/main.mjs", "electron/preload.cjs", "electron/games.mjs", "public/app.js", "public/theme.js", "public/music.js", "public/ui-dialog.js"]) {
+for (const f of ["server.js", "central.js", "bridge.js", "atalho.js", "electron/main.mjs", "electron/preload.cjs", "electron/games.mjs", "public/app.js", "public/theme.js", "public/music.js", "public/canais.js", "public/ui-dialog.js"]) {
   if (fs.existsSync(path.join(ROOT, f))) confere(path.join(ROOT, f), f);
 }
 for (const f of fs.readdirSync(path.join(ROOT, "electron")).filter((x) => x.endsWith(".html"))) {

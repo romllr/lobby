@@ -59,8 +59,12 @@ try {
   await p.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
   // configuracoes > perfil
   await p.evaluate(() => openSettings());
-  v = await ver("#setColors");
-  ok(v.prontas === 5 && v.rodaNoFim && v.cores[0] === "#123456", "cor do nome: 5 + roda, com o mesmo historico da entrada");
+  // estilo do nome V2 (04-12-2026): sem cores prontas; o pincel abre a janelinha do Lobby, com os Recentes da entrada
+  await p.click("#nsBrush");
+  await p.waitForSelector(".lc-pop .lc-rec");
+  const rec = await p.evaluate(() => [...document.querySelectorAll(".lc-pop .lc-rec button")].map((b) => b.title));
+  ok(rec[0] === "#123456", "cor do nome: a janelinha do pincel traz o mesmo historico da entrada (" + rec.join(" ") + ")");
+  await p.keyboard.press("Escape");
   v = await ver("#pcBgs");
   ok(v.prontas === 5 && v.rodaNoFim, "cor do perfil: 5 + roda");
   await roda("#pcBgs", "#224466");

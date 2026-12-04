@@ -62,7 +62,8 @@ app.whenReady().then(async () => {
     await run(`openSettings(); document.querySelector('#settings .tabs button[data-pane="atalhos"]').click()`);
     await wait(400);
     const idx = await run(`return [...document.querySelectorAll("#kbList .kb-row")].findIndex((r) => r.textContent.includes("membros"))`);
-    const [x, y] = JSON.parse(await run(`const b = document.querySelectorAll("#kbList .kb-row")[${idx}].querySelector(".kb-cap").getBoundingClientRect(); return JSON.stringify([b.x + b.width / 2, b.y + b.height / 2])`));
+    const [x, y, y0, h] = JSON.parse(await run(`const c = document.querySelectorAll("#kbList .kb-row")[${idx}].querySelector(".kb-cap"); const y0 = Math.round(c.getBoundingClientRect().y); c.scrollIntoView({ block: "center" }); const b = c.getBoundingClientRect(); return JSON.stringify([b.x + b.width / 2, b.y + b.height / 2, y0, innerHeight])`));
+    console.log(`  (linha do atalho estava em y=${y0} numa janela de ${h}px; rolou ate ela como uma pessoa faria)`);
     for (const type of ["mousePressed", "mouseReleased"]) await cdp(page, "Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     await wait(300);
     ok((await run(`return kbRecording`)) === "members", "clicar no atalho entra em gravacao");

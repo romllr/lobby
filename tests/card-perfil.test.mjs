@@ -52,58 +52,126 @@ try {
   await ro.evaluate((u) => { const r = S.roles.roles.find((x) => x.name === "Moderadora"); S.socket.emit("member-role", { uid: u, roleId: r.id, on: true }); }, biaUid);
   await ro.waitForTimeout(600);
 
-  // card pequeno: clique de verdade no nome da Bia na lista de membros
+  // beta-ui item 6 (03-12-2026): Bia jogando agora e com 3 jogos favoritos; Ro com 1
+  await bia.evaluate(() => new Promise((ok) => S.socket.emit("profile", { perfil: { ...(S.me.perfil || {}), favs: [{ appid: 1086940, nome: "Baldur's Gate 3" }, { appid: 1245620, nome: "ELDEN RING" }, { appid: 413150, nome: "Stardew Valley" }, { appid: 730, nome: "quarto (o servidor corta)" }] } }, ok)));
+  await bia.evaluate(() => S.socket.emit("activity", { type: "playing", name: "Stardew Valley", since: Date.now() - 72 * 60000 }));
+  await ro.waitForTimeout(600);
+  ok(await ro.evaluate(() => { const f = Object.values(S.profiles).find((p) => p.name === "Bia")?.perfil?.favs || []; return f.length === 3 && f[0].appid === 1086940; }), "o servidor guarda ate 3 jogos favoritos, na ordem");
+
+  // card compacto C: clique de verdade no nome da Bia na lista de membros
   const member = ro.locator(".members .member, #members .member, .mem-row").filter({ hasText: "Bia" }).first();
   await member.click();
-  await ro.waitForSelector(".ucard.lbc", { timeout: 4000 });
-  await ro.waitForTimeout(700);
+  await ro.waitForSelector(".ucard.lbc.c5", { timeout: 4000 });
+  await ro.waitForTimeout(900);
   const c = await ro.evaluate(() => {
-    const card = document.querySelector(".ucard.lbc");
-    const box = card.querySelector(".lc-box");
+    const card = document.querySelector(".ucard.lbc.c5");
+    const r = card.getBoundingClientRect();
     const cover = card.querySelector(".lbc-cover").getBoundingClientRect();
     const av = card.querySelector(".lc-av").getBoundingClientRect();
-    const heads = [...box.querySelectorAll(".lc-h")].map((h) => h.textContent.trim().toLowerCase());
-    return { heads, grad: card.querySelector(".lbc-cover").classList.contains("grad"), avOverCover: av.top < cover.bottom && av.bottom > cover.bottom,
-      round: getComputedStyle(card.querySelector(".lc-av")).borderRadius, bubble: !!card.querySelector(".lc-bubble-st"), dm: !!card.querySelector(".lc-dm input"),
-      bubbleBeside: (() => { const r = card.querySelector(".lc-bubble-st")?.getBoundingClientRect(); return !!r && r.left >= av.right - 4 && r.top < av.bottom && r.bottom > cover.bottom - 4; })(),
-      gapAfterName: card.querySelector(".lc-box").getBoundingClientRect().top - card.querySelector(".lc-id").getBoundingClientRect().bottom,
-      overflow: card.scrollWidth > card.clientWidth + 1, inView: card.getBoundingClientRect().bottom <= innerHeight && card.getBoundingClientRect().right <= innerWidth };
+    const bub = card.querySelector(".lc-bubble-st")?.getBoundingClientRect();
+    const heads = [...card.querySelectorAll(".c5-h")].map((h) => h.textContent.trim().toLowerCase());
+    const secs = [...card.querySelector(".c5-in").children].map((x) => x.getBoundingClientRect());
+    const gaps = secs.slice(1).map((s, i) => Math.round(s.top - secs[i].bottom));
+    return { w: Math.round(r.width), h: Math.round(r.height), heads, grad: card.querySelector(".lbc-cover").classList.contains("grad"), avOverCover: av.top < cover.bottom && av.bottom > cover.bottom,
+      avW: Math.round(av.width), round: getComputedStyle(card.querySelector(".lc-av")).borderRadius, bubbleBeside: !!bub && bub.left >= av.right && bub.bottom <= av.bottom + 1,
+      favs: !!card.querySelector(".gcov.big, .r3-fav3"), play: card.querySelector(".c5-play-t b")?.textContent || "", dm: !!card.querySelector(".c5-acts .lc-dm input"), gaps,
+      overflow: card.scrollWidth > card.clientWidth + 1, inView: r.bottom <= innerHeight && r.right <= innerWidth };
   });
+  ok(c.w === 360, "card compacto com 360 px de largura (" + c.w + ")");
+  ok(c.h <= 560, "card compacto curto (" + c.h + " px de altura; antes ~850)");
   ok(c.grad, "capa em degrade na cor da pessoa (sem capa enviada)");
-  ok(c.avOverCover, "foto por cima da borda da capa");
-  ok(c.round === "50%", "foto redonda (" + c.round + ")");
-  ok(c.bubble && c.bubbleBeside, "balao com a frase de status ao lado da foto");
-  ok(c.gapAfterName >= 12 && c.gapAfterName <= 24, "caixa logo embaixo do nome (espaco " + Math.round(c.gapAfterName) + " px)");
-  ok(["sobre mim", "membro desde", "cargos", "nota"].every((h) => c.heads.includes(h)), "Sobre mim, Membro desde, Cargos e Nota numa caixa so: " + c.heads.join(", "));
-  ok(c.dm, "campo Mandar mensagem embaixo");
+  ok(c.avOverCover && c.avW >= 96 && c.avW <= 110 && c.round === "50%", `foto redonda de 96 px por cima da borda da capa (${c.avW}px, ${c.round})`);
+  ok(c.bubbleBeside, "recado num balao ao lado da foto");
+  ok(c.heads.join() === "jogando agora,membro desde,cargos", "blocos com titulo: " + c.heads.join(", "));
+  ok(c.play === "Stardew Valley", "jogando agora: " + c.play);
+  ok(!c.favs, "sem jogos favoritos no card compacto (ficam so no perfil completo)");
+  ok(c.dm, "campo de mensagem embaixo, depois de uma linha");
+  ok(c.gaps.every((g) => g === 16), "respiro de 16 px entre os blocos: " + c.gaps.join(", "));
   ok(!c.overflow && c.inView, "nada sai do card e o card cabe na tela");
-  if (SHOTS) { const b = await ro.locator(".ucard.lbc").boundingBox(); await ro.screenshot({ path: path.join(SHOTS, "v1-card.png"), clip: { x: Math.max(0, b.x - 16), y: Math.max(0, b.y - 16), width: b.width + 32, height: b.height + 32 } }); }
+  if (SHOTS) { const b = await ro.locator(".ucard.lbc.c5").boundingBox(); await ro.screenshot({ path: path.join(SHOTS, "c5-card-outro.png"), clip: { x: Math.max(0, b.x - 16), y: Math.max(0, b.y - 16), width: b.width + 32, height: b.height + 32 } }); }
 
-  // perfil completo: clique na foto do card
+  // perfil completo R3/E2: clique na foto do card
   await ro.click(".ucard.lbc .lc-av");
-  await ro.waitForSelector(".ucard.big.lbp2", { timeout: 4000 });
-  await ro.waitForTimeout(800);
+  await ro.waitForSelector(".ucard.big.r3", { timeout: 4000 });
+  await ro.waitForTimeout(1200);
   const b = await ro.evaluate(() => {
-    const card = document.querySelector(".ucard.big.lbp2");
-    const cols = card.querySelector(".lbp-cols");
-    const kids = [...cols.children].map((x) => x.getBoundingClientRect());
+    const card = document.querySelector(".ucard.big.r3");
+    const two = card.querySelector(".r3-two");
+    const kids = [...two.children].map((x) => x.getBoundingClientRect());
+    const strip = card.querySelector(".r3-strip");
+    const favs = [...card.querySelectorAll(".r3-fav .gcov.big")].map((x) => Math.round(x.getBoundingClientRect().width));
+    const hd = card.querySelector(".r3-l1");
     return { twoCols: kids.length === 2 && kids[0].right <= kids[1].left + 1 && Math.abs(kids[0].top - kids[1].top) < 4,
-      left: [...cols.querySelector(".lbp-box").querySelectorAll(".lc-h")].map((h) => h.textContent.trim().toLowerCase()),
-      tabs: [...card.querySelectorAll(".lbp-tabs button")].map((x) => x.textContent), msg: !!card.querySelector(".lbp-btn.primary"),
-      coverW: card.querySelector(".lbp-cover").getBoundingClientRect().width, cardW: card.clientWidth,
-      overflow: card.scrollWidth > card.clientWidth + 1 };
+      strip: strip ? [...strip.querySelectorAll(".r3-chip span")].map((s) => s.textContent) : [], stripRoles: !!strip?.querySelector(".lc-tags"),
+      vr: strip?.querySelectorAll(".r3-vr").length || 0, state: hd.querySelector(".r3-state")?.textContent || "", favs, favNames: [...card.querySelectorAll(".r3-fav b")].map((x) => x.textContent),
+      now: card.querySelector(".r3-now-t b")?.textContent || "", nowH: Math.round(card.querySelector(".r3-now")?.getBoundingClientRect().height || 0),
+      about: [...card.querySelectorAll(".r3-left .r3-lbl, .r3-left .lc-h")].map((x) => x.textContent.trim().toLowerCase()),
+      msg: [...card.querySelectorAll(".r3-glass")].some((x) => x.textContent.includes("Mensagem")),
+      coverW: card.querySelector(".lbp-cover").getBoundingClientRect().width, cardW: card.clientWidth, overflow: card.scrollWidth > card.clientWidth + 1 };
   });
   ok(b.twoCols, "perfil completo em duas colunas lado a lado");
-  ok(["sobre mim", "membro desde", "cargos", "nota"].every((h) => b.left.includes(h)), "coluna fixa: " + b.left.join(", "));
-  ok(b.tabs.join() === "Atividade,Fotos", "abas: " + b.tabs.join(", "));
-  ok(b.msg, "botao Mensagem");
+  ok(b.state === "Online", "cabecalho: nome + Online (" + b.state + ")");
+  ok(b.stripRoles && b.vr === 2 && /^Desde \d/.test(b.strip[0] || "") && /mensage/.test(b.strip[1] || ""), "faixa: cargos | desde | mensagens: " + b.strip.join(" | "));
+  ok(b.favs.length === 3 && b.favs.every((w) => w === 104), "3 favoritos com capas de 104 px: " + b.favs.join(", "));
+  ok(b.favNames.join() === "Baldur's Gate 3,ELDEN RING,Stardew Valley", "favoritos na ordem escolhida: " + b.favNames.join(", "));
+  ok(b.now === "Stardew Valley" && b.nowH <= 96, `Jogando agora numa faixa fina (${b.nowH}px)`);
+  ok(b.about.includes("sobre mim") && b.about.includes("nota"), "Sobre mim e Nota embaixo do Jogando agora: " + b.about.join(", "));
+  ok(b.msg, "botao Mensagem no canto da capa");
   ok(Math.abs(b.coverW - b.cardW) < 2, "capa ocupa a largura toda");
   ok(!b.overflow, "nada sai para os lados");
-  if (SHOTS) { const bb = await ro.locator(".ucard.big.lbp2").boundingBox(); await ro.screenshot({ path: path.join(SHOTS, "v1-perfil.png"), clip: { x: bb.x - 16, y: Math.max(0, bb.y - 16), width: bb.width + 32, height: Math.min(bb.height + 32, 820) } }); }
-  await ro.click(".lbp-tabs button:has-text('Fotos')");
-  ok(await ro.isVisible(".lbp2 .lbp-pane:not([hidden]) .lc-empty"), "aba Fotos troca o conteudo");
+  if (SHOTS) { const bb = await ro.locator(".ucard.big.r3").boundingBox(); await ro.screenshot({ path: path.join(SHOTS, "r3-perfil-outro.png"), clip: { x: bb.x - 16, y: Math.max(0, bb.y - 16), width: bb.width + 32, height: Math.min(bb.height + 32, 820) } }); }
   await ro.keyboard.press("Escape");
   ok(await ro.isHidden(".ucard.big"), "Esc fecha o perfil");
+
+  // o meu: card compacto com Editar + Online lado a lado; perfil completo com Editar perfil e "editar" nos favoritos
+  await bia.evaluate(() => document.querySelector(".me-panel #meAvatar").click());
+  await bia.waitForSelector(".ucard.lbc.c5.me", { timeout: 4000 });
+  await bia.waitForTimeout(600);
+  const mine = await bia.evaluate(() => {
+    const card = document.querySelector(".ucard.c5.me");
+    const a = card.querySelector(".c5-acts");
+    const k = [...a.children].map((x) => x.getBoundingClientRect());
+    return { two: k.length === 2 && Math.abs(k[0].top - k[1].top) < 2 && Math.abs(k[0].height - 40) < 1 && Math.abs(k[1].height - 40) < 1, txt: a.textContent };
+  });
+  ok(mine.two && /Editar/.test(mine.txt) && /Online/.test(mine.txt), "meu card: Editar e Online lado a lado, 40 px (" + mine.txt + ")");
+  if (SHOTS) { const bb = await bia.locator(".ucard.c5.me").boundingBox(); await bia.screenshot({ path: path.join(SHOTS, "c5-card-meu.png"), clip: { x: Math.max(0, bb.x - 16), y: Math.max(0, bb.y - 16), width: bb.width + 32, height: bb.height + 32 } }); }
+  await bia.click(".ucard.c5.me .lc-av");
+  await bia.waitForSelector(".ucard.big.r3.me", { timeout: 4000 });
+  await bia.waitForTimeout(1200);
+  ok(await bia.evaluate(() => { const c = document.querySelector(".ucard.r3.me"); return /Editar perfil/.test(c.querySelector(".r3-edit")?.textContent || "") && !!c.querySelector(".r3-l1 .st-pick") && !!c.querySelector(".r3-link"); }), "meu perfil completo: Editar perfil no canto, Online para trocar e 'editar' nos favoritos");
+  if (SHOTS) { const bb = await bia.locator(".ucard.big.r3").boundingBox(); await bia.screenshot({ path: path.join(SHOTS, "r3-perfil-meu.png"), clip: { x: bb.x - 16, y: Math.max(0, bb.y - 16), width: bb.width + 32, height: Math.min(bb.height + 32, 820) } }); }
+  await bia.keyboard.press("Escape");
+
+  // editor: buscar e adicionar jogo (resultado de busca simulado: sem depender da internet)
+  await bia.evaluate(() => { openSettings(); showPane("perfil"); });
+  await bia.waitForTimeout(500);
+  const ed = await bia.evaluate(() => ({ n: document.querySelectorAll("#pcFavs .pc-fav").length, full: document.querySelector("#pcFavSearch").disabled }));
+  ok(ed.n === 3 && ed.full, "editor mostra os 3 favoritos e trava a busca com 3");
+  await bia.click("#pcFavs .pc-fav:nth-child(3) .pc-x");
+  await bia.evaluate(() => { const emit = S.socket.emit.bind(S.socket); S.socket.emit = (ev, ...a) => (ev === "steam-search" ? a[a.length - 1]([{ appid: 1145360, nome: "Hades" }]) : emit(ev, ...a)); });
+  await bia.fill("#pcFavSearch", "hades");
+  await bia.waitForSelector("#pcFavRes .pc-fav-hit", { timeout: 3000 });
+  // bug 03-12-2026: a capa do resultado ficava com 240 x 360 px (pegava o "flex: 1" do nome)
+  const hit = await bia.evaluate(() => { const r = document.querySelector("#pcFavRes .pc-fav-hit .gcov").getBoundingClientRect(), h = document.querySelector("#pcFavRes .pc-fav-hit").getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(h.height) }; });
+  ok(hit.w <= 32 && hit.h <= 64, `resultado da busca de jogo pequeno (capa ${hit.w}px, linha ${hit.h}px)`);
+  ok(await bia.evaluate(() => ![...document.querySelectorAll("#settings .pf-form .sg-l b")].some((b) => b.textContent.trim() === "Fotos" && b.getClientRects().length)), "editor sem a parte de Fotos (tirada a pedido)");
+  await bia.click("#pcFavRes .pc-fav-hit");
+  ok(await bia.evaluate(() => draft.perfil.favs.map((f) => f.nome).join()) === "Baldur's Gate 3,ELDEN RING,Hades", "tirar e adicionar pela busca");
+  // bug 03-12-2026: com a busca aberta, tirar um jogo deixava o ✓ nele (parecia ainda escolhido)
+  await bia.click("#pcFavs .pc-fav:nth-child(3) .pc-x");
+  await bia.fill("#pcFavSearch", "hades");
+  await bia.waitForSelector("#pcFavRes .pc-fav-hit", { timeout: 3000 });
+  await bia.click("#pcFavRes .pc-fav-hit");
+  await bia.evaluate(() => { document.querySelector("#pcFavRes").hidden = false; }); // resultado ainda na tela
+  await bia.evaluate(() => { const r = document.querySelector("#pcFavRes"); if (!r.querySelector(".pc-fav-hit")) { const b = el("button", "pc-fav-hit"); b.dataset.appid = "1145360"; b.disabled = true; b.append(el("span"), el("i", "ph ph-check")); r.append(b); } });
+  await bia.click("#pcFavs .pc-fav:nth-child(3) .pc-x");
+  const back = await bia.evaluate(() => { const b = document.querySelector('#pcFavRes .pc-fav-hit[data-appid="1145360"]'); return { dis: b.disabled, ic: b.querySelector(":scope > i").className }; });
+  ok(!back.dis && /ph-plus/.test(back.ic), "tirar um jogo volta o + no resultado da busca");
+  await bia.fill("#pcFavSearch", "hades");
+  await bia.waitForSelector('#pcFavRes .pc-fav-hit:not(:disabled)', { timeout: 3000 });
+  await bia.click("#pcFavRes .pc-fav-hit");
+  if (SHOTS) { const bb = await bia.locator("#settings .pf-form").boundingBox(); await bia.screenshot({ path: path.join(SHOTS, "editor-favs.png"), clip: { x: bb.x, y: Math.max(0, bb.y + bb.height - 420), width: bb.width, height: 420 } }); }
+  await bia.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
   // animacoes de nome novas (01-12-2026, escolha dela): Degrade correndo e Estrelinhas
   const nomeDaBia = () => ro.evaluate(() => {
     const n = [...document.querySelectorAll(".members li.member .nick")].find((x) => x.textContent.includes("Bia"));
@@ -120,7 +188,7 @@ try {
   await ro.waitForTimeout(600);
   nb = await nomeDaBia();
   ok(nb && /a-sparkle/.test(nb.cls) && nb.sp === 3, "Estrelinhas: 3 estrelinhas em volta do nome: " + JSON.stringify(nb));
-  ok(await bia.evaluate(() => [...document.querySelectorAll('input[name="nsAnim"]')].map((i) => i.value).join()) === "none,shimmer,rainbow,glow,wave,breathe,flow,sparkle", "editor de perfil lista as 2 animacoes novas");
+  ok(await bia.evaluate(() => NS_ANIMS.map((a) => a[0]).join()) === "none,shimmer,rainbow,glow,wave,breathe,flow,sparkle", "editor de perfil lista as 2 animacoes novas");
   await bia.evaluate(() => new Promise((ok) => S.socket.emit("profile", { style: { anim: "inventada" } }, ok)));
   await ro.waitForTimeout(400);
   nb = await nomeDaBia();
@@ -168,6 +236,28 @@ try {
   for (let i = 0; i < 8; i++) { vistos.add(await quadro()); await ro.waitForTimeout(90); }
   ok(vistos.size >= 2, `capa em GIF continua se mexendo em letrinhas (${vistos.size} desenhos diferentes em 0,7 s)`);
   // o meu proprio card (painel de baixo) continua com os botoes de editar
+
+  // espacamento (03-12-2026, "espacamento ruim"): menu de status, rotulo -> valor no cartao, previa longe do X
+  await ro.keyboard.press("Escape");
+  await ro.setViewportSize({ width: 1366, height: 768 });
+  await ro.evaluate(() => { document.querySelectorAll(".ucard, .st-menu").forEach((e) => e.remove()); openUserCard(null, S.me.uid, S.me); });
+  await ro.waitForTimeout(400);
+  await ro.locator(".st-pick").first().click();
+  await ro.waitForTimeout(300);
+  const stm = await ro.evaluate(() => { const its = [...document.querySelectorAll(".st-menu .st-item")].map((i) => i.getBoundingClientRect()); const pad = parseFloat(getComputedStyle(document.querySelector(".st-menu .st-item")).paddingTop); return { pad, gaps: its.slice(1).map((r, i) => Math.round(r.top - its[i].bottom)) }; });
+  ok(stm.pad >= 8 && stm.gaps.every((g) => g >= 4), `menu de status com respiro entre Online/Ausente/Invisível (padding ${stm.pad}px, entre eles ${stm.gaps.join("/")}px)`);
+  await ro.keyboard.press("Escape");
+  await ro.evaluate(() => { document.querySelectorAll(".ucard, .st-menu").forEach((e) => e.remove()); openSettings(); showPane("perfil"); });
+  await ro.waitForTimeout(500);
+  const pv = await ro.evaluate(() => {
+    document.querySelector("#settings .set-main").scrollTop = 99999;
+    const c = document.querySelector("#pfCard .ucard").getBoundingClientRect(), x = document.querySelector("#settings .set-close button").getBoundingClientRect();
+    const sec = document.querySelector("#pfCard .lc-sec"), h = sec.querySelector(".c5-h").getBoundingClientRect(), v = sec.children[1].getBoundingClientRect();
+    return { lado: Math.round(x.left - c.right), sobre: c.right > x.left && c.top < x.bottom, rot: Math.round(v.top - h.bottom) };
+  });
+  ok(!pv.sobre && pv.lado >= 16, `prévia do perfil longe do X de fechar (${pv.lado}px)`);
+  ok(pv.rot === 8, `cartão: rótulo -> valor com 8px (${pv.rot}px)`);
+  await ro.evaluate(() => document.querySelector("#settings").close());
   ok(ro.errs.length === 0 && bia.errs.length === 0, "sem erros na pagina" + (ro.errs.length ? ": " + ro.errs.join(" | ") : ""));
 } catch (e) { ok(false, "erro no teste: " + e.stack); }
 finally {

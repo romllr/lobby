@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SHOTS = process.env.SHOTS || "";
 const PW = process.env.PLAYWRIGHT_PATH || path.join(os.homedir(), "motion-studio/node_modules/playwright/index.js");
 const pwMod = await import(pathToFileURL(PW).href);
 const { chromium } = pwMod.default ?? pwMod;
@@ -99,19 +100,18 @@ try {
   await ro.waitForTimeout(400);
   const marcado = await ro.evaluate(() => new Promise((ok) => S.socket.emit("feedback-list", (r) => ok(r.itens[0].feito))));
   ok(marcado === true, "Resolvido fica salvo");
-  // ---- janela de Novidades ----
-  await ro.evaluate(() => { document.querySelectorAll("dialog[open]").forEach((d) => d.close()); openPatchNotes(true); });
-  await ro.waitForTimeout(1500);
-  const q = () => ro.evaluate(() => { const cv = document.querySelector("#pdTop .lc-ascii-cv"); if (!cv) return "sem"; const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data; let h = 0; for (let i = 3; i < d.length; i += 16) h = (h * 31 + d[i]) >>> 0; return h; });
-  const c1 = await q(); await ro.waitForTimeout(500); const c2 = await q();
-  ok(c1 !== "sem" && c1 !== 0 && c1 !== c2, "Novidades: capa em letrinhas desenhada e animando");
-  const nv = await ro.evaluate(() => { const d = document.querySelector("#patchDialog"); return { eyebrow: d.querySelector("#pdEyebrow").textContent, titulo: d.querySelector("#pdTitle").textContent,
-    linhas: d.querySelectorAll(".pd-now .pd-it").length, itens: PATCH_NOTES[0].itens.length, antigas: d.querySelectorAll("details.pd-old:not([open])").length, versoes: PATCH_NOTES.length,
-    fonte: getComputedStyle(d.querySelector("#pdTitle")).fontFamily, umaLinha: d.querySelector(".pd-it-d").getBoundingClientRect().height < 24 }; });
-  ok(/atualizou/i.test(nv.eyebrow) && nv.titulo === "v" + (await ro.evaluate(() => PATCH_NOTES[0].v)) && /Source Serif/.test(nv.fonte), "Novidades: \"Seu Lobby atualizou\" e a versao em serifa");
-  ok(nv.linhas === nv.itens && nv.umaLinha && nv.antigas === nv.versoes - 1, `Novidades: ${nv.linhas} novidades em uma linha cada, ${nv.antigas} versoes antigas fechadas`);
-  await ro.click("#patchDialog .pd-it button");
-  ok(await ro.evaluate(() => document.querySelector(".pd-it").classList.contains("open") && document.querySelector(".pd-it-d").getBoundingClientRect().height > 24), "clicar na novidade abre o texto inteiro");
+  // ---- janela de Novidades (N2, 04-12-2026): a primeira em destaque, as outras em cartoes de 2 colunas ----
+  await ro.evaluate(() => { document.querySelectorAll("dialog[open]").forEach((d) => d.close()); PATCH_NOTES[0] = { ...PATCH_NOTES[0], itens: [{ t: "Toca-discos", i: "vinyl-record", d: "Cada musica vira um disco." }, ...Array.from({ length: 4 }, (_, i) => ({ t: "Item " + (i + 2), i: "sparkle", d: "Explicacao " + (i + 2) }))] }; openPatchNotes(true); });
+  await ro.waitForTimeout(600);
+  const nv = await ro.evaluate(() => { const d = document.querySelector("#patchDialog"), cards = [...d.querySelectorAll(".pd-now .pd-it")]; return { eyebrow: d.querySelector("#pdEyebrow").textContent, titulo: d.querySelector("#pdTitle").textContent, lead: d.querySelector("#pdLead").textContent,
+    art: d.querySelector("#pdArtIc").className, cards: cards.length, cols: new Set(cards.map((c) => Math.round(c.getBoundingClientRect().left))).size, textoInteiro: cards.every((c) => c.querySelector(".pd-it-d")?.textContent),
+    antigasVisiveis: !d.querySelector(".pd-olds").hidden, antigas: d.querySelectorAll("details.pd-old").length, versoes: PATCH_NOTES.length, fonte: getComputedStyle(d.querySelector("#pdTitle")).fontFamily }; });
+  ok(/atualizou/i.test(nv.eyebrow) && /v\d/.test(nv.eyebrow) && nv.titulo === "Toca-discos" && /disco/.test(nv.lead) && /ph-vinyl-record/.test(nv.art) && /Source Serif/.test(nv.fonte), "Novidades N2: destaque com a 1a novidade (titulo em serifa, texto, icone dela) e a versao no alto: " + nv.eyebrow);
+  ok(nv.cards === 4 && nv.cols === 2 && nv.textoInteiro, `Novidades N2: as outras ${nv.cards} em cartoes de 2 colunas com o texto inteiro`);
+  ok(!nv.antigasVisiveis && nv.antigas === nv.versoes - 1, "versoes anteriores escondidas ate clicar");
+  await ro.click("#pdOldBtn");
+  ok(await ro.evaluate(() => !document.querySelector(".pd-olds").hidden && /Esconder/.test(document.querySelector("#pdOldBtn").textContent)), "Ver versoes anteriores mostra a lista");
+  if (SHOTS) await ro.screenshot({ path: path.join(SHOTS, "novidades-n2.png") });
   // versao com muita coisa: 30 novidades
   await ro.evaluate(() => { document.querySelector("#patchDialog").close(); const p = PATCH_NOTES[0]; PATCH_NOTES[0] = { ...p, itens: Array.from({ length: 30 }, (_, i) => ({ t: "Novidade " + (i + 1), d: "Uma explicacao comprida o bastante para ocupar mais de uma linha quando a janela fica estreita no app." })) }; openPatchNotes(false); });
   await ro.waitForTimeout(500);

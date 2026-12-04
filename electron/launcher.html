@@ -531,6 +531,17 @@ body.leaving { opacity: 0; transition: opacity .18s cubic-bezier(.32,0,.67,0); }
 .hv-info b { color: var(--green); font-size: var(--fs-md); font-weight: 600; }
 .hv-info small { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hico.danger:hover { color: #f23f43; }
+/* beta-ui item 8: rodape padronizado com a pagina do servidor (voz 56px, conta 64px, botoes 32px / icone 18px) */
+.hvoice { min-height: 56px; padding: 0 12px 0 16px; gap: 4px; box-sizing: border-box; }
+.hv-info { padding: 0; }
+.hv-info:hover { background: none; }
+.hv-info b { font-size: 14px; line-height: 1.25; }
+.hv-info small { font-size: 12px; line-height: 1.25; }
+.hme { height: 64px; padding: 0 12px; gap: 4px; box-sizing: border-box; }
+.hme-who { gap: 10px; padding: 6px; margin-left: -6px; }
+.hme-t b { font-size: 14px; line-height: 1.2; }
+.hme-t small { font-size: 12px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hme .hico, .hvoice .hico { width: 32px; height: 32px; min-width: 32px; border-radius: 8px; font-size: 18px; }
 /* faixa de cima igual a das paginas do servidor (preload.cjs #lobby-tb); na entrada fica vazia */
 .drag { display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; color: var(--muted); font: 600 12.5px var(--font); user-select: none; }
 .drag > * { visibility: hidden; }
@@ -588,7 +599,8 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
     </div>
     <div class="hvoice" id="hvoice" hidden>
       <button class="hv-info" id="hvOpen" title="Voltar para a chamada"><b>Voz conectada</b><small id="hvWhere"></small></button>
-      <button class="hico danger" id="hvLeave" title="Sair da chamada"><i class="ph-fill ph-phone-disconnect"></i></button>
+      <button class="hico" id="hvSb" title="Soundboard"><i class="ph ph-waveform"></i></button>
+      <button class="hico danger" id="hvLeave" title="Sair da chamada"><i class="ph ph-phone-disconnect"></i></button>
     </div>
     <div class="hme" id="hme"></div>
   </aside>
@@ -661,6 +673,7 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
     <h3>Atividade de jogo</h3>
     <p class="sub">O Lobby reconhece o jogo aberto no seu PC e mostra "Jogando ..." com o ícone do jogo para os outros membros. Só o nome e o ícone do jogo saem do seu PC.</p>
     <label class="gm-toggle"><input type="checkbox" id="gmOn" /> Mostrar o que estou jogando</label>
+    <label class="gm-toggle"><input type="checkbox" id="gmSp" /> Mostrar a música que estou ouvindo no Spotify</label>
     <div class="gm-now" id="gmNow"></div>
     <div class="section-label" style="margin-top:14px">Jogos que você adicionou</div>
     <div id="gmCustom" class="gm-list"></div>
@@ -1208,6 +1221,7 @@ function gmRow(icon, title, sub, btnLabel, onClick, danger = false) {
 async function renderGames() {
   gm = await D.gamesGet();
   $("#gmOn").checked = gm.on;
+  $("#gmSp").checked = gm.spotify !== false;
   $("#gmNow").innerHTML = "";
   $("#gmNow").append(gm.now ? gmRow(gm.now.icon, "Jogando " + gm.now.name, "é isso que os outros veem agora", "", null) : Object.assign(document.createElement("span"), { className: "msg", textContent: gm.on ? "Nenhum jogo aberto agora." : "Desligado." }));
   $("#gmNow").querySelector(".btn")?.remove();
@@ -1236,6 +1250,7 @@ async function renderRunning() {
 }
 $("#gamesBtn").onclick = async () => { await renderGames(); $("#gamesDlg").showModal(); renderRunning(); };
 $("#gmOn").onchange = async (e) => { await D.gamesSet({ on: e.target.checked }); setTimeout(renderGames, 800); };
+$("#gmSp").onchange = async (e) => { await D.gamesSet({ spotify: e.target.checked }); };
 $("#gmRefresh").onclick = () => { renderGames(); renderRunning(); };
 
 // =====================================================================
@@ -1329,7 +1344,9 @@ function paintMe() {
   const av = document.createElement("span"); av.className = "hav"; paintAvatar(av, p);
   const dot = document.createElement("i"); dot.className = "hst " + STATUS[st][1]; av.append(dot);
   const t = document.createElement("span"); t.className = "hme-t";
-  t.innerHTML = `<b>${escapeHtml(p.nome || "Você")}</b><small>${STATUS[st][0]}</small>`;
+  // rodape padronizado (beta-ui item 8): o recado do perfil, ou o status quando nao tem recado
+  const recado = String(fullProfile?.perfil?.sub || p.perfil?.sub || "").trim();
+  t.innerHTML = `<b>${escapeHtml(p.nome || "Você")}</b><small>${recado ? escapeHtml(recado) : STATUS[st][0]}</small>`;
   who.append(av, t);
   // clicar no seu nome: status, Meu perfil e as ferramentas do app (v03, 02-12-2026: os dois sairam da lista da esquerda)
   who.onclick = () => openMenu(who, [
@@ -1337,7 +1354,7 @@ function paintMe() {
     { label: "Meu perfil", run: () => showPage("perfil") },
     { label: "Ferramentas do app", run: () => toggleCfg(who) },
   ]);
-  const mk = (icon, title, on, run) => { const b = document.createElement("button"); b.className = "hico" + (on ? " off" : ""); b.title = title; b.innerHTML = `<i class="ph-bold ${icon}"></i>`; b.onclick = run; return b; };
+  const mk = (icon, title, on, run) => { const b = document.createElement("button"); b.className = "hico" + (on ? " off" : ""); b.title = title; b.innerHTML = `<i class="ph ${icon}"></i>`; b.onclick = run; return b; };
   // como no Discord: com o som desligado o microfone tambem fica mudo; clicar no microfone liga os dois de volta
   const mudo = !!(audio.micMudo || audio.surdo);
   const mic = mk(mudo ? "ph-microphone-slash" : "ph-microphone", mudo ? "Desmutar microfone" : "Mutar microfone", mudo,
@@ -1345,7 +1362,7 @@ function paintMe() {
   const fone = mk(audio.surdo ? "ph-speaker-slash" : "ph-headphones", audio.surdo ? "Ligar o som" : "Desligar o som", !!audio.surdo,
     () => saveMe({ audio: { ...audio, surdo: !audio.surdo } }));
   // engrenagem: as configuracoes normais (as mesmas de dentro do servidor); as ferramentas do app ficam em "Ferramentas do app"
-  const gear = mk("ph-gear", "Configurações", false, async () => {
+  const gear = mk("ph-gear-six", "Configurações", false, async () => {
     const r = await D0.settingsOpen?.("perfil").catch(() => null);
     if (!r?.ok) { showPage("perfil"); if (r?.erro) toast(r.erro); }
   });
@@ -1898,11 +1915,13 @@ D0?.onNavBack?.(() => D0.navBack?.());
 // mutou/desmutou na call: o painel de baixo do Inicio mostra igual (e nao salva por cima com o estado velho)
 D0?.onAudioState?.((a) => { if (a && typeof a === "object") { fullProfile = { ...(fullProfile || {}), audio: { ...(fullProfile?.audio || {}), ...a } }; paintMe(); } });
 // call ligada em algum servidor: mostra "Voz conectada" no Inicio (clicar volta para a call, o telefone sai dela)
-function paintVoice(st) { $("#hvoice").hidden = !st; if (st) $("#hvWhere").textContent = [st.canal, st.servidor].filter(Boolean).join(" / "); }
+function paintVoice(st) { $("#hvoice").hidden = !st; if (st) $("#hvWhere").textContent = [st.canal, st.servidor].filter(Boolean).join(" · "); }
 D0?.onVoiceState?.(paintVoice);
 D0?.voiceGet?.().then(paintVoice).catch(() => {});
 $("#hvOpen").onclick = () => D0?.voiceOpen?.();
 $("#hvLeave").onclick = () => D0?.voiceLeave?.();
+// soundboard (beta-ui item 8): volta para a call e abre o painel de sons dela
+$("#hvSb").onclick = () => D0?.voiceOpen?.({ soundboard: true });
 D0?.onNavShown?.(() => { goHome(true); refresh().then(checkStatuses).then(loadResumos); entraConteudo(); });
 // troca de tela (02-12-2026, opcao 10 dela): a barra fica parada; o conteudo do Inicio entra descendo (ele esta acima
 // dos servidores na barra). Enquanto um servidor esta na frente, o conteudo daqui ja fica na posicao de partida.
@@ -1982,6 +2001,20 @@ updPill.onclick = () => ghUpdate && UpdModal.show(ghUpdate, true);
 const offerUpdate = (u) => { if (!u) return; ghUpdate = u; updPill.hidden = false; updPill.title = "Lobby " + (u.versao || "nova") + ": clique para ver as novidades e atualizar"; };
 window.lobbyDesktop?.onUpdateAvailable?.(offerUpdate);
 window.lobbyDesktop?.updateInfo?.().then(offerUpdate).catch(() => {});
+// versao nova ja baixada e fora de call (04-12-2026): o Lobby reinicia sozinho; a pilula conta e "clicar" reinicia ja
+let forcaAte = 0, forcaT = 0;
+const pintaForca = () => {
+  const s = Math.max(0, Math.ceil((forcaAte - Date.now()) / 1000));
+  updPill.querySelector("span").textContent = s ? `Atualizando · reinicia em ${s} s` : "Reiniciando…";
+  updPill.title = "Versão nova pronta. Clique para reiniciar agora.";
+};
+window.lobbyDesktop?.onUpdateForcing?.((s) => {
+  clearInterval(forcaT);
+  forcaAte = s ? Date.now() + s * 1000 : 0;
+  if (forcaAte) { updPill.hidden = false; updPill.classList.add("forca"); pintaForca(); forcaT = setInterval(pintaForca, 1000); }
+  else { updPill.classList.remove("forca"); updPill.querySelector("span").textContent = "Atualização disponível"; updPill.hidden = !ghUpdate; }
+});
+updPill.addEventListener("click", (e) => { if (!forcaAte) return; e.stopImmediatePropagation(); window.lobbyDesktop?.updateApplyNow?.(); }, true);
 document.fonts.ready.then(() => Sky.start());
 refresh().then(checkStatuses).then(() => setTimeout(loadResumos, 1500));
 setInterval(() => { if (!document.hidden) checkStatuses(); }, 30000);

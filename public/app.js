@@ -95,8 +95,10 @@ let discordToken = null; // login com a conta do Discord pelo app
 const canDesktopDiscord = () => !!(Desk?.discordLogin && authCfg.discordApp);
 const discordMode = () => !!store.get("sessao") || !!discordToken;
 
+let bootCanal = null;
 async function boot() {
   const hash = new URLSearchParams(location.hash.slice(1));
+  bootCanal = hash.get("canal");
   if (hash.get("sessao")) store.set("sessao", hash.get("sessao"));
   const hashError = hash.get("erro");
   if (location.hash) history.replaceState(null, "", location.pathname);
@@ -264,6 +266,7 @@ function connect() {
     const firstInit = !S.me;
     S.me = d.me;
     S.channels = withDms(d.channels);
+    S.cats = d.categories || [];
     S.users = d.users;
     S.profiles = d.profiles || {};
     S.roles = d.roles || { roles: [], members: {}, owner: null };
@@ -274,10 +277,13 @@ function connect() {
     S.thumbs = d.thumbs || {};
     S.steamChannel = d.steamChannel || null;
     if (S.myActivity) setTimeout(() => S.socket.emit("activity", S.myActivity), 0);
+    if (S.mySpotify) setTimeout(() => S.socket.emit("listening", S.mySpotify), 0);
     S.voice = d.voice;
     S.bridge = d.bridge || null;
     S.messages = {};
+    S.serverName = d.serverName;
     document.title = d.serverName;
+    Unread.load(d.unread, d.lido);
     $("#serverName").textContent = d.serverName;
     $("#loginTitle").textContent = d.serverName;
     S.serverIcon = d.serverIcon || null;
@@ -302,6 +308,9 @@ function connect() {
     renderMembers();
     openChannel(S.current);
     if (firstInit) navRestoreChannel();
+    // link de canal (#canal=id) aberto no Lobby
+    if (firstInit && bootCanal && S.channels.some((c) => c.id === bootCanal)) openChannel(bootCanal);
+    bootCanal = null;
     if (wasInVoice) { cleanupVoice(false); joinVoice(wasInVoice); }
   });
 
@@ -322,6 +331,7 @@ function connect() {
   socket.on("succession", (list) => Succession.update(list));
   socket.io.on("reconnect", () => { $("#meSub").textContent = "online"; });
 
+  socket.on("categories", (list) => { S.cats = list || []; });
   socket.on("channels", (list) => {
     S.channels = withDms(list);
     renderChannels();
@@ -349,6 +359,8 @@ function connect() {
   socket.on("events", (list) => { S.events = list || []; renderChannels(); document.querySelector("#evDlg")?._draw?.(); });
   socket.on("dm-read-all", ({ channelId, read }) => { S.dmRead[channelId] = { ...(S.dmRead[channelId] || {}), ...(read || {}) }; if (channelId === S.current) renderSeen(); });
   socket.on("dm-read", ({ channelId, uid, at }) => { (S.dmRead[channelId] ||= {})[uid] = at; if (channelId === S.current) renderSeen(); });
+  // li em outra janela/PC: aqui tambem some (beta-ui item 5)
+  socket.on("ch-read", ({ channelId, at } = {}) => { if (!channelId) return; ReadMark.local(channelId, at); S.unread.delete(channelId); Unread.clear(channelId); renderChannels(); });
   socket.on("dms", (list) => { S.dms = list || []; S.channels = withDms(S.channels); renderChannels(); });
   socket.on("emojis", (list) => { S.emojis = list || []; if (!$("#textView").hidden && S.messages[S.current]) renderMessages(true); });
   socket.on("users", (list) => { notifyOnline(list); S.users = list; renderMembers(); renderChannels(); });
@@ -374,6 +386,7 @@ function connect() {
       renderSeen();
     } else if (m.authorId !== S.me.id && notifMode(m.channelId) !== "none") {
       S.unread.add(m.channelId);
+      if (!String(m.channelId).startsWith("dm:")) Unread.add(m); else Unread.report();
       // conversa privada: conta as nao lidas para o icone na barra da esquerda (como no Discord)
       if (S.channels.find((c) => c.id === m.channelId)?.dm) { (S.dmCount ||= new Map()).set(m.channelId, (S.dmCount.get(m.channelId) || 0) + 1); Nav.renderSoon(); }
       renderChannels();
@@ -486,6 +499,7 @@ let lastChanClick = { id: null, t: 0 };
 // categorias fechadas (clique no nome da categoria): fica salvo neste PC
 const closedCats = new Set((() => { try { return JSON.parse(localStorage.getItem("lobbyCatsFechadas") || "[]"); } catch { return []; } })());
 function renderChannels() {
+  if (window.Canais?.hold()) return; // arrastando / renomeando: redesenha quando terminar
   const nav = $("#channels");
   nav.innerHTML = "";
   // o pontinho de nao lido so pula quando aparece; redesenhar a lista nao faz ele pular de novo
@@ -501,16 +515,28 @@ function renderChannels() {
   const groups = [];
   const fv = new Set(Profile.data.favoritos || []);
   if (S.channels.some((c) => fv.has(c.id))) groups.push({ name: "Favoritos", list: [], fav: true });
+  // categorias de verdade (beta-ui item 7): na ordem do servidor, mesmo vazias; canal sem categoria fica no topo
+  const top = { name: "", list: [], top: true };
+  groups.push(top);
+  for (const k of S.cats || []) groups.push({ name: k.name, list: [], cat: k });
   for (const c of S.channels) {
     if (c.dm) continue; // conversas privadas ficam em "Conversas", no topo
-    const g = fv.has(c.id) ? "Favoritos" : defaultGroup(c);
-    let grp = groups.find((x) => x.name === g);
-    if (!grp) groups.push((grp = { name: g, list: [] }));
+    let grp = fv.has(c.id) ? groups[0] : c.cat ? groups.find((x) => x.cat?.id === c.cat) : !c.discord && !c.group ? top : null;
+    if (!grp) {
+      const g = defaultGroup(c);
+      grp = groups.find((x) => !x.cat && !x.fav && !x.top && x.name === g);
+      if (!grp) groups.push((grp = { name: g, list: [] }));
+    }
     grp.list.push(c);
   }
   V.chanOrder = groups.flatMap((g) => g.list.map((c) => c.id));
   for (const grp of groups) {
+    const catKey = grp.cat ? grp.cat.id : grp.top ? "" : grp.fav ? "fav" : "x-" + grp.name;
+    if (grp.top) { if (!grp.list.length) continue; }
     const cat = el("div", "cat");
+    cat.dataset.catof = catKey;
+    if (grp.cat) cat.dataset.cat = grp.cat.id;
+    if (grp.top) cat.hidden = true; // sem categoria: sem titulo
     const closed = closedCats.has(grp.name);
     cat.classList.toggle("closed", closed);
     // clicar no nome ou no +/- abre e fecha os canais da categoria ("-" = aberta, "+" = fechada)
@@ -526,6 +552,7 @@ function renderChannels() {
     tg.setAttribute("aria-expanded", String(!closed));
     tg.title = closed ? "Mostrar canais" : "Esconder canais";
     tg.append(el("span", null, grp.name));
+    if (grp.cat?.private) { const lk = el("i", "ph-fill ph-lock-simple cat-lock"); lk.title = "Categoria privada"; tg.append(lk); }
     tg.onclick = toggle;
     const pm = el("button", "cat-pm");
     pm.type = "button";
@@ -536,14 +563,20 @@ function renderChannels() {
     pm.onclick = toggle;
     const justToggled = renderChannels.justToggled === grp.name;
     if (justToggled) pm.classList.add("flip");
-    cat.append(tg, pm);
-    // criar canal nesta categoria: botao direito no nome (tambem fica no menu do servidor)
-    const hasLocal = grp.list.some((c) => !c.discord);
-    if (manage && (hasLocal || !S.bridge?.on) && !grp.list.some((c) => c.dm)) {
-      const isVoiceGroup = grp.list.every((c) => c.type === "voice");
-      cat.oncontextmenu = (e) => { e.preventDefault(); openNewChannel(isVoiceGroup ? "voice" : "text", grp.name === "Canais de voz" || grp.name === "Canais de texto" ? "" : grp.name); };
-      cat.title = "Botão direito: criar canal nesta categoria";
-    }
+    // passando o mouse: + cria um canal nesta categoria (como no Discord)
+    if (manage && grp.cat) {
+      const add = el("button", "cat-add");
+      add.type = "button";
+      add.innerHTML = '<i class="ph-bold ph-plus"></i>';
+      add.setAttribute("aria-label", "Criar canal em " + grp.name);
+      add.dataset.tip = "Criar canal";
+      add.onclick = (e) => { e.stopPropagation(); openNewChannel(grp.list.length && grp.list.every((c) => c.type === "voice") ? "voice" : "text", grp.cat.id); };
+      cat.append(tg, add, pm);
+    } else cat.append(tg, pm);
+    // botao direito: menu da categoria (recolher; quem gerencia: criar canal, renomear, permissoes, excluir)
+    if (!grp.top) cat.oncontextmenu = (e) => window.Canais?.catMenu(e, grp, toggle);
+    // arrastar a categoria inteira pelo titulo
+    if (manage && grp.cat) cat.draggable = true;
     nav.append(cat);
     for (const c of grp.list) {
       // categoria fechada: os canais somem
@@ -551,6 +584,15 @@ function renderChannels() {
       // "ocultar canais silenciados" (menu do servidor): some da lista, menos o que esta aberto
       if (Profile.data.ocultarSilenciados && c.type === "text" && notifMode(c.id) === "none" && c.id !== S.current) continue;
       const b = el("button", "chan");
+      b.dataset.id = c.id;
+      b.dataset.catof = catKey;
+      // arrastar: so canais deste servidor, fora dos favoritos
+      if (manage && !c.discord && (grp.cat || grp.top)) {
+        b.draggable = true;
+        b.dataset.movable = "1";
+        const nx = grp.list[grp.list.indexOf(c) + 1];
+        if (nx) b.dataset.next = nx.id;
+      }
       if (justToggled) { b.classList.add("chan-in"); b.style.setProperty("--i", grp.list.indexOf(c)); }
       if (c.id === S.current) b.classList.add("active");
       if (S.unread.has(c.id)) { b.classList.add("unread"); if (!unreadBefore.has(c.id)) b.classList.add("unread-new"); }
@@ -560,11 +602,14 @@ function renderChannels() {
       else if (c.dm) { icon.append(avatarEl(S.profiles?.[c.uid] || { name: c.name }, "xs")); icon.classList.add("dm"); }
       else if (c.type === "text") icon.textContent = "#";
       else icon.innerHTML = I.speaker;
+      if (c.private) { const lk = el("span", "chan-lk"); lk.innerHTML = '<i class="ph-fill ph-lock-simple"></i>'; icon.append(lk); }
       b.append(icon, el("span", "chan-name", c.name));
       if (c.type === "voice" && c.limit) b.append(el("small", "chan-limit", `${(S.voice[c.id] || []).length}/${c.limit}`));
-      if (c.roles?.length) { const lk = el("i", "ph-bold ph-lock-simple chan-lock"); lk.title = "Canal privado: só alguns cargos veem"; b.append(lk); }
+      if (c.private) b.title = (c.topic ? c.topic + " · " : "") + "Canal privado";
+      // mencao: numero vermelho (estilo Discord, beta-ui item 5)
+      if (S.unread.has(c.id) && S.mentions.get(c.id) && notifMode(c.id) !== "none") { const mb = el("b", "chan-mention", S.mentions.get(c.id) > 99 ? "99+" : String(S.mentions.get(c.id))); mb.title = "Menções a você"; b.append(mb); }
       if (notifMode(c.id) === "none") { b.classList.add("muted"); const mu = el("i", "ph-bold ph-bell-slash chan-muted"); mu.title = "Silenciado"; b.append(mu); }
-      if (manage && !c.discord && !c.dm) {
+      if ((manage || c.my?.gerenciar) && !c.discord && !c.dm) {
         const gear = el("span", "chan-gear");
         gear.title = "Editar canal";
         gear.innerHTML = I.gear;
@@ -585,6 +630,7 @@ function renderChannels() {
       nav.append(b);
       if (c.type === "voice" && S.voice[c.id]?.length) {
         const ul = el("ul", "vusers");
+        ul.dataset.catof = catKey;
         V.seenInRoom ||= new Set();
         for (const u of S.voice[c.id]) {
           const li = el("li");
@@ -612,7 +658,6 @@ function renderChannels() {
       }
     }
   }
-  fillGroupList();
 }
 // KittyBot na sala: "TOCANDO AGORA · musica" correndo ao lado do nome (continua do ponto certo quando a lista e redesenhada)
 function nowPlayingMarquee(channelId) {
@@ -629,68 +674,6 @@ function nowPlayingMarquee(channelId) {
   box.append(run);
   return box;
 }
-function fillGroupList() {
-  const dl = $("#groupList");
-  dl.innerHTML = "";
-  for (const g of [...new Set(S.channels.filter((c) => c.group).map((c) => c.group))]) dl.append(Object.assign(el("option"), { value: g }));
-}
-
-function openNewChannel(type, group = "") {
-  const d = $("#newChannel");
-  d.querySelector(`input[value="${type}"]`).checked = true;
-  $("#newChannelName").value = "";
-  $("#newChannelGroup").value = group;
-  d.showModal();
-}
-$("#newChannel").addEventListener("close", () => {
-  const d = $("#newChannel");
-  if (d.returnValue !== "ok") return;
-  const name = $("#newChannelName").value.trim();
-  const type = d.querySelector('input[name="ctype"]:checked').value;
-  if (name) S.socket.emit("create-channel", { name, type, group: $("#newChannelGroup").value.trim() });
-});
-
-// editar canal (nome, categoria, topico, ordem, apagar)
-let editingChannel = null;
-function openChannelEdit(c) {
-  editingChannel = c.id;
-  $("#chEditTitle").textContent = c.type === "voice" ? "Editar canal de voz" : "Editar canal de texto";
-  $("#chEditName").value = c.name;
-  $("#chEditGroup").value = c.group || "";
-  $("#chEditTopic").value = c.topic || "";
-  $("#chEditTopicBox").hidden = c.type === "voice";
-  $("#chEditDjBox").hidden = c.type !== "text" || !!c.discord;
-  $("#chEditDj").checked = !!c.dj;
-  $("#chEditLimitBox").hidden = c.type !== "voice";
-  $("#chEditLimit").value = c.limit || 0;
-  renderChannelRoles(c);
-  $("#channelDialog").showModal();
-}
-$("#channelDialog").addEventListener("close", () => {
-  if ($("#channelDialog").returnValue !== "ok" || !editingChannel) return;
-  S.socket.emit("channel-update", {
-    id: editingChannel,
-    name: $("#chEditName").value.trim(),
-    group: $("#chEditGroup").value.trim(),
-    topic: $("#chEditTopic").value.trim(),
-    dj: $("#chEditDjBox").hidden ? undefined : $("#chEditDj").checked,
-    limit: $("#chEditLimitBox").hidden ? undefined : Number($("#chEditLimit").value) || 0,
-    roles: $("#chEditRolesBox").hidden ? undefined : [...$("#chEditRoles").querySelectorAll("input:checked")].map((i) => i.value),
-  });
-});
-$("#chEditUp").onclick = () => S.socket.emit("channel-move", { id: editingChannel, dir: -1 });
-$("#chEditDown").onclick = () => S.socket.emit("channel-move", { id: editingChannel, dir: 1 });
-$("#chEditDelete").onclick = async () => {
-  const c = S.channels.find((x) => x.id === editingChannel);
-  if (!c) return;
-  if (!(await LobbyUI.confirm(`Apagar o canal "${c.name}"? ${c.type === "text" ? "As mensagens dele somem junto." : ""}`, { ok: "Apagar canal", danger: true }))) return;
-  S.socket.emit("channel-delete", c.id, (r) => {
-    if (!r?.ok) return LobbyUI.alert(r?.erro || "Não foi possível apagar.");
-    $("#channelDialog").close("deleted");
-    toast("Canal apagado.");
-  });
-};
-
 // ---------- menu do servidor (clicar no nome, como no Discord) ----------
 $("#serverMenuBtn").onclick = (e) => {
   e.stopPropagation();
@@ -736,11 +719,11 @@ $("#serverMenuBtn").onclick = (e) => {
   card.append(tx);
   m.append(card);
   if (manage) {
-    item('<i class="ph-bold ph-plus-circle"></i>', "Criar canal", () => openNewChannel("text"));
-    item('<i class="ph-bold ph-folder-plus"></i>', "Criar categoria", async () => {
-      const g = await LobbyUI.prompt("Nome da categoria (ex.: Informações). Ela aparece quando tiver um canal dentro:", "", { ok: "Continuar" });
-      if (g && g.trim()) openNewChannel("text", g.trim());
-    });
+    if (can("manageRoles")) { item('<i class="ph-bold ph-crown-simple"></i>', "Cargos", () => { openServerSettings(); showServerPane("cargos"); }); sep(); }
+    if (can("manageChannels")) {
+      item('<i class="ph-bold ph-plus-circle"></i>', "Criar canal", () => openNewChannel("text"));
+      item('<i class="ph-bold ph-folder-plus"></i>', "Criar categoria", () => window.Canais?.newCategory());
+    }
     sep();
   }
   item('<i class="ph-bold ph-bell"></i>', "Notificações", () => { openSettings(); showPane("avisos"); });
@@ -1053,10 +1036,13 @@ function openChannel(id) {
   const changed = S.current !== id;
   if (changed && (S.editing || S.replyTo)) cancelCompose();
   if (changed) S.divAt = ReadMark.get(id) || null; // de onde eu parei (nada na primeira vez no canal)
+  // faixa "N mensagens novas desde HH:MM · Marcar como lida" (beta-ui item 5)
+  if (changed) S.band = S.unread.has(id) && S.unreadN.get(id) ? { n: S.unreadN.get(id), at: S.divAt } : null;
   S.current = id;
   store.set("canal", id);
   S.unread.delete(id);
   if (S.dmCount?.delete(id)) Nav.renderSoon();
+  Unread.clear(id);
   renderChannels();
   $("#chanName").textContent = c.name;
   $("#chanTopic").textContent = c.topic || "";
@@ -1066,7 +1052,11 @@ function openChannel(id) {
     renderNotifBtn();
     $("#textView").hidden = false;
     $("#voiceView").hidden = true;
-    $("#msgInput").placeholder = c.discord ? `Conversar em #${c.name} (vai para o Discord)` : (c.dm ? `Conversar com ${c.name}` : `Conversar em #${c.name}`);
+    renderUnreadBand();
+    const noSend = !!c.my && !c.my.enviar;
+    $("#msgInput").disabled = noSend;
+    $("#plusBtn").hidden = noSend || (!!c.my && !c.my.arquivos);
+    $("#msgInput").placeholder = noSend ? `Você não tem permissão para enviar mensagens em #${c.name}` : c.discord ? `Conversar em #${c.name} (vai para o Discord)` : c.dm ? `Conversar com ${c.name}` : c.dj ? `Cole um link do YouTube, Spotify ou SoundCloud para tocar em #${c.name}` : `Conversar em #${c.name}`;
     S.typing.clear();
     renderTyping();
     if (S.messages[id]) renderMessages();
@@ -1086,6 +1076,8 @@ function openChannel(id) {
     renderVoiceView();
   }
   if (changed) V.memPeek = false;
+  if (changed) Live.onChannel(c);
+  else Live.sync();
   applyVoiceMembers();
   if (c.type === "text" && c.dj) $("#chanIcon").innerHTML = '<i class="ph-bold ph-music-notes-simple"></i>';
   window.KittyMusic?.onChannel();
@@ -1136,43 +1128,41 @@ function renderPatchBar() {
 }
 // cada novidade: texto simples (versoes antigas) ou { t: titulo curto, d: explicacao }
 const noteTitle = (x) => (typeof x === "string" ? x : x.t);
-// Janela de Novidades (02-12-2026, opcao 2 dela): capa com uma animacao em letrinhas que combina com a versao
-// ("capa" no patch-notes.json = public/novidades/<capa>.gif; sem capa, estrelinhas), na cor de destaque do tema.
-// Lista compacta: cada novidade numa linha (titulo + comeco da explicacao); clicar abre o texto inteiro.
-// Versoes anteriores ficam fechadas embaixo, so com os titulos.
+// Janela de Novidades (04-12-2026, escolha N2 dela): a primeira novidade em destaque no alto (titulo em serifa, texto,
+// disquinho girando com o icone dela) e as outras em cartoes de 2 colunas com o texto inteiro. Versoes anteriores
+// ficam escondidas: "Ver versoes anteriores" no rodape mostra embaixo, so com os titulos.
+const noteIcon = (x) => "ph-" + (/^[a-z-]+$/.test(x?.i || "") ? x.i : "sparkle");
 function openPatchNotes(isNew = false) {
   const p0 = PATCH_NOTES[0];
   const n = (k) => `${k} ${k === 1 ? "novidade" : "novidades"}`;
+  const [hero, ...rest] = p0.itens;
   $("#patchDialog").classList.toggle("is-new", isNew);
-  $("#pdEyebrow").textContent = isNew ? "Seu Lobby atualizou" : "Novidades";
-  $("#pdTitle").textContent = `v${p0.v}`;
+  $("#pdEyebrow").textContent = `${isNew ? "Seu Lobby atualizou" : "Novidades"} · v${p0.v}`;
+  $("#pdTitle").textContent = noteTitle(hero || "Lobby");
+  $("#pdLead").textContent = typeof hero === "object" ? hero.d || "" : "";
   $("#pdDate").textContent = `${p0.data} · ${n(p0.itens.length)}`;
-  const top = $("#pdTop");
-  top.querySelector(".pd-cover")?.remove(); // a capa antiga sai da pagina e a animacao dela para sozinha
-  const cover = el("div", "lc-cover pd-cover");
-  top.prepend(cover);
-  const capa = /^[a-z0-9-]+$/.test(p0.capa || "") ? p0.capa : "padrao";
-  asciiCover(cover, `/novidades/${capa}.gif`, getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#cba6f7");
+  $("#pdArtIc").className = "ph-fill " + noteIcon(hero);
   const list = $("#patchList");
   list.innerHTML = "";
   const ul = el("ul", "pd-now");
-  for (const x of p0.itens) {
+  for (const x of rest) {
     const li = el("li", "pd-it");
-    const b = el("button");
-    b.type = "button";
-    const tx = el("span", "pd-it-tx");
-    tx.append(el("b", null, noteTitle(x)));
-    if (typeof x === "object" && x.d) {
-      tx.append(el("span", "pd-it-d", x.d));
-      b.setAttribute("aria-expanded", "false");
-      b.onclick = () => b.setAttribute("aria-expanded", String(li.classList.toggle("open")));
-    }
-    b.append(el("i", "ph-bold ph-" + (/^[a-z-]+$/.test(x?.i || "") ? x.i : "sparkle")), tx);
-    li.append(b);
+    li.append(el("i", "ph-bold " + noteIcon(x)), el("b", null, noteTitle(x)));
+    if (typeof x === "object" && x.d) li.append(el("p", "pd-it-d", x.d));
     ul.append(li);
   }
-  list.append(ul);
-  if (PATCH_NOTES.length > 1) list.append(el("p", "pd-old-h", "Versões anteriores"));
+  if (rest.length) list.append(ul);
+  const old = el("div", "pd-olds");
+  old.hidden = true;
+  if (PATCH_NOTES.length > 1) old.append(el("p", "pd-old-h", "Versões anteriores"));
+  list.append(old);
+  $("#pdOldBtn").hidden = PATCH_NOTES.length < 2;
+  $("#pdOldBtn").textContent = "Ver versões anteriores";
+  $("#pdOldBtn").onclick = () => {
+    old.hidden = !old.hidden;
+    $("#pdOldBtn").textContent = old.hidden ? "Ver versões anteriores" : "Esconder versões anteriores";
+    if (!old.hidden) old.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
   for (const p of PATCH_NOTES.slice(1)) {
     const d = el("details", "pd-old");
     const sm = el("summary");
@@ -1180,7 +1170,7 @@ function openPatchNotes(isNew = false) {
     const ol = el("ul");
     for (const x of p.itens) ol.append(el("li", null, noteTitle(x)));
     d.append(sm, ol);
-    list.append(d);
+    old.append(d);
   }
   $("#patchDialog").showModal();
   list.scrollTop = 0;
@@ -1194,6 +1184,8 @@ $("#patchBar").onclick = () => openPatchNotes(false);
 // "update" = tem versao nova para baixar (o app de quem entrou e mais velho que o do dono do servidor)
 // "notes"  = acabou de atualizar: mostra as novidades
 let updState = null;
+let updBarLater = false, updBarOpen = false, updBusy = ""; // faixa de versao nova (U3), mais abaixo
+let updForce = 0, updForceT = 0; // hora em que o app de PC reinicia sozinho para atualizar (0 = nao vai)
 let ghUpdate = null; // versao nova no GitHub: fica so o botao; a janela abre quando a pessoa clica
 const updBtn = el("button", "upd-pill");
 updBtn.type = "button";
@@ -1207,24 +1199,76 @@ function renderUpdBtn() {
   const st = updState || (PATCH_NOTES[0] ? "notes" : null);
   updBtn.classList.toggle("update", st === "update");
   updBtn.classList.toggle("notes", st === "notes");
-  updBtn.hidden = !st;
+  updBtn.hidden = !st || (st === "update" && !updBarLater); // versao nova: a faixa no topo (U3) no lugar da pilula
+  renderUpdBar();
   updBtn.disabled = false;
   if (st === "update") { updBtn.innerHTML = '<i class="ph-fill ph-arrow-circle-down"></i><span>Atualização disponível</span>'; updBtn.title = "Baixar a versão nova do Lobby (ele fecha e abre sozinho)"; }
   else if (st === "notes") { updBtn.innerHTML = `<i class="ph-fill ph-sparkle"></i><span>Novidades da v${PATCH_NOTES[0]?.v || ""}</span>`; updBtn.title = "Ver o que mudou nesta versão"; }
 }
-updBtn.onclick = async () => {
+updBtn.onclick = () => {
   if (updState !== "update") { openPatchNotes(false); return; }
-  if (updState === "update" && ghUpdate) { UpdModal.show(ghUpdate, true); return; }
-  if (updState !== "update" || !window.lobbyDesktop?.updateNow) return;
-  updBtn.disabled = true;
-  updBtn.querySelector("span").textContent = "Baixando...";
-  let r = await window.lobbyDesktop.updateNow().catch(() => ({ status: "erro" }));
-  if (r?.status !== "baixando" && window.lobbyDesktop.updateFromGithub) r = await window.lobbyDesktop.updateFromGithub().catch(() => r);
-  if (r?.status === "baixando") { updBtn.querySelector("span").textContent = "Baixando · o Lobby reabre sozinho"; return; }
-  updBtn.disabled = false;
-  if (r?.status === "atual") { updState = null; renderUpdBtn(); toast("Seu Lobby já está na versão mais nova."); return; }
-  updBtn.querySelector("span").textContent = "Tentar atualizar de novo";
+  updBarLater = false; // "Depois" escondeu a faixa: a pilula verde traz ela de volta
+  renderUpdBtn();
 };
+// ---------- faixa de versao nova no topo do app (04-12-2026, escolha U3 dela) ----------
+// "Lobby vX disponivel · N novidades · Ver o que muda" (abre a lista embaixo) · Depois · Atualizar e reabrir.
+// Substitui a janela do meio da tela (UpdModal). "Depois" esconde a faixa e deixa a pilula verde na barra.
+async function runUpdate() {
+  if (updBusy === "baixando" || !window.lobbyDesktop) return;
+  updBusy = "baixando"; renderUpdBar();
+  let r = ghUpdate && window.lobbyDesktop.updateGo ? await window.lobbyDesktop.updateGo().catch(() => null) : null;
+  if (r?.status !== "baixando" && window.lobbyDesktop.updateNow) r = await window.lobbyDesktop.updateNow().catch(() => ({ status: "erro" }));
+  if (r?.status !== "baixando" && window.lobbyDesktop.updateFromGithub) r = await window.lobbyDesktop.updateFromGithub().catch(() => r);
+  if (r?.status === "baixando") return;
+  if (r?.status === "atual") { updBusy = ""; updState = null; renderUpdBtn(); toast("Seu Lobby já está na versão mais nova."); return; }
+  updBusy = "erro"; renderUpdBar();
+}
+function renderUpdBar() {
+  const bar = document.getElementById("updBar");
+  if (!bar) return;
+  const show = updState === "update" && !updBarLater;
+  bar.hidden = !show;
+  if (!show) { bar.innerHTML = ""; return; }
+  const news = (ghUpdate?.novidades || []).filter(Boolean);
+  const n = news.length;
+  bar.innerHTML = "";
+  const ic = el("span", "ub-ic");
+  ic.innerHTML = '<i class="ph-bold ph-arrow-circle-down"></i>';
+  bar.append(ic, el("b", null, ghUpdate?.versao ? `Lobby v${String(ghUpdate.versao).replace(/^v/i, "")} disponível` : "Versão nova do Lobby disponível"));
+  if (n) {
+    bar.append(el("span", "ub-n", `· ${n} ${n > 1 ? "novidades" : "novidade"}`));
+    const see = el("button", "ub-see", updBarOpen ? "Esconder" : "Ver o que muda");
+    see.type = "button";
+    see.setAttribute("aria-expanded", String(updBarOpen));
+    see.onclick = () => { updBarOpen = !updBarOpen; renderUpdBar(); };
+    bar.append(see);
+  }
+  bar.append(el("span", "ub-sp"));
+  const forcaSeg = updForce ? Math.max(0, Math.ceil((updForce - Date.now()) / 1000)) : 0;
+  if (updBusy === "baixando") bar.append(el("span", "ub-n", "Baixando · o Lobby fecha e abre de novo sozinho"));
+  else if (updForce) {
+    // versao nova ja baixada, fora de call: o app de PC reinicia sozinho (em call ele espera a pessoa sair)
+    bar.append(el("span", "ub-n ub-forca", forcaSeg ? `O Lobby reinicia sozinho em ${forcaSeg} s para atualizar` : "Reiniciando…"));
+    const go = el("button", "btn primary sm", "Reiniciar agora");
+    go.type = "button";
+    go.onclick = () => { updBusy = "baixando"; window.lobbyDesktop?.updateApplyNow?.(); renderUpdBar(); };
+    bar.append(go);
+  } else {
+    const later = el("button", "btn ghost sm", "Depois");
+    later.type = "button";
+    later.onclick = () => { updBarLater = true; updBarOpen = false; renderUpdBtn(); };
+    const go = el("button", "btn primary sm", updBusy === "erro" ? "Tentar de novo" : "Atualizar e reabrir");
+    go.type = "button";
+    go.title = "O Lobby fecha, baixa a versão nova e abre de novo sozinho (menos de um minuto)";
+    go.onclick = runUpdate;
+    bar.append(later, go);
+  }
+  if (updBarOpen && n) {
+    const pop = el("ul", "ub-pop");
+    for (const t of news) { const li = el("li"); li.append(el("i", "ph-bold ph-check"), el("span", null, t)); pop.append(li); }
+    bar.append(pop);
+  }
+}
 async function checkAppUpdate() {
   if (!window.lobbyDesktop?.getBuild) return;
   try {
@@ -1298,8 +1342,31 @@ function linkify(container, text) {
 
 const onlyEmojis = (t) => { const s = String(t || "").trim(); return !!s && s.length <= 200 && /^(:[a-z0-9_]{2,32}:\s*){1,6}$/.test(s) && [...s.matchAll(/:([a-z0-9_]{2,32}):/g)].every((m) => emojiByName(m[1])); };
 
+// Leveza (04-12-2026): os GIFs do chat (videos em loop) tocavam todos ao mesmo tempo, ate os fora da tela e com o
+// Lobby minimizado (jogando). Como no Discord: so tocam os que aparecem na tela com a janela visivel.
+const GifPlay = {
+  vis: new Set(),
+  io: typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => {
+    for (const e of es) {
+      if (!e.target.isConnected) { GifPlay.forget(e.target); continue; }
+      if (e.isIntersecting) GifPlay.vis.add(e.target); else GifPlay.vis.delete(e.target);
+      GifPlay.apply(e.target);
+    }
+  }) : null,
+  watch(v) { if (!this.io) { v.autoplay = true; return; } this.io.observe(v); },
+  forget(v) { this.vis.delete(v); try { this.io?.unobserve(v); } catch {} if (!v.paused) v.pause(); },
+  // antes de limpar uma lista de mensagens: solta os videos dela
+  release(root) { for (const v of root.querySelectorAll("video")) this.forget(v); },
+  apply(v) {
+    const on = this.vis.has(v) && !document.hidden && v.isConnected;
+    if (on) { if (v.paused) v.play().catch(() => {}); } else if (!v.paused) v.pause();
+  },
+};
+document.addEventListener("visibilitychange", () => { for (const v of [...GifPlay.vis]) GifPlay.apply(v); });
+
 function renderMessages(keepScroll = false) {
   const box = $("#messages");
+  GifPlay.release(box);
   const top = box.scrollTop, atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.innerHTML = "";
   const list = S.messages[S.current] || [];
@@ -1318,7 +1385,7 @@ function renderMessages(keepScroll = false) {
     if (dk !== lastDay) { box.append(daySep(m.at)); lastDay = dk; prev = null; }
     if (!divider && S.divAt && m.at > S.divAt && m.authorKey !== S.me?.uid) {
       divider = el("div", "new-divider");
-      divider.append(el("span", null, "Novas mensagens"));
+      divider.append(el("span", null, "NOVAS"));
       box.append(divider);
       prev = null; // a primeira nova mostra o nome de novo
     }
@@ -1355,6 +1422,27 @@ function renderJump() {
   jumpBar.classList.toggle("has-new", n > 0);
 }
 $("#messages").addEventListener("scroll", () => renderJump(), { passive: true });
+// faixa azul em cima das mensagens ao abrir um canal com nao lidas (beta-ui item 5, A estilo Discord):
+// "N mensagens novas desde 14:02" (clicar pula para a linha NOVAS) · "Marcar como lida"
+const unreadBand = el("div", "unread-band");
+unreadBand.id = "unreadBand";
+unreadBand.hidden = true;
+$("#messages").before(unreadBand);
+function renderUnreadBand() {
+  const b = S.band;
+  unreadBand.hidden = !b || $("#textView").hidden;
+  if (unreadBand.hidden) return;
+  unreadBand.textContent = "";
+  const hora = b.at ? new Date(b.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+  const txt = el("button", "ub-txt", `${b.n > 99 ? "99+" : b.n} ${b.n === 1 ? "mensagem nova" : "mensagens novas"}${hora ? " desde " + hora : ""}`);
+  txt.type = "button";
+  txt.onclick = () => document.querySelector("#messages .new-divider")?.scrollIntoView({ block: "center", behavior: "smooth" });
+  const ok = el("button", "ub-read", "Marcar como lida");
+  ok.type = "button";
+  ok.onclick = () => { hideUnreadBand(); S.divAt = null; markChannelRead(S.current); renderMessages(true); };
+  unreadBand.append(txt, ok);
+}
+function hideUnreadBand() { S.band = null; unreadBand.hidden = true; }
 jumpBar.onclick = () => { const b = $("#messages"); b.scrollTop = b.scrollHeight; S.newBelow = 0; renderJump(); markSeen(); };
 
 function appendMessage(m, scroll) {
@@ -1405,7 +1493,8 @@ function updateCard(m) {
 }
 
 function messageEl(m, prev) {
-  const head = !prev || prev.authorKey !== m.authorKey || m.at - prev.at > 5 * 60 * 1000;
+  // Sala do DJ: o card de toca-discos sempre com o nome da KittyBot (a resposta curta logo antes e uma linha so)
+  const head = !prev || prev.authorKey !== m.authorKey || m.at - prev.at > 5 * 60 * 1000 || !!m.npDj || !!(prev.djReply || prev.npDj || prev.djEnd);
   const row = el("div", "msg" + (head ? " head" : "") + (mentionsMe(m) ? " mention-me" : ""));
   row.dataset.mid = m.id;
   const who = authorOf(m);
@@ -1481,8 +1570,9 @@ function messageEl(m, prev) {
       v.playsInline = true;
       v.muted = !!x.gif;
       v.loop = !!x.gif;
-      v.autoplay = !!x.gif;
       v.controls = !x.gif;
+      // GIF: toca so quando aparece na tela com o Lobby visivel (GifPlay); video normal so baixa o comeco ate dar play
+      if (x.gif) GifPlay.watch(v); else v.preload = "metadata";
       v.onloadeddata = () => keepBottom(v);
       row.append(v);
     } else {
@@ -1947,8 +2037,59 @@ function richText(container, text) {
 const ReadMark = {
   all() { try { return JSON.parse(localStorage.getItem("lobbyLido") || "{}"); } catch { return {}; } },
   get(id) { return this.all()[id] || 0; },
-  set(id, at) { try { const o = this.all(); if ((o[id] || 0) >= at) return; o[id] = at; localStorage.setItem("lobbyLido", JSON.stringify(o)); } catch {} },
-  force(id, at) { try { const o = this.all(); o[id] = at; localStorage.setItem("lobbyLido", JSON.stringify(o)); } catch {} },
+  set(id, at) { try { const o = this.all(); if ((o[id] || 0) >= at) return; o[id] = at; localStorage.setItem("lobbyLido", JSON.stringify(o)); } catch {} Unread.sync(id, at); },
+  force(id, at) { try { const o = this.all(); o[id] = at; localStorage.setItem("lobbyLido", JSON.stringify(o)); } catch {} if (at) Unread.sync(id, at, true); },
+  local(id, at) { try { const o = this.all(); o[id] = at; localStorage.setItem("lobbyLido", JSON.stringify(o)); } catch {} },
+};
+// nao lidas (beta-ui item 5, A estilo Discord): o servidor guarda ate onde cada pessoa leu cada canal, entao
+// sobrevive a reiniciar e conta o que chegou com o app fechado. Aqui ficam quantas (S.unreadN) e as mencoes (S.mentions).
+S.unreadN = new Map();
+S.mentions = new Map();
+const Unread = {
+  load(un, lido) {
+    for (const [id, at] of Object.entries(lido || {})) ReadMark.local(id, at);
+    for (const id of [...S.unread]) if (!String(id).startsWith("dm:")) S.unread.delete(id);
+    S.unreadN.clear(); S.mentions.clear();
+    for (const [id, x] of Object.entries(un || {})) {
+      if (id === S.current && !$("#textView").hidden && document.hasFocus()) continue;
+      S.unread.add(id); S.unreadN.set(id, Number(x?.n) || 1);
+      if (x?.m) S.mentions.set(id, Number(x.m));
+    }
+    this.report();
+  },
+  add(m) {
+    const id = m.channelId;
+    S.unreadN.set(id, (S.unreadN.get(id) || 0) + 1);
+    if (mentionsMe(m)) S.mentions.set(id, (S.mentions.get(id) || 0) + 1);
+    this.report();
+  },
+  clear(id) {
+    const had = S.unreadN.delete(id) | S.mentions.delete(id);
+    if (had) this.report();
+  },
+  // li ate aqui: o servidor guarda (so canal de texto; conversa privada usa o "visto")
+  sync(id, at, force) {
+    if (!id || String(id).startsWith("dm:") || !(at > 0) || !S.socket) return;
+    if (!force && (S.readSync?.[id] || 0) >= at) return;
+    (S.readSync ||= {})[id] = at;
+    S.socket.emit("ch-read", { channelId: id, at, force: !!force });
+  },
+  // total: canais nao silenciados + conversas privadas -> "(N)" no titulo e numero na barra de tarefas
+  total() {
+    let n = 0;
+    for (const [id, k] of S.unreadN) if (S.unread.has(id) && notifMode(id) !== "none") n += k;
+    for (const k of S.dmCount?.values?.() || []) n += k;
+    return n;
+  },
+  report() {
+    clearTimeout(this.t);
+    this.t = setTimeout(() => {
+      const n = this.total();
+      if (S.serverName) document.title = (n ? `(${n > 99 ? "99+" : n}) ` : "") + S.serverName;
+      window.lobbyDesktop?.unreadCount?.(n);
+      if (typeof Nav !== "undefined") Nav.renderSoon();
+    }, 30);
+  },
 };
 // estou vendo o canal agora (janela na frente): marca como lido e, na conversa privada, avisa o "visto"
 function markSeen(channelId = S.current) {
@@ -2011,7 +2152,8 @@ function markChannelRead(id) {
   ReadMark.set(id, last ? last.at : Date.now());
   S.unread.delete(id);
   if (S.dmCount?.delete(id)) Nav.renderSoon();
-  S.mentions?.delete?.(id);
+  Unread.clear(id);
+  if (id === S.current) hideUnreadBand();
   renderChannels();
 }
 // essa mensagem pode apitar / avisar?
@@ -2054,16 +2196,25 @@ function openChannelMenu(e, c) {
       btn("Ativar notificações", "ph-bold ph-bell-ringing", () => { close(); setNotifMode(c.id, "all"); toast("Notificações ativadas."); });
     } else btn("Silenciar canal", "ph-bold ph-bell-slash", () => muteMenu(), "has-sub");
     btn("Notificações", "ph-bold ph-bell", () => notifMenu(), "has-sub");
-    if (can("manageChannels") && !c.discord && !c.dm) {
+    if (!c.discord && !c.dm) btn("Copiar link do canal", "ph-bold ph-link", async () => {
+      close();
+      try { await navigator.clipboard.writeText(location.origin + "/#canal=" + encodeURIComponent(c.id)); toast("Link do canal copiado."); } catch { toast("Não consegui copiar o link."); }
+    });
+    if ((can("manageChannels") || c.my?.gerenciar) && !c.discord && !c.dm) {
       sep();
-      btn("Editar canal", "ph-bold ph-gear", () => { close(); openChannelEdit(c); });
-      btn("Duplicar canal", "ph-bold ph-copy", () => { close(); S.socket.emit("create-channel", { name: c.name, type: c.type, group: c.group || "" }); toast("Canal duplicado."); });
-      btn("Criar canal", "ph-bold ph-plus-circle", () => { close(); openNewChannel(c.type, c.group || ""); });
+      const rn = btn("Renomear", "ph-bold ph-pencil-simple", () => { close(); window.Canais?.rename("chan", c.id); });
+      rn.firstChild.append(el("kbd", "cc-kbd", "F2"));
+      btn("Editar canal e permissões", "ph-bold ph-gear", () => { close(); openChannelEdit(c); });
+      if (can("manageChannels")) {
+        btn("Duplicar canal", "ph-bold ph-copy", () => { close(); S.socket.emit("create-channel", { name: c.name, type: c.type, cat: c.cat || null, perms: c.synced ? undefined : c.perms, after: c.id }); toast("Canal duplicado."); });
+        const kn = window.Canais?.catOf(c.cat)?.name;
+        btn(kn ? `Criar canal em ${kn}` : "Criar canal", "ph-bold ph-plus-circle", () => { close(); openNewChannel(c.type, c.cat || null); });
+      }
       sep();
-      btn("Apagar canal", "ph-bold ph-trash", async () => {
+      btn(`Excluir #${c.name}`, "ph-bold ph-trash", async () => {
         close();
-        if (!(await LobbyUI.confirm(`Apagar o canal "${c.name}"? ${c.type === "text" ? "As mensagens dele somem junto." : ""}`, { ok: "Apagar canal", danger: true }))) return;
-        S.socket.emit("channel-delete", c.id, (r) => (r?.ok ? toast("Canal apagado.") : LobbyUI.alert(r?.erro || "Não foi possível apagar.")));
+        if (!(await LobbyUI.confirm(`Excluir o canal "${c.name}"? ${c.type === "text" ? "As mensagens dele somem junto." : ""}`, { ok: "Excluir canal", danger: true }))) return;
+        S.socket.emit("channel-delete", c.id, (r) => (r?.ok ? toast("Canal excluído.") : LobbyUI.alert(r?.erro || "Não foi possível excluir.")));
       }, "danger");
     }
   };
@@ -2122,22 +2273,6 @@ function attachAny(f) {
   if (/^image\/(png|jpeg|gif|webp)$/.test(f.type)) return attachImage(f);
   if (/^video\/(mp4|webm)$/.test(f.type) && f.size <= VIDEO_MAX) return attachClip(f);
   return attachFile(f);
-}
-
-// ---- canal privado: quem pode ver (cargos) na janela de editar canal
-function renderChannelRoles(c) {
-  const box = $("#chEditRolesBox"), list = $("#chEditRoles");
-  const roles = S.roles?.roles || [];
-  box.hidden = !!c.discord || !roles.length;
-  list.textContent = "";
-  for (const r of roles) {
-    const l = el("label", "role-pick");
-    const cb = Object.assign(el("input"), { type: "checkbox", value: r.id, checked: (c.roles || []).includes(r.id) });
-    const dot = el("i");
-    dot.style.background = r.color || "var(--muted)";
-    l.append(cb, dot, el("span", null, r.name));
-    list.append(l);
-  }
 }
 
 // ---- enquete
@@ -2677,24 +2812,20 @@ function renderMembers() {
   list.push(KITTY_MEMBER);
   $("#membersTitle").textContent = "";
   $("#membersTitle").hidden = true;
-  // no topo: quem esta jogando ou ouvindo agora (cartoes, como a "Atividade" do Discord)
-  const playing = list.filter((u) => u.uid !== "bot:kitty" && u.activity);
+  // no topo: quem esta jogando ou ouvindo agora (cartoes, como a "Atividade" do Discord). 04-12-2026 (escolha C dela,
+  // sem fundo colorido): um card so para tudo (jogo, Spotify, KittyBot), 64px: foto, nome, "Jogando/Ouvindo/Tocando X",
+  // o detalhe (tempo de jogo / artista / sala) e a capinha nitida do jogo ou do album na direita
+  const playing = [];
+  for (const u of list) {
+    if (u.uid === "bot:kitty") continue;
+    if (u.activity) playing.push([u, u.activity]);
+    if (u.listening?.title) playing.push([u, { ...u.listening, type: "spotify" }]);
+  }
   const kact = kittyActivity();
-  if (kact) playing.push({ ...KITTY_MEMBER, activity: kact });
+  if (kact) playing.push([KITTY_MEMBER, kact]);
   if (playing.length) {
     ul.append(el("li", "mgroup", `Atividade — ${playing.length}`));
-    for (const u of playing) {
-      const li = el("li", "mact");
-      const tx = el("div", "mact-tx");
-      const nm = el("div", "mact-name");
-      nm.append(styledName(u, u.uid));
-      tx.append(nm, activityLine(u.activity));
-      li.append(avatarEl(u, "xs"), tx, activityIcon(u.activity));
-      li.title = "Ver o perfil";
-      if (u.activity?.type !== "listening") li.dataset.game = u.activity?.name || "";
-      li.onclick = (e) => openUserCard(e, u.uid, u);
-      ul.append(li);
-    }
+    for (const [u, a] of playing) ul.append(actCard(u, a));
   }
   // grupos separados para cargos marcados "mostrar separado", como no Discord
   const groups = new Map();
@@ -2905,15 +3036,6 @@ function asciiCover(c, url, color) {
   })();
 }
 function lcSection(title, cls = "") { const s = el("section", "lc-sec " + cls); s.append(el("h4", "lc-h", title)); return s; }
-function lcActivity(act) {
-  const row = el("div", "lc-now");
-  const t = el("div");
-  const mins = act.since ? Math.max(1, Math.round((Date.now() - act.since) / 60000)) : 0;
-  t.append(el("small", null, act.type === "listening" ? "ouvindo agora" : "jogando agora" + (mins ? ` · ${mins < 60 ? `há ${mins} min` : `há ${Math.floor(mins / 60)} h`}` : "")), el("b", null, act.name));
-  row.append(activityIcon(act), t);
-  if (act.type !== "listening") row.dataset.game = act.name;
-  return row;
-}
 // linha de informacoes: online · desde nov 2026 · 128 msgs (as duas ultimas chegam do servidor)
 function lcMeta(uid, isKitty) {
   const u = isKitty ? KITTY_MEMBER : visibleOnline(uid);
@@ -2947,15 +3069,6 @@ function lcBubble(uid, p, preview = false) {
   linkify(b, sub);
   b.title = sub;
   return b;
-}
-// "Membro desde": data em que a pessoa entrou no servidor, com a foto do servidor
-function lcSince(sec, s) {
-  const row = el("div", "lc-since");
-  const ic = el("span", "lc-srv");
-  if (S.serverIcon) ic.style.backgroundImage = `url("${S.serverIcon}")`;
-  else ic.textContent = ($("#serverName")?.textContent || "L").trim()[0]?.toUpperCase() || "L";
-  row.append(ic, el("span", null, s.desde ? new Date(s.desde).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" }).replace(/\./g, "") : "—"));
-  sec.append(row);
 }
 // nota pessoal sobre a pessoa: so eu vejo (fica guardada neste PC)
 const Notes = {
@@ -3001,11 +3114,6 @@ function lcTags(uid, p, card, opts, isKitty, noSub = false) {
   if (!noSub) { const sub = subnickOf(uid, p); if (sub) { const t = el("span", "lc-tag sub"); linkify(t, sub); box.append(t); } }
   return box.childNodes.length ? box : null;
 }
-function lcPhotos(mural, max) {
-  const g = el("div", "lc-photos n" + Math.min(mural.length, max));
-  for (const url of mural.slice(0, max)) { const b = el("button", "um-item"); b.type = "button"; b.style.backgroundImage = `url("${url}")`; b.onclick = (e) => { e.stopPropagation(); openLightbox(url); }; g.append(b); }
-  return g;
-}
 // "Mandar mensagem para ..." no cartao: Enter abre a conversa privada ja com a mensagem enviada
 function lcDmBox(uid, p, card) {
   const box = el("form", "lc-dm");
@@ -3029,6 +3137,57 @@ function lcAvatar(p, uid, cls) {
   return av;
 }
 
+// ---------- perfil novo (beta-ui item 6, aprovado 03-12-2026): card compacto C + perfil completo R3/E2 ----------
+// capas dos jogos: Steam (sem chave). Capa vertical 600x900; sem ela (jogo antigo), a horizontal.
+const steamCapsule = (appid) => `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/library_600x900.jpg`;
+const steamHero = (appid) => `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/library_hero.jpg`;
+function gameCover(appid, cls) {
+  const box = el("span", "gcov " + (cls || ""));
+  if (!appid) { box.classList.add("none"); box.innerHTML = '<i class="ph-fill ph-game-controller"></i>'; return box; }
+  const img = el("img");
+  img.alt = "";
+  img.loading = "lazy";
+  img.referrerPolicy = "no-referrer";
+  img.onerror = () => { if (!img.dataset.alt) { img.dataset.alt = 1; img.src = steamHeader(appid); } else { img.remove(); box.classList.add("none"); box.innerHTML = '<i class="ph-fill ph-game-controller"></i>'; } };
+  img.src = steamCapsule(appid);
+  box.append(img);
+  return box;
+}
+// jogo de agora -> appid da Steam (o servidor acha pelo nome e guarda)
+const gameApps = new Map();
+function gameAppOf(name, fn) {
+  if (!name) return fn(null);
+  if (gameApps.has(name)) return fn(gameApps.get(name));
+  if (!S.socket) return fn(null);
+  S.socket.emit("steam-game", name, (g) => { gameApps.set(name, g?.appid || null); fn(g?.appid || null); });
+}
+const sinceTxt = (t) => (t ? new Date(t).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" }).replace(/\./g, "").replace(/ de /g, " ") : "—");
+const playFor = (act) => { const m = act?.since ? Math.max(1, Math.round((Date.now() - act.since) / 60000)) : 0; return m ? (m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + " min" : ""}`.trim()) : "agora"; };
+// "Jogando agora" do card compacto: capa pequena + nome + ha quanto tempo
+function c5Play(act) {
+  const row = el("div", "c5-play");
+  const cov = act.type === "listening" ? activityIcon(act) : gameCover(null, "mini");
+  if (act.type !== "listening") gameAppOf(act.name, (id) => { if (id) cov.replaceWith(gameCover(id, "mini")); });
+  const t = el("div", "c5-play-t");
+  t.append(el("b", null, act.name), el("span", null, "● " + playFor(act)));
+  row.append(cov, t);
+  if (act.type !== "listening") row.dataset.game = act.name;
+  return row;
+}
+function c5Sec(title, cls = "") { const s = el("section", "c5-sec lc-sec " + cls); s.append(el("h4", "c5-h lc-h", title)); return s; }
+function c5Avatar(p, uid, cls, onOpen) {
+  const av = lcAvatar(p, uid, cls);
+  if (onOpen) {
+    av.classList.add("av-open");
+    av.tabIndex = 0;
+    av.setAttribute("role", "button");
+    av.title = "Ver perfil completo";
+    av.onclick = (ev) => { ev.stopPropagation(); onOpen(); };
+    av.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onOpen(); } };
+  }
+  return av;
+}
+
 function openUserCard(e, uid, fallback = {}, opts = {}) {
   e?.stopPropagation?.();
   // opts.preview: monta o cartao com o rascunho do perfil e devolve (editor do cartao), sem abrir na tela
@@ -3041,50 +3200,43 @@ function openUserCard(e, uid, fallback = {}, opts = {}) {
   const isKitty = uid === "bot:kitty";
   const p = { ...fallback, ...(S.profiles[uid] || {}), ...(isMe ? { name: S.me.name, avatar: S.me.avatar, color: S.me.color, style: S.me.style, banner: S.me.banner, perfil: S.me.perfil } : {}), ...(opts.preview || {}) };
   const pf = p.perfil || {};
-  const card = el("div", "ucard lbc" + (isMe ? " me" : "") + (opts.preview ? " preview" : ""));
+  // card compacto C (beta-ui item 6): capa, foto 96 com o recado ao lado, nome + @, sobre, jogando agora,
+  // membro desde + cargos numa linha, e embaixo (depois de uma linha) Editar + Online no seu / mensagem no dos outros
+  const card = el("div", "ucard lbc c5" + (isMe ? " me" : "") + (opts.preview ? " preview" : ""));
   applyCardLook(card, pf);
   card.dataset.uid = uid;
   card.append(lobbyCover(p, uid, "lbc-cover"));
-  const av = lcAvatar(p, uid, "lbc-av");
-  if (!opts.preview && !isKitty) {
-    av.classList.add("av-open");
-    av.tabIndex = 0;
-    av.setAttribute("role", "button");
-    av.title = "Ver perfil completo";
-    av.onclick = (ev) => { ev.stopPropagation(); openBigCard(uid, fallback); };
-    av.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openBigCard(uid, fallback); } };
-  }
-  const body = el("div", "lc-body");
+  const top = el("div", "c5-top");
+  top.append(c5Avatar(p, uid, "lbc-av", !opts.preview && !isKitty ? () => openBigCard(uid, fallback) : null));
+  const bub = lcBubble(uid, p, !!opts.preview);
+  if (bub) top.append(bub);
+  card.append(top);
+  const body = el("div", "c5-in lc-body");
+  const idBox = el("div", "c5-idbox");
+  const who = el("div", "c5-who lc-id");
   const name = el("div", "lc-name ucard-name");
   name.append(styledName(p, uid));
-  const head = el("div", "lc-head");
-  const nm = el("div", "lc-id");
-  const { meta, rest, state } = lcMeta(uid, isKitty);
+  who.append(name);
   const handle = lcHandle(uid, p, isMe);
-  nm.append(name);
-  if (handle) nm.append(handle);
-  nm.append(meta);
-  head.append(av, nm);
-  const bub = lcBubble(uid, p, !!opts.preview);
-  body.append(head);
-  if (bub) head.append(bub); // v1: o balao fica ao lado da foto (posicao no style.css)
-  if (isMe && !opts.preview) body.append(statusPicker(card));
-  // card v1 (01-12-2026): tudo numa caixa so embaixo do nome, como no Discord
-  const box = el("div", "lc-box");
+  if (handle) who.append(handle);
+  idBox.append(who);
+  const { rest, state } = lcMeta(uid, isKitty);
+  const seen = el("div", "c5-seen");
+  seen.append(rest);
+  idBox.append(seen);
+  if (pf.bio) { const b = el("div", "c5-bio lc-bio ucard-bio"); linkify(b, pf.bio); idBox.append(b); }
+  body.append(idBox);
   const act = isKitty ? kittyActivity() : (S.users.find((u) => u.uid === uid)?.activity || (isMe ? S.myActivity : null));
-  if (act) { const s = lcSection(act.type === "listening" ? "ouvindo agora" : "jogando agora"); s.append(lcActivity(act)); box.append(s); }
-  if (pf.bio) { const s = lcSection("sobre mim"); const b = el("div", "lc-bio ucard-bio"); linkify(b, pf.bio); s.append(b); box.append(s); }
-  const since = !isKitty && lcSection("membro desde");
-  if (since) { since.hidden = true; box.append(since); }
-  if (!isKitty && !opts.preview) fillStats(uid, rest, (st) => { lcSince(since, st); since.hidden = false; box.hidden = false; }, state === "offline" && !isMe);
+  if (act) { const s = c5Sec(act.type === "listening" ? "Ouvindo agora" : "Jogando agora"); s.append(c5Play(act)); body.append(s); }
+  const meta = el("div", "c5-meta");
+  const since = !isKitty && c5Sec("Membro desde");
+  if (since) { since.append(el("div", "c5-v", "…")); meta.append(since); }
   const tags = lcTags(uid, p, card, opts, isKitty, true);
-  if (tags) { const s = lcSection("cargos"); s.append(tags); box.append(s); }
-  if (pf.mural?.length) { const s = lcSection("fotos"); s.append(lcPhotos(pf.mural, 3)); box.append(s); }
-  if (!isMe && !isKitty && !opts.preview) box.append(lcNote(uid));
-  box.hidden = ![...box.children].some((c) => !c.hidden);
-  body.append(box);
+  if (tags) { const s = c5Sec("Cargos"); s.append(tags); meta.append(s); }
+  if (meta.children.length) body.append(meta);
+  if (since) fillStats(uid, rest, (st) => { since.querySelector(".c5-v").textContent = sinceTxt(st.desde); }, state === "offline" && !isMe && !opts.preview);
   if (isKitty) {
-    const help = lcSection("comandos");
+    const help = c5Sec("Comandos");
     help.append(el("div", "kitty-help", "/tocar <link> · /pular · /pausar · /continuar · /parar · /fila\nou escreva: @KittyBot tocar <link>"));
     body.append(help);
     const vol = el("div", "lc-sec");
@@ -3093,32 +3245,24 @@ function openUserCard(e, uid, fallback = {}, opts = {}) {
   }
   if (!opts.preview) {
     if (isMe) {
-      const acts = el("div", "lc-actions");
-      const btn = (icon, label, run) => { const b = el("button", "lc-act"); b.type = "button"; b.innerHTML = `<i class="${icon}"></i><span>${label}</span>`; b.onclick = () => { card.remove(); run(); }; acts.append(b); };
-      btn("ph-bold ph-arrows-out-simple", "Ver meu perfil", () => openBigCard(uid, fallback));
-      btn("ph-bold ph-pencil-simple", "Editar perfil", () => { openSettings(); showPane("perfil"); });
-      btn("ph-bold ph-palette", "Aparência", () => { openSettings(); showPane("tema"); });
-      btn("ph-bold ph-headphones", "Voz e vídeo", () => { openSettings(); showPane("voz"); });
-      if (anyManage()) btn("ph-bold ph-shield-check", "Servidor", () => openServerSettings());
-      if (window.lobbyDesktop) btn("ph-bold ph-sign-out", "Sair do servidor", () => { leaveVoice(); window.lobbyDesktop.voltar(); });
+      const acts = el("div", "c5-acts");
+      const ed = el("button", "c5-btn");
+      ed.type = "button";
+      ed.innerHTML = '<i class="ph ph-pencil-simple"></i><span>Editar</span>';
+      ed.onclick = () => { card.remove(); openSettings(); showPane("perfil"); };
+      acts.append(ed, statusPicker(card));
       body.append(acts);
     } else if (!isKitty) {
-      const row = el("div", "lc-dmrow");
-      row.append(lcDmBox(uid, p, card));
-      const full = el("button", "lc-iconbtn");
-      full.type = "button";
-      full.title = "Ver perfil completo";
-      full.innerHTML = '<i class="ph-bold ph-arrows-out-simple"></i>';
-      full.onclick = (ev) => { ev.stopPropagation(); openBigCard(uid, fallback); };
-      row.append(full);
-      body.append(row);
+      const acts = el("div", "c5-acts one");
+      acts.append(lcDmBox(uid, p, card));
+      body.append(acts);
     }
   }
   card.append(body);
   if (opts.preview) return card;
 
   document.body.append(card);
-  const w = card.offsetWidth || 320, hgt = card.offsetHeight || 260;
+  const w = card.offsetWidth || 360, hgt = card.offsetHeight || 260;
   if (opts.anchor) {
     // aberto pelo painel de baixo: sobe a partir dele
     const r = opts.anchor.getBoundingClientRect();
@@ -3135,112 +3279,141 @@ function openUserCard(e, uid, fallback = {}, opts = {}) {
   }), 0);
 }
 
-// perfil completo v1 (01-12-2026, escolha dela, como o perfil completo do Discord):
-// capa larga em cima, foto grande por cima da capa com o status num balao, e embaixo duas colunas:
-// a esquerda o que e fixo (sobre mim, membro desde, cargos, nota) e a direita abas (Atividade, Fotos) + botoes
+// bloco do Spotify no perfil (P1): capa, musica, artista · album e o tempo correndo; sem ouvir = "Ultima no Spotify · ha X"
+function spotifyBox(m, live) {
+  const f = el("div", "r3-ficha sp-box" + (live ? "" : " past"));
+  const lbl = el("div", "r3-lbl");
+  const t = el("span");
+  if (live) { const eq = el("span", "mact-eq"); eq.innerHTML = "<i></i><i></i><i></i>"; t.append(eq, document.createTextNode("OUVINDO NO SPOTIFY")); }
+  else t.textContent = "ÚLTIMA NO SPOTIFY" + (m.at ? " · " + timeAgo(m.at) : "");
+  lbl.append(t, el("i", "ph-fill ph-spotify-logo sp-logo"));
+  const row = el("div", "sp-song");
+  const cov = el("span", "sp-cov");
+  if (m.cover) cov.style.backgroundImage = `url("${m.cover}")`;
+  else cov.innerHTML = '<i class="ph-fill ph-music-notes"></i>';
+  const tx = el("div", "sp-tx");
+  tx.append(el("b", null, m.title), el("span", null, [m.artist, m.album].filter(Boolean).join(" · ")));
+  if (live && m.durationMs) {
+    const pr = el("div", "sp-prog");
+    const a = el("span", null, "0:00"), bar = el("span", "sp-bar"), fill = el("i"), b = el("span", null, djFmt(m.durationMs / 1000));
+    bar.append(fill);
+    pr.append(a, bar, b);
+    tx.append(pr);
+    const tick = () => {
+      if (!f.isConnected) return clearInterval(iv);
+      const pos = Math.min(m.durationMs, Math.max(0, Date.now() - (m.since || Date.now()))) / 1000;
+      a.textContent = djFmt(pos);
+      fill.style.width = (pos / (m.durationMs / 1000)) * 100 + "%";
+    };
+    const iv = setInterval(tick, 1000);
+    tick();
+  }
+  row.append(cov, tx);
+  f.append(lbl, row);
+  return f;
+}
+// perfil completo R3/E2 (beta-ui item 6, aprovado 03-12-2026): capa larga, "Editar perfil" no canto da capa,
+// nome + Online e "@ · recado" no cabecalho; faixa com cargos | membro desde | mensagens; embaixo, a esquerda
+// Jogando agora (faixa fina) + Sobre mim (+ nota e fotos), a direita os 3 jogos favoritos (capas de 104 px)
 function bigProfile(uid, fallback = {}) {
   const isMe = uid === S.me?.uid;
   const isKitty = uid === "bot:kitty";
   const p = { ...fallback, ...(S.profiles[uid] || {}), ...(isMe ? { name: S.me.name, avatar: S.me.avatar, color: S.me.color, style: S.me.style, banner: S.me.banner, perfil: S.me.perfil } : {}) };
   const pf = p.perfil || {};
-  const card = el("div", "ucard big lbp lbp2" + (isMe ? " me" : ""));
+  const card = el("div", "ucard big lbp r3" + (isMe ? " me" : ""));
   applyCardLook(card, pf);
   card.dataset.uid = uid;
   const u = isKitty ? KITTY_MEMBER : visibleOnline(uid);
   const act = isKitty ? kittyActivity() : u?.activity || (isMe ? S.myActivity : null);
-  // cabecalho: capa + foto + balao + nome
-  const top = el("div", "lbp-top");
-  top.append(lobbyCover(p, uid, "lbp-cover"));
-  const head = el("div", "lc-head");
-  const av = lcAvatar(p, uid, "lbp-av");
-  const id = el("div", "lc-id");
+  card.append(lobbyCover(p, uid, "lbp-cover"));
+  // botoes no canto da capa
+  const edit = el("div", "r3-edit");
+  const glass = (icon, label, run, title) => { const b = el("button", "r3-glass"); b.type = "button"; b.innerHTML = `<i class="ph ${icon}"></i>${label ? `<span>${label}</span>` : ""}`; if (title) b.title = title; b.onclick = run; edit.append(b); return b; };
+  if (isMe) glass("ph-pencil-simple", "Editar perfil", () => { closeBigCard(); openSettings(); showPane("perfil"); });
+  else if (!isKitty) {
+    glass("ph-chat-circle-dots", "Mensagem", () => { closeBigCard(); openDm(uid); });
+    glass("ph-dots-three", "", (ev) => openUserMenu(ev, uid, p), "Mais (volume, mencionar...)");
+  }
+  if (edit.children.length) card.append(edit);
+  // cabecalho
+  const hd = el("div", "r3-hd");
+  hd.append(lcAvatar(p, uid, "lbp-av"));
+  const id = el("div", "r3-id");
+  const l1 = el("div", "r3-l1");
   const name = el("div", "lc-name ucard-name");
   name.append(styledName(p, uid));
-  const { meta, rest, state } = lcMeta(uid, isKitty);
+  l1.append(name);
+  const { rest, state } = lcMeta(uid, isKitty);
+  if (isMe) l1.append(statusPicker(card));
+  else { const chip = el("span", "r3-state st-" + state); chip.append(el("i", "st-dot st-" + state), document.createTextNode({ online: "Online", away: "Ausente", invisible: "Invisível", offline: "Offline" }[state] || "Offline")); l1.append(chip); }
+  const l2 = el("div", "r3-l2");
   const handle = lcHandle(uid, p, isMe);
-  id.append(name);
-  if (handle) id.append(handle);
-  id.append(meta);
-  head.append(av);
+  if (handle) l2.append(handle);
   const bub = lcBubble(uid, p);
-  if (bub) head.append(bub);
-  top.append(head, id);
-  // esquerda: o que e fixo, numa caixa so
-  const box = el("div", "lc-box lbp-box");
-  if (pf.bio) { const s = lcSection("sobre mim"); const b = el("div", "lc-bio ucard-bio"); linkify(b, pf.bio); s.append(b); box.append(s); }
-  const since = !isKitty && lcSection("membro desde");
-  if (since) { since.hidden = true; box.append(since); }
+  if (bub) l2.append(bub);
+  l2.append(rest);
+  id.append(l1, l2);
+  hd.append(id);
+  card.append(hd);
+  // faixa: cargos | membro desde | mensagens
+  const strip = el("div", "r3-strip");
   const tags = lcTags(uid, p, card, {}, isKitty, true);
-  if (tags) { const s = lcSection("cargos"); s.append(tags); box.append(s); }
-  if (!isMe && !isKitty) box.append(lcNote(uid));
-  if (isKitty) { const s = lcSection("comandos"); s.append(el("div", "kitty-help", "/tocar <link> · /pular · /pausar · /continuar · /parar · /fila\nou escreva: @KittyBot tocar <link>")); box.append(s); }
-  if (!box.children.length || (!pf.bio && !tags && isMe)) {
-    const s = lcSection("sobre mim");
-    s.append(el("p", "lc-empty", isMe ? "Seu perfil ainda está vazio. Conte um pouco de você em Editar perfil." : "Essa pessoa ainda não escreveu nada no perfil."));
-    box.prepend(s);
+  const vr = () => el("i", "r3-vr");
+  if (tags) strip.append(tags);
+  const sinceChip = el("span", "r3-chip");
+  sinceChip.innerHTML = '<i class="ph ph-calendar-blank"></i><span>Desde …</span>';
+  const msgChip = el("span", "r3-chip");
+  msgChip.innerHTML = '<i class="ph ph-chat-circle"></i><span>… mensagens</span>';
+  if (!isKitty) { if (tags) strip.append(vr()); strip.append(sinceChip, vr(), msgChip); }
+  if (strip.children.length) card.append(strip);
+  // corpo em duas colunas
+  const left = el("div", "r3-left");
+  if (act && (u || isKitty)) {
+    const now = el("div", "r3-now");
+    const mini = act.type === "listening" ? activityIcon(act) : gameCover(null, "mini");
+    const t = el("div", "r3-now-t");
+    t.append(el("small", null, act.type === "listening" ? "OUVINDO AGORA" : "JOGANDO AGORA"), el("b", null, act.name), el("span", null, playFor(act)));
+    now.append(mini, t);
+    if (act.type !== "listening") gameAppOf(act.name, (gid) => { if (!gid) return; mini.replaceWith(gameCover(gid, "mini")); now.style.setProperty("--hero", `url("${steamHero(gid)}")`); now.classList.add("hero"); });
+    left.append(now);
   }
-  // direita: abas + botoes
-  const side = el("div", "lbp-side");
-  const tabBar = el("div", "lbp-tabs");
-  const panes = {};
-  const showTab = (k) => { for (const [kk, pn] of Object.entries(panes)) pn.hidden = kk !== k; tabBar.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.k === k)); };
-  const tab = (k, label) => { const pn = el("div", "lbp-pane"); panes[k] = pn; const b = el("button", null, label); b.type = "button"; b.dataset.k = k; b.onclick = () => showTab(k); tabBar.append(b); return pn; };
-  const paneA = tab("a", "Atividade"), paneF = tab("f", "Fotos");
-  if (act && (u || isKitty)) { const s = lcSection(act.type === "listening" ? "ouvindo agora" : "jogando agora"); s.append(lcActivity(act)); paneA.append(s); }
-  const recentSec = lcSection("últimas no chat", "lbp-recent");
-  recentSec.hidden = true;
-  paneA.append(recentSec);
-  const emptyA = el("p", "lc-empty lbp-r-empty", isKitty ? "A KittyBot toca música para a sala toda." : "Nada acontecendo agora.");
-  if (!act) paneA.append(emptyA);
-  if (pf.mural?.length) { const s = lcSection("fotos"); s.append(lcPhotos(pf.mural, 6)); paneF.append(s); } else paneF.append(el("p", "lc-empty", "Nenhuma foto ainda."));
-  const acts = el("div", "lbp-acts");
-  if (isMe) {
-    const ed = el("button", "lbp-btn primary");
-    ed.type = "button";
-    ed.innerHTML = '<i class="ph-bold ph-pencil-simple"></i> Editar perfil';
-    ed.onclick = () => { closeBigCard(); openSettings(); showPane("perfil"); };
-    acts.append(ed, statusPicker(card));
-  } else if (!isKitty) {
-    const dm = el("button", "lbp-btn primary");
-    dm.type = "button";
-    dm.innerHTML = '<i class="ph-bold ph-chat-circle-dots"></i> Mensagem';
-    dm.onclick = () => { closeBigCard(); openDm(uid); };
-    const more = el("button", "lbp-btn icon");
-    more.type = "button";
-    more.title = "Mais (volume, mencionar...)";
-    more.innerHTML = '<i class="ph-bold ph-dots-three"></i>';
-    more.onclick = (ev) => openUserMenu(ev, uid, p);
-    acts.append(dm, more);
+  const ficha = (title, node) => { const f = el("div", "r3-ficha"); f.append(el("div", "r3-lbl", title), node); return f; };
+  if (pf.bio) { const b = el("div", "lc-bio ucard-bio r3-v"); linkify(b, pf.bio); left.append(ficha("SOBRE MIM", b)); }
+  else if (!isKitty) left.append(ficha("SOBRE MIM", el("p", "lc-empty", isMe ? "Seu perfil ainda está vazio. Conte um pouco de você em Editar perfil." : "Essa pessoa ainda não escreveu nada no perfil.")));
+  if (isKitty) left.append(ficha("COMANDOS", el("div", "kitty-help", "/tocar <link> · /pular · /pausar · /continuar · /parar · /fila\nou escreva: @KittyBot tocar <link>")));
+  // Spotify (beta-ui item 12, escolha P1 dela): ouvindo agora; sem ouvir, a ultima musica (vem do servidor)
+  const spSlot = el("div", "sp-slot");
+  if (!isKitty) left.append(spSlot);
+  if (u?.listening?.title) spSlot.replaceWith(spotifyBox(u.listening, true));
+  if (!isMe && !isKitty) { const n = lcNote(uid); n.classList.add("r3-ficha"); left.append(n); }
+  // FOTOS: tirado a pedido dela (03-12-2026); as ja salvas nao aparecem mais
+  const right = el("div", "r3-right");
+  if (!isKitty) {
+    const lbl = el("div", "r3-lbl", "TOP 3");
+    if (isMe) { const a = el("button", "r3-link", "editar"); a.type = "button"; a.onclick = () => { closeBigCard(); openSettings(); showPane("perfil"); setTimeout(() => $("#pcFavSearch")?.focus(), 50); }; lbl.append(a); }
+    right.append(lbl);
+    const favs = (pf.favs || []).slice(0, 3);
+    if (favs.length) {
+      const g = el("div", "r3-fav3");
+      for (const f of favs) {
+        const it = el("div", "r3-fav");
+        it.title = f.nome;
+        it.append(gameCover(f.appid, "big"), el("b", null, f.nome));
+        g.append(it);
+      }
+      right.append(g);
+    } else right.append(el("p", "lc-empty r3-favempty", isMe ? "Escolha até 3 jogos favoritos em Editar perfil." : "Nenhum jogo favorito ainda."));
   }
-  side.append(tabBar, ...Object.values(panes));
-  if (acts.childNodes.length) side.append(acts);
+  const two = el("div", "r3-two lbp-cols");
+  two.append(left);
+  if (right.children.length) two.append(right);
+  card.append(two);
   if (!isKitty) fillStats(uid, rest, (st) => {
-    lcSince(since, st);
-    since.append(el("div", "lc-count", `${Number(st.msgs || 0).toLocaleString("pt-BR")} ${st.msgs === 1 ? "mensagem" : "mensagens"} no servidor`));
-    since.hidden = false;
-    const list = st.recent || [];
-    if (!list.length) return;
-    const chat = el("div", "lc-chat");
-    for (const m of list) {
-      const ch = S.channels.find((c) => c.id === m.channelId);
-      const b = el("button", "lc-bubble");
-      b.type = "button";
-      b.title = "Ir para a mensagem";
-      b.append(el("small", null, `${ch ? (ch.type === "voice" ? "" : "#") + ch.name : "canal"} · ${fmtDay(m.at)}`));
-      const t = el("span");
-      linkify(t, m.text || (m.anexo ? "mandou um anexo" : ""));
-      b.append(t);
-      b.onclick = () => { closeBigCard(); jumpTo({ id: m.id, channelId: m.channelId }); };
-      chat.append(b);
-    }
-    recentSec.append(chat);
-    recentSec.hidden = false;
-    emptyA.remove();
+    if (st.musica?.title && spSlot.isConnected) spSlot.replaceWith(spotifyBox(st.musica, false));
+    sinceChip.querySelector("span").textContent = "Desde " + sinceTxt(st.desde);
+    const n = Number(st.msgs || 0);
+    msgChip.querySelector("span").textContent = `${n.toLocaleString("pt-BR")} ${n === 1 ? "mensagem" : "mensagens"}`;
   }, state === "offline" && !isMe);
-  const cols = el("div", "lbp-cols");
-  cols.append(box, side);
-  card.append(top, cols);
-  showTab("a");
   return card;
 }
 
@@ -3775,7 +3948,7 @@ function renderMe() {
   const a = $("#meAvatar");
   a.replaceWith(Object.assign(avatarEl(S.me), { id: "meAvatar" }));
   $("#meName").replaceChildren(styledName(S.me, S.me.uid));
-  $("#meSub").textContent = subnickOf(S.me.uid, S.me) || STATUS[statusOf(S.me)].label.toLowerCase();
+  $("#meSub").textContent = subnickOf(S.me.uid, S.me) || STATUS[statusOf(S.me)].label; // rodape igual ao Inicio (beta-ui item 8)
   $("#meAvatar").classList.add("dot", "st-" + statusOf(S.me));
   renderMediaButtons();
 }
@@ -3816,8 +3989,6 @@ function styledName(p, uid, tag = "span") {
   return node;
 }
 
-const NS_PRESETS = [["mauve", "pink"], ["peach", "red"], ["teal", "blue"], ["green", "sky"], ["lavender", "mauve", "pink"],
-  ["yellow", "peach", "red"], ["sky", "lavender", "pink"], ["red", "yellow", "green"], ["rosewater", "flamingo", "mauve"]];
 const emptyStyle = () => ({ gradient: [], anim: "none", emotes: [] });
 function draftStyle() {
   const e = draft.estilo;
@@ -3834,43 +4005,90 @@ function initStyleDraft() {
     anim: st.anim || "none", emotes: [...(st.emotes || [])], fallback,
   };
 }
+// ---- estilo do nome (beta-ui item 11, versao 2 aprovada 04-12-2026): o campo "Nome de exibicao" ja mostra o nome com a
+// cor e o efeito; o pincel abre a janelinha do Lobby com a previa, Cor unica / Degrade, a cor e os efeitos. Sem cores prontas.
+const NS_ANIMS = [["none", "Nenhum"], ["shimmer", "Brilho"], ["rainbow", "Arco-íris"], ["glow", "Neon"], ["wave", "Onda"], ["breathe", "Respirar"], ["flow", "Degradê correndo"], ["sparkle", "Estrelinhas"]];
+let nsPop = null;
+const nsCur = () => (draft.nsMode === "grad" ? draft.estilo["c" + ((draft.nsSel || 0) + 1)] : T.color(draft.cor));
 function renderNameStyle() {
-  const e = draft.estilo;
-  document.querySelectorAll('input[name="nsMode"]').forEach((i) => (i.checked = i.value === draft.nsMode));
-  document.querySelectorAll('input[name="nsAnim"]').forEach((i) => (i.checked = i.value === e.anim));
-  $("#nsGradBox").hidden = draft.nsMode !== "grad";
-  $("#nsColorBox").hidden = draft.nsMode === "grad";
-  $("#nsC1").value = e.c1; $("#nsC2").value = e.c2; $("#nsC3").value = e.c3;
-  $("#nsC3wrap").hidden = !e.use3;
-  $("#nsUse3Btn").textContent = e.use3 ? "− 3ª cor" : "+ 3ª cor";
-  for (const k of ["1", "2", "3"]) $("#nsC" + k).parentElement.style.background = e["c" + k];
-  const pr = $("#nsPresets");
-  pr.innerHTML = "";
-  for (const names of NS_PRESETS) {
-    const cols = names.map((n) => T.color(n));
-    const b = el("button");
-    b.type = "button";
-    b.style.background = `linear-gradient(90deg, ${cols.join(", ")})`;
-    b.classList.toggle("sel", draft.nsMode === "grad" && cols[0] === e.c1 && cols[1] === e.c2 && (cols.length === 3) === e.use3 && (!e.use3 || cols[2] === e.c3));
-    b.onclick = () => { e.c1 = cols[0]; e.c2 = cols[1]; e.use3 = cols.length === 3; if (e.use3) e.c3 = cols[2]; renderNameStyle(); };
-    pr.append(b);
-  }
+  if (nsPop?.isConnected) nsBuild(nsPop.firstChild);
   renderNamePreview();
+}
+function nsBuild(box) {
+  const e = draft.estilo;
+  if (draft.nsMode !== "grad" || (draft.nsSel === 2 && !e.use3)) draft.nsSel = 0;
+  box.innerHTML = "";
+  const pv = el("div", "ns-pv");
+  pv.append(el("span", "ns-pv-av"), el("span", "ns-pv-nm"));
+  const seg = el("div", "lc-seg");
+  for (const [m, t] of [["cor", "Cor única"], ["grad", "Degradê"]]) {
+    const b = el("button", draft.nsMode === m ? "on" : null, t);
+    b.type = "button"; b.dataset.m = m;
+    b.onclick = () => { draft.nsMode = m; draft.nsSel = 0; renderNameStyle(); };
+    seg.append(b);
+  }
+  box.append(pv, seg);
+  if (draft.nsMode === "grad") {
+    const sp = el("div", "ns-stops");
+    const n = e.use3 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const b = el("button", "ns-stop" + (i === draft.nsSel ? " on" : ""));
+      b.type = "button"; b.style.background = e["c" + (i + 1)]; b.title = "Cor " + (i + 1);
+      b.onclick = () => { draft.nsSel = i; renderNameStyle(); };
+      sp.append(b);
+    }
+    const add = el("button", "ns-stop add");
+    add.type = "button";
+    add.innerHTML = e.use3 ? '<i class="ph-bold ph-minus"></i>' : '<i class="ph-bold ph-plus"></i>';
+    add.title = e.use3 ? "Tirar a 3ª cor" : "Pôr uma 3ª cor";
+    add.onclick = () => { e.use3 = !e.use3; draft.nsSel = e.use3 ? 2 : 0; renderNameStyle(); };
+    sp.append(add, el("span", "ns-gbar"));
+    box.append(sp);
+  }
+  box.append(LobbyColor.panel(nsCur(), (h) => {
+    if (draft.nsMode === "grad") draft.estilo["c" + (draft.nsSel + 1)] = h; else draft.cor = h;
+    renderNamePreview();
+  }, () => checkSetDirty(), { chave: draft.nsMode === "grad" ? "nomeDegrade" : "perfil" }));
+  box.append(el("div", "lc-lbl", "Efeito"));
+  const fx = el("div", "ns-fx");
+  for (const [k, t] of NS_ANIMS) {
+    const b = el("button", e.anim === k ? "on" : null, t);
+    b.type = "button"; b.dataset.anim = k;
+    b.onclick = () => { e.anim = k; renderNameStyle(); };
+    fx.append(b);
+  }
+  box.append(fx);
 }
 function renderNamePreview() {
   if (!draft) return;
   const p = { name: $("#setName").value.trim() || S.me.name, color: draft.cor, style: draftStyle() };
-  // na previa, so a cor escolhida (sem cargo) para a pessoa ver o proprio estilo
-  const node = styledName(p, "__preview");
-  $("#setPreview").replaceChildren(node);
-  const av = avatarEl({ name: p.name, color: draft.cor, avatar: draft.avatar === undefined ? S.me.avatar : draft.avatar });
-  $("#nsPrevAvatar").replaceChildren(av);
+  // no campo e na previa, so a cor escolhida (sem cargo) para a pessoa ver o proprio estilo
+  $("#nsShow").replaceChildren(styledName(p, "__preview"));
+  if (nsPop?.isConnected) {
+    const av = avatarEl({ name: p.name, color: draft.cor, avatar: draft.avatar === undefined ? S.me.avatar : draft.avatar });
+    nsPop.querySelector(".ns-pv-av")?.replaceChildren(av);
+    nsPop.querySelector(".ns-pv-nm")?.replaceChildren(styledName(p, "__preview"));
+    const st = draftStyle().gradient;
+    const gb = nsPop.querySelector(".ns-gbar");
+    if (gb) gb.style.background = `linear-gradient(90deg, ${st.join(", ")})`;
+    const sel = nsPop.querySelector(".ns-stop.on");
+    if (sel) sel.style.background = nsCur();
+  }
   renderProfileBanner();
 }
-document.querySelectorAll('input[name="nsMode"]').forEach((i) => (i.onchange = () => { if (!draft) return; draft.nsMode = i.value; renderNameStyle(); }));
-document.querySelectorAll('input[name="nsAnim"]').forEach((i) => (i.onchange = () => { if (!draft) return; draft.estilo.anim = i.value; renderNameStyle(); }));
-for (const id of ["nsC1", "nsC2", "nsC3"]) $("#" + id).addEventListener("input", (ev) => { if (!draft) return; draft.estilo["c" + id.slice(-1)] = ev.target.value; renderNameStyle(); });
-$("#nsUse3Btn").onclick = () => { if (!draft) return; draft.estilo.use3 = !draft.estilo.use3; renderNameStyle(); };
+$("#nsBrush").onclick = () => {
+  if (!draft) return;
+  if (nsPop?.isConnected) return LobbyColor.close();
+  const box = el("div", "ns-pop");
+  nsPop = LobbyColor.float($("#nsField"), box, () => { nsPop = null; }, "big");
+  nsBuild(box);
+  renderNamePreview();
+  // reposiciona depois de montar (agora tem altura)
+  const r = $("#nsField").getBoundingClientRect(), h = nsPop.offsetHeight;
+  nsPop.style.left = Math.max(8, Math.min(r.right - nsPop.offsetWidth, innerWidth - nsPop.offsetWidth - 8)) + "px";
+  nsPop.style.top = (r.bottom + 8 + h > innerHeight - 8 ? Math.max(8, r.top - h - 8) : r.bottom + 8) + "px";
+};
+$("#settings").addEventListener("close", () => LobbyColor.close());
 
 // ---------- foto do servidor ----------
 function renderServerIcon() {
@@ -4091,6 +4309,9 @@ function pickTimeout(name) {
 // ---------- "Jogando ..." ----------
 S.myActivity = null;
 Desk?.onActivity?.((a) => { S.myActivity = a; S.socket?.connected && S.socket.emit("activity", a); });
+// musica do Spotify do PC (beta-ui item 12): o servidor acha a capa e guarda a ultima no perfil
+S.mySpotify = null;
+Desk?.onSpotify?.((s) => { S.mySpotify = s?.title ? s : null; S.socket?.connected && S.socket.emit("listening", S.mySpotify); });
 function activityLine(a) {
   if (!a) return null;
   const line = el("span", "act-line");
@@ -4109,8 +4330,38 @@ function activityIcon(a) {
 // ---------- KittyBot na lista de membros ----------
 const KITTY_MEMBER = { uid: "bot:kitty", id: "kittybot", name: "KittyBot", avatar: "/kittybot.svg", color: "pink", bot: true };
 function kittyActivity() {
-  for (const st of window.KittyMusic?.state?.values?.() || []) if (st.current) return { type: "listening", name: st.current.title };
+  for (const [ch, st] of window.KittyMusic?.state?.entries?.() || []) {
+    if (!st.current) continue;
+    const room = S.channels?.find((c) => c.id === ch)?.name;
+    return { type: "listening", kitty: true, name: st.current.title, cover: djCover(st.current), detail: [room, st.current.by ? "pedido por " + st.current.by : ""].filter(Boolean).join(" · ") };
+  }
   return null;
+}
+// card de Atividade (lista de membros), igual para jogo, Spotify e KittyBot
+function actCard(u, a) {
+  const li = el("li", "mact");
+  const music = a.type !== "playing" && a.type !== undefined || a.kitty;
+  const isGame = !music;
+  const tx = el("div", "mact-tx");
+  const nm = el("div", "mact-name");
+  nm.append(styledName(u, u.uid));
+  const l2 = el("span", "mact-l2");
+  if (music) { const eq = el("span", "mact-eq"); eq.innerHTML = "<i></i><i></i><i></i>"; l2.append(eq); }
+  const title = a.type === "spotify" ? a.title : a.name;
+  l2.append(document.createTextNode(isGame ? "Jogando " : a.kitty ? "Tocando " : "Ouvindo "), el("b", null, title || ""));
+  const l3 = el("span", "mact-l3", isGame ? playFor(a) : a.kitty ? a.detail || "KittyBot" : a.artist || "");
+  tx.append(nm, l2);
+  if (l3.textContent) tx.append(l3);
+  const cov = el("span", "mact-cov" + (a.type === "spotify" ? " sp" : ""));
+  const art = isGame ? a.icon : a.cover;
+  if (art) cov.style.backgroundImage = `url("${art}")`;
+  else cov.innerHTML = isGame ? '<i class="ph-fill ph-game-controller"></i>' : '<i class="ph-fill ph-music-notes"></i>';
+  cov.title = (isGame ? "Jogando " : a.kitty ? "Tocando " : "Ouvindo no Spotify ") + (title || "");
+  if (isGame && a.name) steamInfo(a.name).then((g) => { if (!g?.appid) return; const img = new Image(); img.onload = () => { cov.innerHTML = ""; cov.style.backgroundImage = `url("${img.src}")`; }; img.referrerPolicy = "no-referrer"; img.src = steamCapsule(g.appid); });
+  li.append(avatarEl(u, "xs"), tx, cov);
+  li.title = "Ver o perfil";
+  li.onclick = (e) => openUserCard(e, u.uid, u);
+  return li;
 }
 
 // ---------- soundboard ----------
@@ -4294,6 +4545,9 @@ function showPane(name) {
   $("#settings").dataset.pane = name;
   document.querySelectorAll("#settings .tabs button").forEach((b) => b.classList.toggle("on", b.dataset.pane === name));
   $("#setTitle").textContent = document.querySelector(`#settings .tabs button[data-pane="${name}"]`)?.textContent || "";
+  // padrao C (beta-ui item 3): toda pagina tem titulo + 1 linha de subtitulo
+  const desc = document.querySelector(`#settings .pane[data-pane="${name}"] .pane-desc`);
+  $("#setSub").innerHTML = desc ? desc.innerHTML : ({ perfil: "Como os outros te veem. Muda na hora.", tema: "Todos os temas são escuros. O resultado aparece ao vivo atrás desta janela." }[name] || "");
   document.querySelector("#settings .set-main").scrollTop = 0;
   document.querySelectorAll("#settings .pane").forEach((p) => (p.hidden = p.dataset.pane !== name));
   // Aparencia abre numa janelinha por cima do app: da para ver o tema mudando ao vivo atras
@@ -4339,7 +4593,6 @@ function renderSettings() {
   const avatarSrc = draft.avatar === undefined ? S.me.avatar : draft.avatar;
   $("#avatarRemove").hidden = !avatarSrc;
 
-  corPicker($("#setColors"), { chave: "perfil", padroes: ["mauve", "pink", "peach", "green", "blue"], valor: draft.cor, pegar: (c) => { draft.cor = c; renderSettings(); } });
   renderNameStyle();
 
   const fl = $("#setFlavors");
@@ -4437,6 +4690,7 @@ function renderProfileCard() {
     t.append(x);
     mural.append(t);
   });
+  renderFavsEditor();
   paintCardPreviews();
   if (pf.mural.length < 6) {
     const add = el("label", "pc-mi add");
@@ -4477,6 +4731,83 @@ function muralImage(file) {
 $("#pcBio").addEventListener("input", () => { if (draft?.perfil) { draft.perfil.bio = $("#pcBio").value; $("#pcBioCount").textContent = `${$("#pcBio").value.length}/190`; } });
 $("#pcSub").addEventListener("input", () => { if (draft?.perfil) { draft.perfil.sub = $("#pcSub").value; $("#pcSubCount").textContent = `${$("#pcSub").value.length}/60`; } });
 $("#pcBioEmoji").onclick = (e) => openEmojiPicker(e.currentTarget, (t) => insertAtCursor($("#pcBio"), t));
+// jogos favoritos (beta-ui item 6): ate 3, busca pelo nome na Steam, arrastar para ordenar
+function renderFavsEditor() {
+  const pf = draft?.perfil;
+  if (!pf) return;
+  pf.favs = (pf.favs || []).slice(0, 3);
+  const box = $("#pcFavs");
+  box.textContent = "";
+  pf.favs.forEach((g, i) => {
+    const it = el("div", "pc-fav");
+    it.draggable = true;
+    it.dataset.i = i;
+    it.append(el("span", "pc-fav-n", String(i + 1)), gameCover(g.appid, "tiny"), el("b", null, g.nome));
+    const x = el("button", "pc-x");
+    x.type = "button";
+    x.title = "Tirar dos favoritos";
+    x.innerHTML = '<i class="ph-bold ph-x"></i>';
+    x.onclick = () => { pf.favs.splice(i, 1); renderFavsEditor(); paintCardPreviews(); };
+    it.append(x);
+    it.ondragstart = (e) => { e.dataTransfer.setData("text/plain", String(i)); it.classList.add("drag"); };
+    it.ondragend = () => it.classList.remove("drag");
+    it.ondragover = (e) => { e.preventDefault(); it.classList.add("over"); };
+    it.ondragleave = () => it.classList.remove("over");
+    it.ondrop = (e) => {
+      e.preventDefault();
+      const from = Number(e.dataTransfer.getData("text/plain"));
+      if (!Number.isInteger(from) || from === i) return renderFavsEditor();
+      const [g2] = pf.favs.splice(from, 1);
+      pf.favs.splice(i, 0, g2);
+      renderFavsEditor();
+      paintCardPreviews();
+    };
+    box.append(it);
+  });
+  if (!pf.favs.length) box.append(el("p", "hint pc-fav-empty", "Nenhum ainda. Busque abaixo."));
+  const full = pf.favs.length >= 3;
+  $("#pcFavSearch").disabled = full;
+  $("#pcFavSearch").placeholder = full ? "Já tem 3. Tire um para trocar." : "Buscar jogo pelo nome";
+  // resultados da busca na tela: o ✓ acompanha a lista (tirar um jogo volta o + nele)
+  for (const b of document.querySelectorAll("#pcFavRes .pc-fav-hit")) {
+    const has = pf.favs.some((x) => String(x.appid) === b.dataset.appid);
+    b.disabled = has;
+    const ic = b.querySelector(":scope > i");
+    if (ic) ic.className = "ph " + (has ? "ph-check" : "ph-plus");
+  }
+}
+let favSearchT = 0;
+$("#pcFavSearch").addEventListener("input", () => {
+  clearTimeout(favSearchT);
+  const q = $("#pcFavSearch").value.trim();
+  const res = $("#pcFavRes");
+  if (q.length < 2) { res.hidden = true; res.textContent = ""; return; }
+  favSearchT = setTimeout(() => S.socket?.emit("steam-search", q, (list) => {
+    if ($("#pcFavSearch").value.trim() !== q) return;
+    res.textContent = "";
+    res.hidden = false;
+    if (!list?.length) { res.append(el("p", "hint", "Nada encontrado na Steam com esse nome.")); return; }
+    for (const g of list) {
+      const b = el("button", "pc-fav-hit");
+      b.type = "button";
+      b.dataset.appid = g.appid;
+      const has = draft?.perfil?.favs?.some((x) => x.appid === g.appid);
+      b.disabled = !!has;
+      b.append(gameCover(g.appid, "tiny"), el("span", null, g.nome), el("i", "ph " + (has ? "ph-check" : "ph-plus")));
+      b.onclick = () => {
+        const pf = draft?.perfil;
+        if (!pf || (pf.favs ||= []).length >= 3 || pf.favs.some((x) => x.appid === g.appid)) return;
+        pf.favs.push({ appid: g.appid, nome: g.nome });
+        $("#pcFavSearch").value = "";
+        res.hidden = true;
+        res.textContent = "";
+        renderFavsEditor();
+        paintCardPreviews();
+      };
+      res.append(b);
+    }
+  }), 350);
+});
 $("#pcBgReset").onclick = () => { if (draft?.perfil) { draft.perfil.bg = null; renderProfileCard(); } };
 $("#pcCapaAscii").onchange = (e) => { if (draft?.perfil) { draft.perfil.capaAscii = e.target.checked; renderProfileCard(); } };
 // ---------- editor do cartao: o cartao grande com previa ao vivo ao lado dos ajustes ----------
@@ -4611,6 +4942,110 @@ function corPicker(box, { chave, padroes, valor, cor = T.color, pegar, previa, b
   roda.append(inp);
   box.append(roda);
 }
+// =====================================================================
+// JANELINHA DE COR DO LOBBY (beta-ui item 11, 04-12-2026): no lugar da janela de cor do Windows, em TODO o app.
+// Quadrado de saturacao/brilho + barra de matiz + codigo #hex + conta-gotas + recentes. Qualquer <input type=color>
+// abre ela (o valor vai para o proprio input com os eventos input/change de sempre, entao nada muda para quem usa).
+// =====================================================================
+const LobbyColor = (() => {
+  const KEY = (chave) => "coresRecentes:" + (chave || "janela");
+  const hex2rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const rgb2hex = (r, g, b) => "#" + [r, g, b].map((x) => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, "0")).join("");
+  const hsv2rgb = (h, s, v) => { const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5) * 255, f(3) * 255, f(1) * 255]; };
+  const rgb2hsv = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b); let h = 0;
+    if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx]; };
+  const norm = (h) => (/^#[0-9a-f]{6}$/i.test(h || "") ? h.toLowerCase() : "#cba6f7");
+  // recentes: o mesmo historico do lugar (ex.: "perfil" = cor do nome da tela de entrada); nomes do tema viram #hex
+  const raw = (chave) => { try { const l = JSON.parse(store.get(KEY(chave)) || "[]"); return Array.isArray(l) ? l : []; } catch { return []; } };
+  const recents = (chave) => [...new Set(raw(chave).map((x) => (/^#[0-9a-f]{6}$/i.test(x) ? x.toLowerCase() : T.color(x))).filter((x) => /^#[0-9a-f]{6}$/i.test(x || "")))].slice(0, 7);
+  const remember = (chave, h) => store.set(KEY(chave), JSON.stringify([h, ...raw(chave).filter((x) => x !== h && T.color(x) !== h)].slice(0, chave ? 5 : 7)));
+  // o miolo (usado na janelinha solta e dentro da janela do estilo do nome)
+  function panel(value, onInput, onDone, { chave } = {}) {
+    const box = el("div", "lc-pick");
+    let hsv = rgb2hsv(...hex2rgb(norm(value)));
+    let hex = norm(value);
+    const sv = el("div", "lc-sv"), svK = el("i", "lc-k");
+    sv.append(svK);
+    const hue = el("div", "lc-hue"), hueK = el("i", "lc-k");
+    hue.append(hueK);
+    const foot = el("div", "lc-foot");
+    const sw = el("span", "lc-sw");
+    const hx = el("input", "lc-hex");
+    hx.maxLength = 7; hx.spellcheck = false; hx.autocomplete = "off";
+    hx.setAttribute("aria-label", "Código da cor");
+    foot.append(sw, hx);
+    if (window.EyeDropper) {
+      const eye = el("button", "lc-eye");
+      eye.type = "button"; eye.title = "Pegar uma cor da tela";
+      eye.innerHTML = '<i class="ph-bold ph-eyedropper"></i>';
+      eye.onclick = async () => { try { const r = await new EyeDropper().open(); set(rgb2hsv(...hex2rgb(r.sRGBHex)), true); done(); } catch {} };
+      foot.append(eye);
+    }
+    const rec = el("div", "lc-rec");
+    const paint = () => {
+      sv.style.background = `linear-gradient(transparent, #000), linear-gradient(90deg, #fff, hsl(${hsv[0]} 100% 50%))`;
+      svK.style.left = hsv[1] * 100 + "%"; svK.style.top = (1 - hsv[2]) * 100 + "%"; svK.style.background = hex;
+      hueK.style.left = (hsv[0] / 360) * 100 + "%"; hueK.style.background = `hsl(${hsv[0]} 100% 50%)`;
+      sw.style.background = hex;
+      if (document.activeElement !== hx) hx.value = hex;
+    };
+    const set = (v, fire) => { hsv = v; hex = rgb2hex(...hsv2rgb(...hsv)); paint(); if (fire) onInput?.(hex); };
+    const done = () => { remember(chave, hex); paintRec(); onDone?.(hex); };
+    const drag = (node, fn) => {
+      node.onpointerdown = (e) => { e.preventDefault(); node.setPointerCapture(e.pointerId); fn(e); node.onpointermove = fn; node.onpointerup = () => { node.onpointermove = null; done(); }; };
+    };
+    drag(sv, (e) => { const r = sv.getBoundingClientRect(); set([hsv[0], Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), 1 - Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))], true); });
+    drag(hue, (e) => { const r = hue.getBoundingClientRect(); set([Math.min(359.9, Math.max(0, ((e.clientX - r.left) / r.width) * 360)), hsv[1] || 0.6, hsv[2] || 0.9], true); });
+    hx.oninput = () => { const h = parseHex(hx.value); hx.classList.toggle("bad", !!hx.value.trim() && !h); if (h) { set(rgb2hsv(...hex2rgb(h)), true); } };
+    hx.onchange = () => { if (parseHex(hx.value)) done(); };
+    const paintRec = () => {
+      const list = recents(chave);
+      rec.innerHTML = "";
+      rec.hidden = !list.length;
+      rec.append(el("span", null, "Recentes"));
+      for (const c of list) { const b = el("button"); b.type = "button"; b.style.background = c; b.title = c; b.onclick = () => { set(rgb2hsv(...hex2rgb(c)), true); done(); }; rec.append(b); }
+    };
+    box.append(sv, hue, foot, rec);
+    paint(); paintRec();
+    box.setValue = (h) => { hsv = rgb2hsv(...hex2rgb(norm(h))); hex = norm(h); paint(); };
+    return box;
+  }
+  // janelinha solta, presa a um elemento (fica por cima de tudo, ate de janelas abertas)
+  let openPop = null;
+  function close() { if (!openPop) return; const p = openPop; openPop = null; p._off(); p.remove(); p._onClose?.(); }
+  function float(anchor, content, onClose, cls = "") {
+    close();
+    const pop = el("div", "lc-pop " + cls);
+    pop.setAttribute("popover", "manual");
+    pop.append(content);
+    // dentro da janela aberta (senao a janela "modal" deixa a janelinha sem clique)
+    (anchor.closest("dialog[open]") || document.body).append(pop);
+    try { pop.showPopover(); } catch {}
+    const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+    pop.style.top = (r.bottom + 8 + h > innerHeight - 8 ? Math.max(8, r.top - h - 8) : r.bottom + 8) + "px";
+    const outside = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
+    const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); } };
+    setTimeout(() => document.addEventListener("pointerdown", outside, true), 0);
+    document.addEventListener("keydown", key, true);
+    pop._off = () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", key, true); };
+    pop._onClose = onClose;
+    openPop = pop;
+    return pop;
+  }
+  // qualquer <input type=color> do app abre a janelinha do Lobby
+  document.addEventListener("click", (e) => {
+    const inp = e.target.closest?.('input[type="color"]');
+    if (!inp || inp.disabled) return;
+    e.preventDefault();
+    if (openPop?._for === inp) return close();
+    const fire = (t) => inp.dispatchEvent(new Event(t, { bubbles: true }));
+    let changed = false;
+    const pop = float(inp.closest("label") || inp, panel(inp.value, (h) => { inp.value = h; changed = true; fire("input"); }, () => {}), () => { if (changed) fire("change"); });
+    pop._for = inp;
+  }, true);
+  return { panel, float, close, isOpen: () => !!openPop };
+})();
 // ---------- configuracoes: cores personalizadas do tema ----------
 // campo de codigo de cor: aceita #cba6f7, cba6f7 ou #abc (colar ou digitar)
 function parseHex(t) {
@@ -5381,6 +5816,7 @@ const Sfu = {
     room.on(E.TrackSubscribed, (track, pub, part) => {
       const peer = this.peer(part.identity), mst = track.mediaStreamTrack;
       if (pub.source === S.Microphone) return onRemoteVoice(peer, mst, track.receiver);
+      if ((pub.source === S.ScreenShare || pub.source === S.ScreenShareAudio) && V.unwatched.has(part.identity + ":screen")) { try { pub.setEnabled(false); } catch {} }
       if (pub.source === S.ScreenShareAudio) return onRemoteGameAudio(peer, mst);
       if (track.kind === "video") { this.subs.set(mst.id, { pub, track, low: 0, ok: 0, q: "alta", logAt: 0 }); onRemoteVideo(peer, mst, new MediaStream([mst]), pub.trackName || pub.trackSid); }
     });
@@ -5532,6 +5968,15 @@ function attachVideo(peer) {
     // som de jogo pede mais qualidade que voz
     boostAudioSender(s, 192);
   }
+  if (peer.noWatch) applyWatchTo(peer);
+}
+// beta-ui item 2 "Parar de assistir": para quem nao esta assistindo a faixa da live fica vazia (nao gasta internet de ninguem)
+function applyWatchTo(peer) {
+  if (!V.screen) return;
+  const vt = V.screen.getVideoTracks()[0] || null;
+  const at = V.screenAudioOut || V.screen.getAudioTracks()[0] || null;
+  if (peer.senders.screen) peer.senders.screen.replaceTrack(peer.noWatch ? null : vt).then(() => { if (!peer.noWatch) tuneScreenSender(peer.senders.screen); }).catch(() => {});
+  if (peer.senders.screenAudio) peer.senders.screenAudio.replaceTrack(peer.noWatch ? null : at).catch(() => {});
 }
 
 // ---------- qualidade da transmissao de tela (como no Discord) ----------
@@ -5666,7 +6111,7 @@ function askShareQuality(live) {
     d.querySelectorAll('input[name="shareSrc"]').forEach((i) => (i.checked = i.value === src0));
     d.querySelectorAll('input[name="shareRes"]').forEach((i) => (i.checked = i.value === res));
     d.querySelectorAll('input[name="shareFps"]').forEach((i) => (i.checked = Number(i.value) === fps));
-    $("#shareGo").textContent = live ? "Aplicar" : "Transmitir";
+    $("#shareGo").textContent = live ? "Aplicar" : "Ir ao vivo";
     $("#shareSub").textContent = live ? "Você está ao vivo. Troque a janela ou a qualidade sem interromper." : "Quem está no canal vê ao vivo";
     $("#shareStop").hidden = !live;
     $("#shareAudio").checked = audioCfg().shareAudio !== false;
@@ -5709,9 +6154,95 @@ function askShareQuality(live) {
       });
       resolve(true);
     };
+    sharePicker(d, live, showSrc);
     d.returnValue = "";
     d.showModal();
   });
+}
+// ---------- escolher a tela ou janela dentro da propria janela "Transmitir tela" (beta-ui item 2, como no Discord) ----------
+// So no app de PC novo (que lista as telas). Passo 1: abas Aplicativos / Telas / Placa de captura com as miniaturas.
+// Passo 2: o escolhido em cima ("Alterar" volta) + qualidade + "Ir ao vivo". No navegador fica como antes (o navegador escolhe).
+const shareName = (s) => (!s.screen ? s.name : s.name === "Entire screen" ? "Tela inteira" : s.name.replace(/^Screen (\d+)$/, "Tela $1"));
+function sharePicker(d, live, showSrc) {
+  const D = window.lobbyDesktop;
+  const can = !!D?.shareSources && !(live && V.screenSrc !== "screen");
+  askShareQuality.pick = null;
+  d.classList.toggle("has-pick", can);
+  d.classList.remove("picking", "live-pick");
+  $("#sharePick").hidden = !can;
+  $("#shareChosen").hidden = true;
+  if (!can) return;
+  let sources = null, tab = null;
+  const grid = $("#shareGrid");
+  const where = S.channels.find((c) => c.id === V.channel)?.name || "sala";
+  const step = (s) => {
+    d.classList.toggle("picking", s === "pick");
+    $("#shareChosen").hidden = s !== "cfg" || live;
+    if (s === "pick") paint();
+  };
+  const choose = (s) => {
+    askShareQuality.pick = s.id;
+    if (live) return d.close("switch"); // trocar no meio da live: ja troca
+    d.querySelectorAll('input[name="shareSrc"]').forEach((i) => (i.checked = i.value === "screen"));
+    showSrc();
+    $("#shareChosenImg").src = s.thumb;
+    $("#shareChosenImg").hidden = false;
+    $("#shareChosenName").textContent = shareName(s);
+    $("#shareChosenWhere").textContent = `para quem está em ${where}`;
+    step("cfg");
+    $("#shareGo").focus();
+  };
+  const paint = () => {
+    d.querySelectorAll(".sh-tabs [data-tab]").forEach((b) => { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", b.dataset.tab === tab); b.hidden = live && b.dataset.tab === "card"; });
+    grid.innerHTML = "";
+    if (!sources) { grid.append(el("p", "sh-empty", "Procurando telas e janelas…")); return; }
+    const shown = sources.filter((s) => s.screen === (tab === "screen"));
+    if (!shown.length) grid.append(el("p", "sh-empty", tab === "screen" ? "Nenhuma tela encontrada." : "Nenhum aplicativo aberto para transmitir."));
+    for (const s of shown) {
+      const b = el("button", "sh-src");
+      b.type = "button";
+      b.title = shareName(s);
+      const th = el("span", "sh-th");
+      const img = el("img"); img.src = s.thumb; img.alt = "";
+      th.append(img);
+      const nm = el("span", "sh-nm");
+      if (s.icon) { const ic = el("img"); ic.src = s.icon; ic.alt = ""; nm.append(ic); }
+      else nm.append(el("i", "ph-bold " + (s.screen ? "ph-monitor" : "ph-app-window")));
+      nm.append(el("span", null, shareName(s)));
+      b.append(th, nm);
+      b.onclick = () => choose(s);
+      grid.append(b);
+    }
+  };
+  d.querySelectorAll(".sh-tabs [data-tab]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.tab === "card") {
+      // placa de captura: vai direto para as opcoes da placa (escolhe o aparelho la)
+      d.querySelectorAll('input[name="shareSrc"]').forEach((i) => (i.checked = i.value === "card"));
+      showSrc();
+      $("#shareChosenImg").hidden = true;
+      $("#shareChosenName").textContent = "Placa de captura";
+      $("#shareChosenWhere").textContent = `para quem está em ${where}`;
+      try { localStorage.setItem("lobbyShareTab", "card"); } catch {}
+      return step("cfg");
+    }
+    tab = b.dataset.tab;
+    try { localStorage.setItem("lobbyShareTab", tab); } catch {}
+    paint();
+  }));
+  $("#shareChange").onclick = () => step("pick");
+  // no meio da live, "Trocar" abre as miniaturas aqui mesmo
+  const sw = $("#shareSwitchBox button");
+  sw.onclick = (e) => { e.preventDefault(); d.classList.add("live-pick"); step("pick"); };
+  let saved = "window";
+  try { saved = localStorage.getItem("lobbyShareTab") || "window"; } catch {}
+  if (live) { tab = saved === "screen" ? "screen" : "window"; d.classList.remove("picking"); }
+  else if (saved === "card" || (audioCfg().shareSrc === "card")) { tab = "window"; d.querySelector('.sh-tabs [data-tab="card"]').click(); }
+  else { tab = saved === "screen" ? "screen" : "window"; step("pick"); }
+  // a lista demora um pouco (miniaturas): mostra "Procurando…" e preenche quando chegar. Sem o proprio Lobby na lista.
+  D.shareSources().then((list) => {
+    sources = (list || []).filter((s) => s && s.id && !(!s.screen && /(^|· )Lobby$|^Lobby( ·|$)/.test(s.name || "")));
+    if (d.classList.contains("picking")) paint();
+  }).catch(() => { sources = []; if (d.classList.contains("picking")) paint(); });
 }
 
 // de onde a pessoa esta usando o Lobby (para o diagnostico): app de PC com o numero da versao, ou navegador
@@ -5748,7 +6279,7 @@ async function switchScreenSource() {
     track.contentHint = "motion"; // SHARE_FLUIDO
     await track.applyConstraints(screenConstraints()).catch(() => {});
     const old = V.screen.getVideoTracks()[0];
-    for (const p of V.peers.values()) if (p.senders.screen) { await p.senders.screen.replaceTrack(track).catch(() => {}); tuneScreenSender(p.senders.screen); }
+    for (const p of V.peers.values()) if (p.senders.screen && !p.noWatch) { await p.senders.screen.replaceTrack(track).catch(() => {}); tuneScreenSender(p.senders.screen); }
     // o mesmo "fluxo" continua (quem assiste acha a tela por ele): so as faixas de dentro mudam
     if (old) { old.onended = null; V.screen.removeTrack(old); old.stop(); }
     V.screen.addTrack(track);
@@ -5759,7 +6290,7 @@ async function switchScreenSource() {
       const out = newA ? SysGate.wrap(newA) : null;
       if (!newA) SysGate.stop();
       V.screenAudioOut = out;
-      for (const p of V.peers.values()) if (p.senders.screenAudio) await p.senders.screenAudio.replaceTrack(out).catch(() => {});
+      for (const p of V.peers.values()) if (p.senders.screenAudio && !p.noWatch) await p.senders.screenAudio.replaceTrack(out).catch(() => {});
       if (oldRaw) { V.screen.removeTrack(oldRaw); oldRaw.stop(); }
       oldOut?.stop();
       if (newA) V.screen.addTrack(newA);
@@ -5781,7 +6312,7 @@ async function toggleScreen() {
   if (V.screen) {
     const r = await askShareQuality(true);
     if (r === "stop") stopScreen();
-    else if (r === "switch") switchScreenSource();
+    else if (r === "switch") { if (askShareQuality.pick) await window.lobbyDesktop?.sharePreset?.(askShareQuality.pick).catch(() => {}); switchScreenSource(); }
     else if (r) { applyShareQuality(); syncDrawOverlay(); sendMediaState(); }
     return;
   }
@@ -5808,6 +6339,8 @@ async function toggleScreen() {
     }
   } else {
     if (!navigator.mediaDevices.getDisplayMedia) return LobbyUI.alert("Este aparelho não permite compartilhar a tela pelo navegador.");
+    // escolhido na janela "Transmitir tela" (app de PC): o app ja sabe qual e, nao abre o seletor separado
+    if (askShareQuality.pick) await window.lobbyDesktop?.sharePreset?.(askShareQuality.pick).catch(() => {});
     try {
       // som do PC junto, SEM cancelamento de eco: no som do computador ele apagava o jogo/musica (~28 dB a menos).
       // as vozes da call que entram nesse som sao abaixadas em quem assiste (atenuacao, como no Discord)
@@ -5891,6 +6424,10 @@ async function onSignal({ from, data }) {
         try { peer.makingOffer = true; await setLocalTuned(pc); S.socket.emit("signal", { to: from, data: { description: pc.localDescription } }); }
         finally { peer.makingOffer = false; }
       }
+    } else if (typeof data.watch === "boolean") {
+      // quem assiste parou (ou voltou) a assistir a minha live: paro de mandar a imagem e o som so para ele (como no Discord)
+      peer.noWatch = !data.watch;
+      applyWatchTo(peer);
     } else if (data.candidate) {
       try { await pc.addIceCandidate(data.candidate); } catch (e) { if (!peer.ignoreOffer) console.warn(e); }
     }
@@ -5972,6 +6509,7 @@ function stopScreen() {
   for (const p of V.peers.values()) {
     if (p.senders.screen) { p.pc.removeTrack(p.senders.screen); delete p.senders.screen; }
     if (p.senders.screenAudio) { p.pc.removeTrack(p.senders.screenAudio); delete p.senders.screenAudio; }
+    p.noWatch = false; // live nova: todo mundo recebe de novo
   }
   V.screen.getTracks().forEach((t) => t.stop());
   stopScreenAudio();
@@ -6032,7 +6570,8 @@ function renderVoiceView() {
 function renderVoiceBar() {
   $("#voiceBar").hidden = !V.channel;
   const c = S.channels.find((x) => x.id === V.channel);
-  $("#vbChannel").textContent = c ? c.name : "";
+  // rodape padronizado (beta-ui item 8): "Sala · Servidor", igual ao Inicio
+  $("#vbChannel").textContent = c ? [c.name, $("#serverName")?.textContent || ""].filter(Boolean).join(" · ") : "";
   // o Inicio mostra o mesmo painel "Voz conectada" (como no Discord, ele fica em todas as telas)
   const st = V.channel ? { canal: c?.name || "", servidor: $("#serverName")?.textContent || "" } : null;
   const key = JSON.stringify(st);
@@ -6105,28 +6644,48 @@ function renderStage() {
     if (u.screen && scrStream) want.push({ key: u.id + ":screen", u, stream: scrStream, kind: "screen", isMe });
     want.push({ key: u.id + ":cam", u, stream: u.cam ? camStream : null, kind: "cam", isMe });
   }
-  if (focusKey && !want.some((w) => w.key === focusKey)) focusKey = null;
+  if (focusKey && !want.some((w) => w.key === focusKey)) { focusKey = null; V.focusPicked = false; }
+  // "Parar de assistir": a live sai do destaque e fica so o quadro com "Assistir transmissao". Quando a pessoa para de
+  // transmitir, esquece (a proxima live dela aparece normal). Conexao refeita: avisa de novo quem transmite.
+  for (const k of [...V.unwatched]) {
+    const u = people.find((x) => x.id + ":screen" === k);
+    if (!u?.screen) { V.unwatched.delete(k); const p = V.peers.get(k.slice(0, -7)); if (p) p.watchSent = undefined; continue; }
+    const p = V.peers.get(u.id);
+    if (p && p.watchSent !== false) sendWatch(u.id, false);
+  }
+  if (focusKey && V.unwatched.has(focusKey)) { focusKey = null; V.focusPicked = false; }
+  // duas lives de amigos (beta-ui item 2): lado a lado, cada uma com o seu volume, ate a pessoa clicar em uma
+  const lives = want.filter((w) => w.kind === "screen" && !w.isMe && !V.unwatched.has(w.key));
+  const duo = lives.length >= 2 && !V.focusPicked ? lives.slice(0, 2) : null;
+  if (duo) focusKey = null;
   // tela compartilhada nova ganha destaque automatico
-  if (!focusKey) { const s = want.find((w) => w.kind === "screen" && !w.isMe); if (s) focusKey = s.key; }
+  else if (!focusKey) { const s = lives[0]; if (s) focusKey = s.key; }
 
   const keep = new Set(want.map((w) => w.key));
-  for (const [k, t] of tiles) if (!keep.has(k)) { t.remove(); tiles.delete(k); }
+  for (const [k, t] of tiles) if (!keep.has(k)) { parkLiveBar(t); t.remove(); tiles.delete(k); }
 
   // os quadros ficam no lugar: apagar e recolocar fazia todos piscarem (animacao de entrada de novo e video pausando)
-  stage.classList.toggle("has-focus", !!focusKey);
-  stage.classList.toggle("thumbs-hidden", !!focusKey && V.hideThumbs);
+  const big = !!focusKey || !!duo;
+  stage.classList.toggle("has-focus", big);
+  stage.classList.toggle("duo", !!duo);
+  stage.classList.toggle("thumbs-hidden", big && V.hideThumbs);
   const thumbs = (renderStage.thumbs ||= el("div", "thumbs"));
-  const main = [], side = [];
+  const duoBox = (renderStage.duoBox ||= el("div", "duo-box"));
+  const main = [], side = [], pair = [];
   for (const w of want) {
     const t = tileFor(w);
     t.classList.toggle("focus", w.key === focusKey);
-    (focusKey && w.key !== focusKey ? side : main).push(t);
+    const inDuo = !!duo?.includes(w);
+    t.classList.toggle("duo", inDuo);
+    if (inDuo) pair.push(t);
+    else (big && w.key !== focusKey ? side : main).push(t);
   }
-  if (focusKey && !V.hideThumbs) main.push(thumbs);
-  if (focusKey && V.hideThumbs && want.length > 1) {
+  if (duo) { syncChildren(duoBox, pair); main.unshift(duoBox); }
+  if (big && !V.hideThumbs) main.push(thumbs);
+  if (big && V.hideThumbs && want.length > (duo ? 2 : 1)) {
     const show = (renderStage.show ||= el("button", "thumbs-show"));
     show.type = "button";
-    show.innerHTML = `<i class="ph-bold ph-users-three"></i><span>Mostrar participantes (${want.length - 1})</span>`;
+    show.innerHTML = `<i class="ph-bold ph-users-three"></i><span>Mostrar participantes (${want.length - (duo ? 2 : 1)})</span>`;
     show.onclick = () => setHideThumbs(false);
     main.push(show);
   }
@@ -6139,11 +6698,22 @@ function renderStage() {
   renderLiveBar();
 }
 
-// ---------- jeitos de ver a live: normal, com o chat da sala no canto, cinema e tela cheia ----------
+// ---------- jeitos de ver a live (beta-ui item 2, estilo A como no Discord) ----------
+// normal, expandir (E), cinema (C / clique duplo), tela cheia (F), janela flutuante (P), outra janela (O), chat da sala.
+// O video nunca e cortado (contain). A barra fica dentro da transmissao em destaque e aparece ao passar o mouse.
 V.liveMode = "normal";
+const liveBarEl = $("#liveBar");
+// o quadro da live vai ser refeito ou sair da tela: a barra volta para a sala antes (senao some junto)
+function parkLiveBar(t) {
+  if (t && t.contains(liveBarEl)) $("#voiceView").append(liveBarEl);
+  if (t && t.contains(Live.awayEl)) Live.awayEl.remove();
+}
 function renderLiveBar() {
   const focused = focusKey && focusKey.endsWith(":screen");
-  $("#liveBar").hidden = !focused;
+  liveBarEl.hidden = !focused;
+  const host = focused && document.querySelector("#stage .tile.focus .lv-bot");
+  if (host && liveBarEl.parentElement !== host) host.append(liveBarEl);
+  else if (!host && liveBarEl.parentElement !== $("#voiceView")) $("#voiceView").append(liveBarEl);
   if (Draw.on && (!focused || !Draw.key())) setDrawing(false);
   $("#liveDraw").hidden = !focused || !drawAllowed(focusKey);
   // ao entrar numa live, ja busca o que a galera desenhou
@@ -6154,11 +6724,16 @@ function renderLiveBar() {
   }
   queuePaint();
   if (!focused && V.liveMode !== "normal") setLiveMode("normal", true);
-  document.querySelectorAll("#liveBar [data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === V.liveMode));
+  liveBarEl.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === V.liveMode));
+  const exp = liveBarEl.querySelector('[data-mode="expand"]');
+  exp.dataset.tip = V.liveMode === "expand" ? "Voltar ao padrão (Esc)" : "Expandir (E)";
+  exp.innerHTML = V.liveMode === "expand" ? '<i class="ph ph-corners-in"></i>' : '<i class="ph ph-corners-out"></i>';
+  liveBarEl.querySelector('[data-mode="cinema"]').dataset.tip = V.liveMode === "cinema" ? "Sair do modo cinema (Esc)" : "Modo cinema (C)";
   $("#liveThumbs").classList.toggle("on", !V.hideThumbs);
-  $("#liveThumbs").title = V.hideThumbs ? "Mostrar participantes" : "Esconder participantes";
-  $("#liveFull").innerHTML = document.fullscreenElement ? '<i class="ph-bold ph-corners-in"></i>' : '<i class="ph-bold ph-corners-out"></i>';
-  $("#liveFull").title = document.fullscreenElement ? "Sair da tela cheia (F ou Esc)" : "Tela cheia (F)";
+  $("#liveThumbs").dataset.tip = V.hideThumbs ? "Mostrar participantes" : "Esconder participantes";
+  $("#liveFull").innerHTML = document.fullscreenElement ? '<i class="ph ph-arrows-in"></i>' : '<i class="ph ph-arrows-out"></i>';
+  $("#liveFull").dataset.tip = document.fullscreenElement ? "Sair da tela cheia (Esc)" : "Tela cheia (F)";
+  Live.sync();
 }
 // esconder os quadros das pessoas embaixo da transmissao (fica salvo neste PC)
 V.hideThumbs = (() => { try { return localStorage.getItem("lobbyEsconderParticipantes") === "1"; } catch { return false; } })();
@@ -6168,35 +6743,283 @@ function setHideThumbs(v) {
   renderStage();
 }
 $("#liveThumbs").onclick = () => setHideThumbs(!V.hideThumbs);
-// clique duplo na transmissao em destaque: tela cheia (como no Discord)
-$("#stage").addEventListener("dblclick", (e) => { if (e.target.closest(".tile.focus") && focusKey?.endsWith(":screen")) toggleLiveFullscreen(); });
-// tela cheia: barras e cursor somem com o mouse parado e voltam ao mexer
+// ---------- "Parar de assistir" / "Assistir transmissao" (como no Discord) ----------
+V.unwatched = new Set(); // chaves "<id>:screen" das lives que a pessoa parou de assistir
+// avisa quem transmite (ou o servidor de midia) para parar/voltar a mandar a live so para mim
+function sendWatch(id, on) {
+  const peer = V.peers.get(id);
+  if (Sfu.on()) {
+    const part = Sfu.room?.getParticipantByIdentity?.(id) || Sfu.room?.remoteParticipants?.get(id);
+    const src = Sfu.lib?.Track.Source;
+    part?.trackPublications?.forEach((pub) => { if (src && (pub.source === src.ScreenShare || pub.source === src.ScreenShareAudio)) { try { pub.setEnabled(on); } catch {} } });
+  } else if (peer && !peer.sfu) S.socket.emit("signal", { to: id, data: { watch: !!on } });
+  if (peer) peer.watchSent = !!on;
+}
+function watchLive(key, on) {
+  if (!key?.endsWith(":screen")) return;
+  const id = key.slice(0, -7);
+  if (id === S.me.id) { V.ownPreview = !!on; if (!on && focusKey === key) focusKey = null; return renderStage(); }
+  if (on) {
+    V.unwatched.delete(key);
+    focusKey = key;
+    // so conta como "escolheu uma" se tinha outra live para ver (senao a proxima live chega lado a lado, como antes)
+    V.focusPicked = (S.voice[V.channel] || []).filter((u) => u.screen && u.id !== S.me.id && !V.unwatched.has(u.id + ":screen")).length > 1;
+  }
+  else {
+    V.unwatched.add(key);
+    if (focusKey === key) { focusKey = null; V.focusPicked = false; }
+    if (V.liveMode !== "normal") setLiveMode("normal", true);
+  }
+  sendWatch(id, on);
+  applyOutputAll();
+  renderStage();
+}
+$("#liveStop").onclick = (e) => { e.stopPropagation(); watchLive(focusKey, false); };
+// clique duplo na transmissao: modo cinema (na tela cheia, sai dela); na camera de alguem: tela cheia como antes
+function liveDblClick(key) {
+  if (document.fullscreenElement) return document.exitFullscreen().catch(() => {});
+  if (key?.endsWith(":screen") && key === focusKey) return setLiveMode(V.liveMode === "cinema" ? "normal" : "cinema");
+  toggleLiveFullscreen();
+}
+// cinema e tela cheia: barras e cursor somem com o mouse parado e voltam ao mexer
 let awakeTimer = 0;
-const wake = () => { const vv = $("#voiceView"); vv.classList.add("awake"); clearTimeout(awakeTimer); awakeTimer = setTimeout(() => vv.classList.remove("awake"), 2500); };
+// so mexe na classe quando muda (cada mousemove nao invalida o estilo da tela toda) e o timer e reaproveitado
+let awakeAt = 0;
+const wake = () => {
+  const vv = $("#voiceView");
+  if (!vv.classList.contains("awake")) vv.classList.add("awake");
+  awakeAt = Date.now();
+  if (awakeTimer) return;
+  const tick = () => { const rest = 2500 - (Date.now() - awakeAt); if (rest > 0) awakeTimer = setTimeout(tick, rest); else { awakeTimer = 0; vv.classList.remove("awake"); } };
+  awakeTimer = setTimeout(tick, 2500);
+};
+// diagnostico: FPS da live com o mouse fora e em cima (1 vez por minuto por live), vai para diag-transmissao.log
+const HovFps = {
+  last: new Map(),
+  count(v, ms) { return new Promise((ok) => { if (!v?.requestVideoFrameCallback) return ok(null); let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < ms) v.requestVideoFrameCallback(f); else ok(Math.round(n * 1000 / (performance.now() - t0))); }; v.requestVideoFrameCallback(f); setTimeout(() => ok(n ? Math.round(n * 1000 / ms) : 0), ms + 1500); }); },
+  async probe(tile) {
+    const key = tile.dataset.key || "";
+    if (Date.now() - (this.last.get(key) || 0) < 60000) return;
+    this.last.set(key, Date.now());
+    const v = tile.querySelector(":scope > video");
+    const dentro = await this.count(v, 2000);
+    if (!tile.isConnected) return;
+    if (tile.matches(":hover")) await new Promise((ok) => tile.addEventListener("mouseleave", ok, { once: true }));
+    await new Promise((ok) => setTimeout(ok, 500));
+    const fora = await this.count(v, 2000);
+    diag("rx-hover-fps", { key: key.endsWith(":screen") && key.startsWith(S.me?.id + ":") ? "propria" : "outra", dentro, fora, modo: V.liveMode });
+  },
+};
+$("#stage").addEventListener("mouseover", (e) => { const t = e.target.closest?.(".tile.screen"); if (t && !t.closest(".thumbs")) HovFps.probe(t); });
 $("#voiceView").addEventListener("mousemove", wake);
 $("#voiceView").addEventListener("mousedown", wake);
 function setLiveMode(mode, quiet = false) {
+  const was = V.liveMode;
+  if (was === "popout" && mode !== "popout") Live.closePop();
   V.liveMode = mode;
   app.classList.toggle("live-cinema", mode === "cinema");
+  app.classList.toggle("live-expand", mode === "expand");
   $("#liveChat").hidden = mode !== "chat";
   $("#voiceView").classList.toggle("with-chat", mode === "chat");
   if (mode === "chat") openLiveChat();
-  if (!quiet) renderLiveBar();
+  if (mode === "cinema") { wake(); paintSpeakChip(); } else $("#speakChip").hidden = true;
+  // duas lives: voltar ao padrao (Esc) volta a mostrar as duas lado a lado
+  if (mode === "normal" && was === "expand") V.focusPicked = false;
+  if (!quiet) renderStage();
+  Live.sync();
 }
-document.querySelectorAll("#liveBar [data-mode]").forEach((b) => (b.onclick = () => setLiveMode(V.liveMode === b.dataset.mode && b.dataset.mode !== "normal" ? "normal" : b.dataset.mode)));
+// botoes da barra: clicar no modo ligado volta ao padrao
+liveBarEl.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); liveAction(b.dataset.mode); }));
+liveBarEl.onclick = (e) => e.stopPropagation();
+liveBarEl.ondblclick = (e) => e.stopPropagation();
+function liveAction(m) {
+  if (m === "pip") return Live.toPip();
+  if (m === "popout") return Live.popOut();
+  setLiveMode(V.liveMode === m ? "normal" : m);
+}
 function toggleLiveFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   else $("#voiceView").requestFullscreen?.().catch(() => {});
 }
-$("#liveFull").onclick = toggleLiveFullscreen;
+$("#liveFull").onclick = (e) => { e.stopPropagation(); toggleLiveFullscreen(); };
 document.addEventListener("fullscreenchange", () => { $("#voiceView").classList.toggle("is-full", !!document.fullscreenElement); renderLiveBar(); });
+// atalhos da live (so com a sala aberta e uma live em destaque, fora de campos de texto e janelas)
+const LIVE_KEYS = { e: "expand", c: "cinema", f: "full", p: "pip", o: "popout" };
 addEventListener("keydown", (e) => {
-  if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.altKey || e.metaKey || $("#liveBar").hidden) return;
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
+  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || liveBarEl.hidden || $("#voiceView").hidden) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable || document.querySelector("dialog[open]")) return;
+  if (e.key === "Escape") {
+    if (Draw.on || document.fullscreenElement || V.liveMode === "normal" || V.liveMode === "popout") return;
+    e.preventDefault();
+    return setLiveMode("normal");
+  }
+  const m = LIVE_KEYS[e.key.toLowerCase()];
+  if (!m) return;
   e.preventDefault();
-  toggleLiveFullscreen();
+  if (m === "full") toggleLiveFullscreen();
+  else liveAction(m);
 });
 $("#lcClose").onclick = () => setLiveMode("normal");
+// modo cinema: "fulano esta falando" no alto (os quadros das pessoas ficam escondidos)
+function paintSpeakChip() {
+  const chip = $("#speakChip");
+  if (V.liveMode !== "cinema" || !V.channel) { chip.hidden = true; return; }
+  const who = (S.voice[V.channel] || []).filter((u) => u.id !== S.me.id && speakState.get(u.id));
+  chip.hidden = !who.length;
+  if (!who.length) return;
+  chip.innerHTML = "";
+  chip.append(avatarEl(who[0], "xs"), el("span", null, who.length > 1 ? `${who[0].name} e mais ${who.length - 1} falando` : `${who[0].name} está falando`));
+}
+
+// janela flutuante (P) e outra janela (O)
+const Live = {
+  pip: null, pop: null, popTimer: 0, awayEl: null, pipOff: null, lastText: null,
+  stream() { return tiles.get(focusKey)?._stream || null; },
+  who() { const u = (S.voice[V.channel] || []).find((x) => focusKey?.startsWith(x.id + ":")); return u || null; },
+  title() { const u = this.who(); return u ? `Tela de ${u.name}` : "Transmissão"; },
+  // P: vai para o ultimo canal de texto com a live num cantinho
+  toPip() {
+    const back = S.channels.find((c) => c.id === this.lastText && c.type === "text") || S.channels.find((c) => c.type === "text" && !c.dm);
+    this.pipKey = focusKey;
+    this.pipOff = null;
+    if (back) openChannel(back.id);
+    if (V.liveMode !== "pip") setLiveMode("pip");
+  },
+  // trocou de canal: saiu da sala assistindo -> vira janela flutuante (igual Discord); voltou -> fecha
+  onChannel(c) {
+    if (c.type === "text") this.lastText = c.id;
+    if (!V.channel) return;
+    if (c.id === V.channel) { this.pipOff = null; if (V.liveMode === "pip") setLiveMode("normal"); return; }
+    const watching = focusKey?.endsWith(":screen") && !focusKey.startsWith(S.me.id + ":");
+    if (watching && V.liveMode !== "popout" && this.pipOff !== focusKey) { this.pipKey = focusKey; if (V.liveMode !== "pip") setLiveMode("pip"); }
+  },
+  sync() {
+    const stream = this.stream();
+    // janela flutuante: so fora da sala, com a live ainda no ar
+    const showPip = V.liveMode === "pip" && !!stream && S.current !== V.channel;
+    if (showPip) this.paintPip(stream); else if (this.pip) { this.pip.remove(); this.pip = null; }
+    // outra janela: a live vai junto quando a transmissao troca; a sala mostra "Trazer de volta pra ca"
+    if (V.liveMode === "popout") {
+      if (!stream || !this.pop || this.pop.closed) return;
+      const v = this.pop.document.querySelector("video");
+      if (v && v.srcObject !== stream) { v.srcObject = stream; v.play().catch(() => {}); }
+      this.pop.document.querySelector(".pt-name").textContent = this.title();
+      this.pop.document.title = this.title() + " · Lobby";
+      const tile = document.querySelector("#stage .tile.focus");
+      if (tile && !tile.contains(this.awayEl)) tile.append(this.awayFor());
+      if (this.awayEl) this.awayEl.querySelector("b").textContent = this.title();
+    } else this.awayEl?.remove();
+  },
+  paintPip(stream) {
+    if (!this.pip) {
+      const p = el("div", "live-pip");
+      p.id = "livePip";
+      p.innerHTML = `<video autoplay playsinline muted></video>
+        <div class="pp-top"><span class="lv-pill">AO VIVO</span><span class="pp-name"></span></div>
+        <div class="pp-bot">
+          <button type="button" class="lb-full" data-act="back" data-tip="Voltar pra sala" aria-label="Voltar pra sala"><i class="ph ph-arrow-u-up-left"></i></button>
+          <button type="button" class="lb-full" data-act="pop" data-tip="Outra janela (O)" aria-label="Abrir em outra janela"><i class="ph ph-arrow-square-out"></i></button>
+          <button type="button" class="lb-full" data-act="close" data-tip="Parar de assistir" aria-label="Parar de assistir"><i class="ph ph-x"></i></button>
+        </div>`;
+      p.querySelector('[data-act="back"]').onclick = () => openChannel(V.channel);
+      p.querySelector('[data-act="pop"]').onclick = () => this.popOut();
+      p.querySelector('[data-act="close"]').onclick = () => { this.pipOff = focusKey; watchLive(focusKey, false); };
+      p.ondblclick = (e) => { if (!e.target.closest("button")) openChannel(V.channel); };
+      this.dragPip(p);
+      document.body.append(p);
+      this.pip = p;
+      if (this.pipPos) this.placePip(this.pipPos.x, this.pipPos.y);
+    }
+    const v = this.pip.querySelector("video");
+    if (v.srcObject !== stream) { v.srcObject = stream; v.play().catch(() => {}); }
+    this.pip.querySelector(".pp-name").textContent = this.title();
+  },
+  placePip(x, y) {
+    const p = this.pip, r = p.getBoundingClientRect();
+    x = Math.max(8, Math.min(innerWidth - r.width - 8, x));
+    y = Math.max(8, Math.min(innerHeight - r.height - 8, y));
+    Object.assign(p.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto" });
+    this.pipPos = { x, y };
+  },
+  // arrastar a janela flutuante (fica onde soltar, dentro da janela do Lobby)
+  dragPip(p) {
+    p.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest("button")) return;
+      const r = p.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      p.setPointerCapture(e.pointerId);
+      p.classList.add("grab");
+      const mv = (ev) => this.placePip(ev.clientX - dx, ev.clientY - dy);
+      const up = (ev) => { if (ev.type === "pointerup") mv(ev); p.classList.remove("grab"); p.removeEventListener("pointermove", mv); p.removeEventListener("pointerup", up); p.removeEventListener("pointercancel", up); };
+      p.addEventListener("pointermove", mv);
+      p.addEventListener("pointerup", up);
+      p.addEventListener("pointercancel", up);
+    });
+  },
+  awayFor() {
+    if (!this.awayEl) {
+      const a = el("div", "lv-away");
+      a.id = "liveAway";
+      a.innerHTML = `<i class="ph ph-arrow-square-out"></i><p>A <b></b> está aberta numa janela separada.<br>Arraste ela pro outro monitor e continue usando o Lobby aqui.</p>`;
+      const btn = el("button", "btn", "Trazer de volta pra cá");
+      btn.type = "button";
+      btn.onclick = (e) => { e.stopPropagation(); setLiveMode("normal"); };
+      a.append(btn);
+      a.onclick = (e) => e.stopPropagation();
+      a.ondblclick = (e) => e.stopPropagation();
+      this.awayEl = a;
+    }
+    return this.awayEl;
+  },
+  // O: so a live numa janela separada (para o 2o monitor); fechar a janela devolve a live
+  popOut() {
+    const stream = this.stream();
+    if (!stream) return;
+    let w = this.pop && !this.pop.closed ? this.pop : window.open("", "lobby-live", "width=1024,height=600");
+    if (!w) return toast("Não foi possível abrir outra janela.");
+    this.pop = w;
+    const d = w.document;
+    if (!d.querySelector("video")) {
+      d.open();
+      d.write(`<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><title>Lobby</title><style>
+        html,body{margin:0;height:100%;background:#000;color:#fff;font:14px "Segoe UI",system-ui,sans-serif;overflow:hidden}
+        video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+        .bar{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:16px 16px 32px;background:linear-gradient(rgba(0,0,0,.7),transparent);opacity:0;transition:opacity .2s}
+        body:hover .bar,body.awake .bar{opacity:1}
+        .pill{background:#e5484d;color:#fff;font-weight:700;font-size:11px;letter-spacing:.06em;border-radius:4px;padding:2px 8px}
+        .pt-name{font-weight:600}.sp{flex:1}
+        button{height:32px;padding:0 16px;border:0;border-radius:8px;background:rgba(255,255,255,.14);color:#fff;font:inherit;cursor:pointer}
+        button:hover{background:rgba(255,255,255,.24)}
+        </style></head><body><video autoplay playsinline muted></video>
+        <div class="bar"><span class="pill">AO VIVO</span><span class="pt-name"></span><span class="sp"></span>
+        <button type="button" class="full">Tela cheia (F)</button><button type="button" class="stopw">Parar de assistir</button><button type="button" class="back">Voltar pro Lobby</button></div></body></html>`);
+      d.close();
+      const full = () => (d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen()).catch(() => {});
+      d.querySelector(".full").onclick = full;
+      d.querySelector(".back").onclick = () => w.close();
+      d.querySelector(".stopw").onclick = () => watchLive(focusKey, false);
+      d.querySelector("video").ondblclick = full;
+      w.addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.altKey) full(); });
+    }
+    if (V.liveMode !== "popout") setLiveMode("popout");
+    else this.sync();
+    w.focus();
+    clearInterval(this.popTimer);
+    this.popTimer = setInterval(() => {
+      if (this.pop && !this.pop.closed) return;
+      clearInterval(this.popTimer);
+      this.pop = null;
+      if (V.liveMode === "popout") { setLiveMode("normal"); toast("A live voltou pro Lobby"); }
+    }, 500);
+  },
+  closePop() {
+    clearInterval(this.popTimer);
+    const w = this.pop;
+    this.pop = null;
+    try { if (w && !w.closed) w.close(); } catch {}
+    this.awayEl?.remove();
+  },
+};
+addEventListener("beforeunload", () => Live.closePop());
 
 // ---------- desenhar na transmissao (como no Zoom): todo mundo da sala ve, no mesmo lugar da tela ----------
 const Draw = {
@@ -6448,8 +7271,15 @@ function tileFor(w) {
     // a entrada anima uma vez so; depois o quadro pode mudar de lugar sem piscar
     t.addEventListener("animationend", (e) => { if (e.target === t && e.animationName === "tile-in") t.classList.add("shown"); });
     t.dataset.speak = w.u.id;
-    t.onclick = () => { focusKey = focusKey === w.key ? null : w.key; renderStage(); };
-    t.ondblclick = () => toggleLiveFullscreen();
+    t.onclick = () => {
+      if (t.classList.contains("unwatched")) return watchLive(t.dataset.key, true);
+      // duas lives lado a lado: clicar em uma expande ela
+      if (t.classList.contains("duo")) { focusKey = w.key; V.focusPicked = true; return setLiveMode("expand"); }
+      focusKey = focusKey === w.key ? null : w.key;
+      V.focusPicked = !!focusKey;
+      renderStage();
+    };
+    t.ondblclick = () => liveDblClick(t.dataset.key);
     // botao direito num quadro da call: o mesmo menu do Discord (perfil, volume, desativar video, mover, desconectar...)
     if (!w.isMe) t.oncontextmenu = (e) => { e.preventDefault(); openUserMenu(e, w.u.uid, w.u); };
     t.dataset.uid = w.u.uid || "";
@@ -6466,6 +7296,7 @@ function tileFor(w) {
   t.classList.toggle("self-share", selfScreen);
   if (selfScreen) {
     if (!t.querySelector(".ss-box")) {
+      parkLiveBar(t);
       t.innerHTML = "";
       const box = el("div", "ss-box");
       box.innerHTML = '<i class="ph-bold ph-monitor-arrow-up"></i>';
@@ -6488,6 +7319,7 @@ function tileFor(w) {
     }
   } else if (w.stream) {
     if (!video || video.srcObject !== w.stream) {
+      parkLiveBar(t);
       t.innerHTML = "";
       const v = el("video");
       v.autoplay = true; v.playsInline = true; v.muted = true;
@@ -6496,6 +7328,7 @@ function tileFor(w) {
       t.append(v);
     }
   } else if (video || !t.querySelector(".avatar")) {
+    parkLiveBar(t);
     t.innerHTML = "";
     t.append(crowned(avatarEl(w.u, "lg"), w.u.uid, "lg"));
   }
@@ -6511,7 +7344,29 @@ function tileFor(w) {
     snd.title = st ? "Som da transmissão" : "Esta transmissão está sem som";
     label.append(snd);
   }
+  if (w.kind === "screen") liveHud(t, w);
+  else t.querySelectorAll(":scope > .lv-top, :scope > .lv-bot").forEach((n) => n.remove());
   if (w.kind === "screen" && !w.isMe) streamControls(t, w.u);
+  // live que a pessoa parou de assistir (como no Discord): o quadro fica na sala com "Assistir transmissao"
+  const off = w.kind === "screen" && !w.isMe && V.unwatched.has(w.key);
+  t.classList.toggle("unwatched", off);
+  let cov = t.querySelector(":scope > .lv-watch");
+  if (off) {
+    if (!cov) {
+      cov = el("div", "lv-watch");
+      const go = el("button", "btn primary sm lv-watch-go");
+      go.type = "button";
+      go.innerHTML = '<i class="ph-bold ph-eye"></i>Assistir transmissão';
+      go.onclick = (e) => { e.stopPropagation(); watchLive(t.dataset.key, true); };
+      cov.append(el("span", "lv-pill", "AO VIVO"), el("div", "lv-watch-av"), el("b"), go);
+      t.append(cov);
+    }
+    if (cov.dataset.uid !== (w.u.uid || w.u.id) + w.u.name) {
+      cov.dataset.uid = (w.u.uid || w.u.id) + w.u.name;
+      cov.querySelector(".lv-watch-av").replaceChildren(avatarEl(w.u, "lg"));
+      cov.querySelector("b").textContent = `${w.u.name} está transmitindo`;
+    }
+  } else cov?.remove();
   if (w.kind === "cam" && w.u.host) label.append(hostBadge());
   if (w.kind === "cam" && !w.u.mic) label.insertAdjacentHTML("beforeend", I.micOff);
   if (w.kind === "cam" && w.u.deaf) label.insertAdjacentHTML("beforeend", I.headOff);
@@ -6523,9 +7378,10 @@ function renderMediaButtons() {
   const micOn = V.micOn && !V.deaf;
   const prev = renderMediaButtons.prev;
   renderMediaButtons.prev = { micOn, deaf: V.deaf };
-  $("#micBtn").innerHTML = micOn ? I.mic : I.micOff;
+  // rodape padronizado (beta-ui item 8): mesmo desenho do Inicio (traco), mic mutado em vermelho
+  $("#micBtn").innerHTML = micOn ? '<i class="ph ph-microphone"></i>' : '<i class="ph ph-microphone-slash"></i>';
   $("#micBtn").classList.toggle("off", !micOn);
-  $("#deafBtn").innerHTML = V.deaf ? I.headOff : I.head;
+  $("#deafBtn").innerHTML = V.deaf ? '<i class="ph ph-speaker-slash"></i>' : '<i class="ph ph-headphones"></i>';
   $("#deafBtn").classList.toggle("off", V.deaf);
   $("#cMic").innerHTML = micOn ? I.mic : I.micOff;
   $("#cMic").className = "ctl" + (micOn ? "" : " off");
@@ -6639,6 +7495,7 @@ const Mic = {
   },
 
   async build(ctx) {
+    if (await this.buildLinha().catch((e) => { console.warn("linha da voz", e); this.dropLinha(); return false; })) { this.building = null; return; }
     try {
       this.inGain = ctx.createGain();
       this.post = ctx.createGain();
@@ -6668,6 +7525,114 @@ const Mic = {
     } finally { this.building = null; }
   },
 
+  // ===== linha propria da voz (04-12-2026, public/vendor/agc/voz-worker.js) =====
+  // O microfone e tratado num worker no ritmo do proprio microfone, nao no motor de audio (que com o PC ocupado
+  // pulava tempo: voz a ~65% = picotada, e a troca para o modo direto deixava passar o ruido). Mesmos filtros de antes.
+  // Se nao der (navegador sem o recurso, erro), tudo continua pelo motor de audio como antes.
+  linha: null, linhaT: 0, linhaOff: false,
+  linhaPode() {
+    return !this.linhaOff && typeof MediaStreamTrackProcessor === "function" && typeof MediaStreamTrackGenerator === "function"
+      && typeof AudioData === "function" && typeof Worker === "function" && !localStorage.getItem("lobbyVozMotor");
+  },
+  // relogio de quem trata a voz (linha ou motor de audio), para a protecao da voz e o registro
+  get motorT() { return this.linha ? this.linhaT : this.ctx?.currentTime ?? null; },
+  linhaAsk(msg, want, ms = 8000) {
+    const l = this.linha;
+    return new Promise((ok, no) => {
+      const tm = setTimeout(() => { l.wait.delete(f); no(new Error("linha sem resposta")); }, ms);
+      const f = (d) => { const r = want(d); if (r === undefined) return false; clearTimeout(tm); (r instanceof Error ? no : ok)(r); return true; };
+      l.wait.add(f);
+      l.w.postMessage(msg);
+    });
+  },
+  async buildLinha() {
+    if (!this.linhaPode()) return false;
+    const w = new Worker("/vendor/agc/voz-worker.js", { type: "module" });
+    const gen = new MediaStreamTrackGenerator({ kind: "audio" });
+    gen.contentHint = "speech";
+    const l = this.linha = { w, gen, wait: new Set() };
+    w.onmessage = (e) => this.linhaMsg(e.data || {});
+    w.onerror = (e) => { console.warn("linha da voz parou", e?.message); this.linhaCaiu(); };
+    w.postMessage({ writable: gen.writable }, [gen.writable]);
+    await this.linhaAsk({ load: ["/vendor/agc/agc-worklet.js", "/vendor/agc/gate-worklet.js"], agcOptions: { target: -17, maxGain: 30, floor: -56 } },
+      (d) => (d.from === "voz" && d.ready ? true : d.from === "voz" && d.error ? new Error(d.error) : undefined));
+    const port = (to) => ({ postMessage: (msg) => w.postMessage({ to, msg }) });
+    this.gate = { port: port("gate") };
+    this.agc = { port: port("agc") };
+    this.wgate = true;
+    this.dest = { stream: new MediaStream([gen]) };
+    return true;
+  },
+  linhaMsg(d) {
+    const l = this.linha;
+    if (!l) return;
+    if (typeof d.t === "number") this.linhaT = d.t;
+    for (const f of l.wait) if (f(d)) { l.wait.delete(f); return; }
+    if (d.from === "gate" && d.data) {
+      const g = d.data;
+      this.level = g.level; this.floor = g.floor; this.open = !!g.open; this.gateAt = performance.now(); this.gateDirect(); Meter.update();
+    } else if (d.from === "den" && d.data?.type === "slow" && !this.aiFallback) {
+      console.warn("IA de ruido pesada demais neste PC: trocando pela leve", d.data);
+      this.aiFallback = "leve";
+      if (this.raw) this.openDevice();
+    } else if (d.from === "den" && d.error) {
+      console.warn("filtro de ruido parou: " + d.name, d.error);
+      if (d.name) this.nodes[d.name] = null;
+      if (this.raw) this.openDevice();
+    } else if (d.from === "voz" && d.error) {
+      console.warn("linha da voz", d.error);
+      this.linhaCaiu();
+    }
+  },
+  dropLinha() {
+    try { this.linha?.w.terminate(); } catch {}
+    try { this.linha?.gen.stop(); } catch {}
+    this.linha = null; this.linhaOff = true;
+    this.gate = this.agc = this.dest = null; this.wgate = false;
+    this.agc = undefined;
+  },
+  // a linha caiu no meio da call: volta para o motor de audio e a call troca a faixa sem ninguem sair
+  async linhaCaiu() {
+    if (!this.linha) return;
+    this.dropLinha();
+    this.nodes = {};
+    diag("voz-linha", { caiu: true });
+    await this.build(micCtx());
+    this.applyGain();
+    if (this.raw) await this.openDevice();
+    micTrackChanged();
+  },
+  // escolhe a IA dentro da linha (mesma ordem de reserva: ultra -> forte -> leve -> sem IA)
+  wasm: {},
+  async linhaDen(mode) {
+    if (mode !== "forte" && mode !== "leve" && mode !== "ultra") return null;
+    if (this.nodes[mode] !== undefined) return this.nodes[mode];
+    this.nodes[mode] = null;
+    let spec;
+    try {
+      if (mode === "ultra") {
+        this.wasm.ultra ||= await WebAssembly.compileStreaming(fetch("/vendor/dfn3/df_bg.wasm")).catch(async () => WebAssembly.compile(await (await fetch("/vendor/dfn3/df_bg.wasm")).arrayBuffer()));
+        spec = { name: "ultra", url: "/vendor/dfn3/worklet.js", cls: "deepfilternet-processor", options: { wasmModule: this.wasm.ultra, attenuationLimit: 30 } };
+      } else if (mode === "forte") {
+        this.wasm.forte ||= await (await fetch("/vendor/rnnoise/gtcrn.wasm")).arrayBuffer();
+        spec = { name: "forte", url: "/vendor/rnnoise/gtcrnProcessor.js", cls: "@sapphi-red/web-noise-suppressor/gtcrn", options: { maxChannels: 1, wasmBinary: this.wasm.forte }, ready: "processor" };
+      } else {
+        const simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+        this.wasm.leve ||= await (await fetch(simd ? "/vendor/rnnoise/rnnoise_simd.wasm" : "/vendor/rnnoise/rnnoise.wasm")).arrayBuffer();
+        spec = { name: "leve", url: "/vendor/rnnoise/workletProcessor.js", cls: "@sapphi-red/web-noise-suppressor/rnnoise", options: { maxChannels: 1, wasmBinary: this.wasm.leve }, ready: "processor" };
+      }
+      await this.linhaAsk({ den: spec }, (d) => (d.from === "voz" && d.den === spec.name ? true : d.from === "den" && d.error ? new Error(d.error) : undefined), 15000);
+      this.nodes[mode] = { linha: true, name: mode };
+      this.linha.den = mode;
+    } catch (e) {
+      console.warn("filtro de ruido " + mode, e);
+      this.nodes[mode] = null;
+      if (mode === "ultra") return this.linhaDen("forte");
+      if (mode === "forte") return this.linhaDen("leve");
+    }
+    return this.nodes[mode];
+  },
+
   // manda para o portao as configuracoes atuais (modo, sensibilidade, IA ligada)
   sync() {
     if (!this.wgate) return;
@@ -6681,6 +7646,7 @@ const Mic = {
   // se a IA nao carregar, cai para o filtro do navegador
   nodes: {},
   async denoiser(mode) {
+    if (this.linha) return this.linhaDen(mode);
     if (mode !== "forte" && mode !== "leve" && mode !== "ultra") return null;
     if (this.nodes[mode] !== undefined) return this.nodes[mode];
     this.nodes[mode] = null;
@@ -6731,7 +7697,7 @@ const Mic = {
     // se nao carregar, o proprio denoiser cai para o RNNoise
     // modo direto: a voz nao passa pelo motor, entao a IA nao teria efeito; fica o filtro do navegador na propria faixa
     const chain = mode === "ia" && !this.direct ? [await this.denoiser(this.aiFallback || "forte")].filter(Boolean) : [];
-    const rnn = chain[0] || null;
+    let rnn = chain[0] || null;
     const constraints = (withId) => ({
       audio: {
         deviceId: withId && c.inputId ? { exact: c.inputId } : undefined,
@@ -6756,6 +7722,26 @@ const Mic = {
     this.src?.disconnect();
     this.raw?.getTracks().forEach((t) => t.stop());
     this.raw = raw;
+    if (this.linha) {
+      // linha propria: o microfone vai para o worker; a IA escolhida (ou nenhuma) entra no lugar da anterior
+      const l = this.linha, tr = raw?.getAudioTracks()[0];
+      this.src = null;
+      this.rnn = rnn;
+      const want = rnn?.name || "";
+      if (l.den !== want) {
+        if (!want) { await this.linhaAsk({ den: null }, (d) => (d.from === "voz" && "den" in d ? true : undefined)).catch(() => {}); l.den = ""; }
+        else { const keep = this.nodes[want]; this.nodes[want] = undefined; await this.linhaDen(want); if (keep && this.nodes[want]) this.nodes[want] = keep; }
+      }
+      this.rnn = rnn = want ? this.nodes[want] || null : null;
+      l.w.postMessage({ hpOn: mode !== "off", inVol: audioCfg().inVol / 100 });
+      this.agc.port.postMessage({ on: !!((rnn || (this.direct && mode === "ia")) && c.agc) });
+      if (tr) { const pr = new MediaStreamTrackProcessor({ track: tr, maxBufferSize: 50 }); l.w.postMessage({ readable: pr.readable }, [pr.readable]); }
+      else l.w.postMessage({ stopInput: true });
+      this.aiOn = !!rnn;
+      this.sync();
+      if (this.direct) micTrackChanged();
+      return !!raw;
+    }
     this.src = raw ? micCtx().createMediaStreamSource(raw) : null;
     for (const n of Object.values(this.nodes)) { try { n?.disconnect(); } catch {} }
     this.rnn = rnn;
@@ -6788,6 +7774,7 @@ const Mic = {
 
   // no do ajuste automatico (carrega uma vez; se falhar, a voz passa direto)
   async agcNode() {
+    if (this.linha) return this.agc;
     if (this.agc !== undefined) return this.agc;
     this.agc = null;
     try {
@@ -6815,7 +7802,10 @@ const Mic = {
     else if (this.gate) this.gate.gain.value = 0;
   },
 
-  applyGain() { if (this.inGain) this.inGain.gain.value = audioCfg().inVol / 100; },
+  applyGain() {
+    if (this.linha) return this.linha.w.postMessage({ inVol: audioCfg().inVol / 100 });
+    if (this.inGain) this.inGain.gain.value = audioCfg().inVol / 100;
+  },
 
   threshold() {
     const c = audioCfg();
@@ -6895,7 +7885,7 @@ function applyOutput(peer) {
   if (peer.audioEl.setSinkId && (peer.audioEl.sinkId || "") !== (c.outputId || "")) peer.audioEl.setSinkId(c.outputId || "").catch(() => {});
   const g = peer.gameAudioEl;
   // volume da transmissao (separado da voz, como no Discord): 100% = um pouco acima do volume cru, porque o som do PC chega baixo
-  const sv = (c.streamUsers?.[uidOfPeer(peer.id)] ?? 100) / 100;
+  const sv = V.unwatched?.has(peer.id + ":screen") ? 0 : (c.streamUsers?.[uidOfPeer(peer.id)] ?? 100) / 100;
   if (peer.gameNodes) peer.gameNodes.gain.gain.value = V.deaf ? 0 : (c.outVol / 100) * sv * 2;
   if (g) {
     g.volume = peer.gameNodes ? 1 : Math.min(1, peer.audioEl.volume * sv);
@@ -7001,6 +7991,7 @@ function markSpeaking(id, on) {
   if (speakState.get(id) === on) return;
   speakState.set(id, on);
   document.querySelectorAll(`[data-speak="${CSS.escape(id)}"]`).forEach((n) => n.classList.toggle("speaking", on));
+  if (V.liveMode === "cinema") paintSpeakChip();
 }
 // a lista e os quadros sao redesenhados: devolve o estado atual para os elementos novos
 function reapplySpeaking() { for (const [id, on] of speakState) if (on) document.querySelectorAll(`[data-speak="${CSS.escape(id)}"]`).forEach((n) => n.classList.add("speaking")); }
@@ -7161,7 +8152,7 @@ const ScreenAudioCheck = {
     if (!V.screen || ref.readyState !== "live") return;
     const out = SysGate.wrap(ref);
     V.screenAudioOut = out;
-    for (const p of V.peers.values()) p.senders.screenAudio?.replaceTrack(out).catch(() => {});
+    for (const p of V.peers.values()) if (!p.noWatch) p.senders.screenAudio?.replaceTrack(out).catch(() => {});
     Sfu.sync();
     SysAudio.stop();
     old?.stop();
@@ -7318,7 +8309,7 @@ setInterval(async () => {
   try {
     if (Mic.direct) {
       // aperto passou? (mede o motor do microfone, que continua rodando para o portao/medidor)
-      if (!Mic.ctx || !voiceBackStep(VoiceGuard, Mic.ctx.currentTime, performance.now())) return;
+      if (Mic.motorT == null || !voiceBackStep(VoiceGuard, Mic.motorT, performance.now())) return;
       reset();
       diag("voz-protecao", { volta: "normal", vezes: VoiceGuard.trips, ia: Mic.aiFallback || "" });
       await Mic.setDirect(false);
@@ -7365,17 +8356,17 @@ setInterval(async () => {
       if (snd) (await snd.getStats()).forEach((x) => { if (x.type === "outbound-rtp" && x.kind === "audio") sent = x.packetsSent; });
     } catch {}
     if (myVoice.at) {
-      const wall = (now - myVoice.wallT) / 1000, ctxAdv = ctx.currentTime - myVoice.ctxT;
+      const wall = (now - myVoice.wallT) / 1000, ctxAdv = (Mic.motorT ?? ctx.currentTime) - myVoice.ctxT;
       diag("minha-voz", {
         motorPct: +(100 * ctxAdv / Math.max(0.001, wall)).toFixed(1),
         saidaPct: !out || !myVoice.outT ? null : +(100 * (out.currentTime - myVoice.outT) / Math.max(0.001, wall)).toFixed(1),
         envioPct: sent == null || !myVoice.sent ? null : +(100 * (sent - myVoice.sent) / Math.max(1, wall * 50)).toFixed(1),
         taxa: ctx.sampleRate, estado: ctx.state, latSaidaMs: Math.round(1000 * (ctx.outputLatency || 0)), latBaseMs: Math.round(1000 * (ctx.baseLatency || 0)),
         saida: audioCfg().outputId ? "escolhida" : "padrao", ia: realNoiseMode(), aiTroca: Mic.aiFallback || "", direto: !!Mic.direct, meuMic: Math.round(Mic.level),
-        mudo: !V.micOn, faixaLigada: micSenders().some((s) => s.track.enabled),
+        mudo: !V.micOn, faixaLigada: micSenders().some((s) => s.track.enabled), motor: Mic.linha ? "linha" : "audio",
       });
     }
-    Object.assign(myVoice, { ctxT: ctx.currentTime, outT: out?.currentTime || 0, wallT: now, sent: sent ?? myVoice.sent, at: Date.now() });
+    Object.assign(myVoice, { ctxT: Mic.motorT ?? ctx.currentTime, outT: out?.currentTime || 0, wallT: now, sent: sent ?? myVoice.sent, at: Date.now() });
   } catch {}
 }, 60000);
 // nivel de uma faixa de audio: o mais alto em ~1 s
@@ -7516,6 +8507,7 @@ function renderKeysPane() {
   list.innerHTML = "";
   const keys = keysCfg();
   for (const [id, name, def] of KEY_ACTIONS) {
+    if (id === "prev") list.append(el("h3", "sg-h kb-sec", "Navegação")); // atalhos agrupados (beta-ui item 3): Voz / Navegacao
     const row = el("div", "kb-row");
     const cap = el("button", "kb-cap" + (kbRecording === id ? " rec" : ""));
     cap.type = "button";
@@ -7589,7 +8581,7 @@ window.addEventListener("beforeunload", () => V.channel && S.socket?.emit("voice
 boot();
 
 // seletores de cor fixos da tela ganham o campo de codigo
-["pcInkPick", "pcTitlePick", "nsC1", "nsC2", "nsC3"].forEach((id) => attachHex(document.getElementById(id)));
+["pcInkPick", "pcTitlePick"].forEach((id) => attachHex(document.getElementById(id)));
 { const rs = renderSettings; renderSettings = function (...a) { const r = rs.apply(this, a); syncHexInputs(); return r; }; }
 
 // escolhas (cor, tema, estilo pronto, fundo do card): o pulinho de "selecionado" so acontece quando a escolha muda.
@@ -7606,7 +8598,7 @@ boot();
       if (before === undefined || before === now) sel.forEach((b) => b.classList.add("no-pop"));
     }
   });
-  for (const id of ["setColors", "setAccents", "setFlavors", "pcBgs", "nsPresets"]) {
+  for (const id of ["setAccents", "setFlavors", "pcBgs"]) {
     const n = document.getElementById(id);
     if (n) mo.observe(n, { childList: true });
   }
@@ -7900,7 +8892,7 @@ function inviteTile() {
     call.type = "button";
     call.onclick = (e) => {
       e.stopPropagation();
-      const txt = S.channels.find((c) => c.type === "text" && !c.dm && !c.discord && (!c.roles || !c.roles.length));
+      const txt = S.channels.find((c) => c.type === "text" && !c.dm && !c.discord && !c.private);
       const vc = S.channels.find((c) => c.id === V.channel);
       if (!txt) return;
       S.socket.emit("message", { channelId: txt.id, text: `Entrou em ${vc ? vc.name : "sala de voz"}.` }, (r) => (r?.ok ? toast(`Aviso enviado em #${txt.name}.`) : LobbyUI.alert(r?.erro || "Não foi possível enviar o aviso.")));
@@ -8471,11 +9463,6 @@ function openSteam(appid) {
   else window.open(`https://store.steampowered.com/app/${appid}/`, "_blank", "noopener");
 }
 function steamDecorate(root = document) {
-  // cartoes de atividade da lista de membros: capa de fundo
-  for (const li of root.querySelectorAll(".mact[data-game]:not([data-steam])")) {
-    li.dataset.steam = "1";
-    steamInfo(li.dataset.game).then((g) => { if (!g) return; li.style.setProperty("--game-art", `url("${steamHeader(g.appid)}")`); li.classList.add("has-art"); });
-  }
   // "jogando agora" no cartao e no perfil: capa grande + botao
   for (const row of root.querySelectorAll(".lc-now[data-game]:not([data-steam])")) {
     row.dataset.steam = "1";
@@ -8495,6 +9482,57 @@ function steamDecorate(root = document) {
     });
   }
 }
+// bot Ofertas (beta-ui item 4, aprovado T): ticket escuro + ficha do jogo, canhoto verde com o desconto.
+// O botao abre direto a loja da promocao. So aparece o dado que a Steam deu (sem inventar).
+function dealTicket(st) {
+  const box = el("div", "deal-tk");
+  const cov = el("a", "deal-cov");
+  cov.href = st.url; cov.target = "_blank"; cov.rel = "noopener noreferrer";
+  cov.setAttribute("aria-label", "Abrir " + st.title + " na loja");
+  const img = el("img"); img.alt = ""; img.loading = "lazy"; img.src = steamCapsule(st.appid);
+  img.onerror = () => { if (!img.dataset.f) { img.dataset.f = "1"; img.src = steamHeader(st.appid); } else img.remove(); };
+  cov.append(img);
+  const tk = el("div", "deal-main");
+  const top = el("div", "deal-top");
+  const store = el("span", "deal-store");
+  store.append(el("i"), document.createTextNode("Steam"));
+  top.append(store);
+  if (st.ends) {
+    const days = Math.ceil((st.ends - Date.now()) / 864e5);
+    top.append(el("span", null, days <= 0 ? "termina hoje" : days === 1 ? "termina amanhã" : `termina em ${days} dias`));
+  }
+  tk.append(top, el("h3", null, st.title));
+  if (st.genres?.length) { const tags = el("div", "deal-tags"); for (const g of st.genres) tags.append(el("span", null, g)); tk.append(tags); }
+  const stats = [];
+  if (st.reviews != null) stats.push(["Análises", `${st.reviews}% positivas`, st.reviews >= 70 ? "good" : st.reviews < 40 ? "bad" : ""]);
+  if (st.metacritic) stats.push(["Metacritic", String(st.metacritic), ""]);
+  if (st.year) stats.push(["Lançamento", st.year, ""]);
+  if (stats.length) {
+    const g = el("div", "deal-stats");
+    for (const [k, v, cls] of stats) { const d = el("div"); d.append(el("small", null, k), el("b", cls, v)); g.append(d); }
+    tk.append(g);
+  }
+  const pr = el("div", "deal-price");
+  if (st.was) pr.append(el("s", null, st.was));
+  pr.append(el("b", null, st.price || ""));
+  const who = (st.players || []).filter((u) => S.profiles?.[u]);
+  if (who.length) {
+    const pl = el("span", "deal-players");
+    const avs = el("span", "deal-avs");
+    for (const u of who.slice(0, 3)) avs.append(avatarEl({ ...S.profiles[u], uid: u }, "xs"));
+    pl.append(avs, el("span", null, who.length === 1 ? "1 amigo joga" : `${who.length} amigos jogam`));
+    pl.title = who.map((u) => S.profiles[u].name).join(", ");
+    pr.append(pl);
+  }
+  tk.append(pr);
+  const stub = el("div", "deal-stub");
+  const go = el("a", "deal-go");
+  go.href = st.url; go.target = "_blank"; go.rel = "noopener noreferrer";
+  go.innerHTML = 'abrir Steam <i class="ph-bold ph-arrow-up-right"></i>';
+  stub.append(el("b", null, `-${st.off}%`), go);
+  box.append(cov, tk, stub);
+  return box;
+}
 // mensagens do bot com noticia ou promocao: cartao com a capa
 function steamMsgCards() {
   const list = S.messages[S.current] || [];
@@ -8503,6 +9541,7 @@ function steamMsgCards() {
     const m = list.find((x) => x.id === row.dataset.mid);
     if (!m?.steam?.appid) continue;
     const st = m.steam;
+    if (st.v === 2 && st.kind === "sale") { row.append(dealTicket(st)); row.classList.add("has-ticket"); if (!st.ping) row.classList.add("ticket-only"); continue; }
     const card = el("a", "steam-card " + (st.kind === "sale" ? "sale" : "news"));
     card.href = st.url; card.target = "_blank"; card.rel = "noopener noreferrer";
     const img = el("img"); img.src = steamHeader(st.appid); img.alt = ""; img.loading = "lazy"; img.onerror = () => img.remove();
@@ -8600,7 +9639,13 @@ const Nav = {
     else if (item.icone) ic.style.background = `center / cover url("${item.icone}")`;
     else if (cls.includes("mine")) { ic.textContent = (item.nome || "?").trim()[0]?.toUpperCase() || "?"; ic.style.background = "var(--accent)"; ic.style.color = "var(--accent-ink)"; } // como no Inicio
     else { ic.textContent = (item.nome || "?").trim()[0]?.toUpperCase() || "?"; ic.style.background = srvColor(item.nome); }
-    if (item && item.online !== undefined) ic.append(el("i", "st" + (item.online ? " on" : ""))); // igual ao Inicio
+    // nao lidas (beta-ui item 5): tracinho branco na esquerda; mencao = numero vermelho no icone (no lugar da bolinha)
+    let novas = 0, mencoes = 0;
+    if (item?.atual) { for (const [id, n] of S.unreadN) if (S.unread.has(id) && notifMode(id) !== "none") { novas += n; mencoes += S.mentions.get(id) || 0; } }
+    else if (item) { novas = item.novas || 0; mencoes = item.mencoes || 0; }
+    if (novas > 0 && !item?.atual) b.classList.add("unread");
+    if (mencoes > 0) ic.append(el("b", "nav-badge", mencoes > 99 ? "99+" : String(mencoes)));
+    else if (item && item.online !== undefined) ic.append(el("i", "st" + (item.online ? " on" : ""))); // igual ao Inicio
     b.append(ic);
     b.onmouseenter = () => this.showTip(b, tip || item.nome);
     b.onmouseleave = () => this.hideTip();
@@ -8772,6 +9817,34 @@ setInterval(async () => {
 }, 2000);
 
 // controles da transmissao (como no Discord): volume do som dela so para voce (0 a 200%) e tela cheia
+// barra no video (beta-ui item 2, estilo A): em cima AO VIVO + quem transmite + resolucao/FPS; embaixo volume e modos
+function liveHud(t, w) {
+  let top = t.querySelector(":scope > .lv-top");
+  if (!top) {
+    top = el("div", "lv-top");
+    top.append(el("span", "lv-pill", "AO VIVO"), el("span", "lv-who"), el("span", "lv-tech"));
+    t.append(top, el("div", "lv-bot"));
+  }
+  const who = top.querySelector(".lv-who");
+  if (who.dataset.uid !== (w.u.uid || w.u.id) || who.dataset.name !== w.u.name) {
+    who.dataset.uid = w.u.uid || w.u.id;
+    who.dataset.name = w.u.name;
+    who.replaceChildren(avatarEl(w.u, "xs"), el("span", null, `Tela de ${w.u.name}` + (w.isMe ? " (você)" : "")));
+  }
+}
+// resolucao e quadros por segundo de verdade da live (o que chega aqui, nao o que foi pedido)
+setInterval(() => {
+  if (!V.channel) return;
+  for (const t of document.querySelectorAll("#stage .tile.screen")) {
+    const v = t.querySelector("video"), tech = t.querySelector(".lv-tech");
+    if (!tech) continue;
+    if (!v?.videoHeight) { tech.textContent = ""; continue; }
+    const n = v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0, now = performance.now();
+    const fps = v._lvAt ? Math.round(((n - v._lvN) * 1000) / (now - v._lvAt)) : 0;
+    v._lvN = n; v._lvAt = now;
+    tech.textContent = `${v.videoHeight}p` + (fps > 0 ? ` · ${fps} FPS` : "");
+  }
+}, 1000);
 function streamControls(t, u) {
   let box = t.querySelector(".st-ctrl");
   if (!box) {
@@ -8782,18 +9855,13 @@ function streamControls(t, u) {
     ic.type = "button";
     const r = Object.assign(el("input", "st-vol"), { type: "range", min: 0, max: 200, step: 5 });
     const pct = el("span", "st-pct");
-    const full = el("button", "st-btn");
-    full.type = "button";
-    full.title = "Tela cheia (clique duplo também)";
-    full.innerHTML = '<i class="ph-bold ph-corners-out"></i>';
-    full.onclick = () => toggleLiveFullscreen();
-    box.append(ic, r, pct, full);
-    t.append(box);
+    box.append(ic, r, pct);
+    t.querySelector(":scope > .lv-bot").prepend(box);
     box._paint = () => {
       const v = audioCfg().streamUsers?.[box._uid] ?? 100;
       r.value = v;
       pct.textContent = v + "%";
-      ic.innerHTML = `<i class="ph-fill ${v === 0 ? "ph-speaker-slash" : v < 70 ? "ph-speaker-low" : "ph-speaker-high"}"></i>`;
+      ic.innerHTML = `<i class="ph ${v === 0 ? "ph-speaker-slash" : v < 70 ? "ph-speaker-low" : "ph-speaker-high"}"></i>`;
       ic.title = v === 0 ? "Ligar o som da transmissão" : "Silenciar a transmissão";
     };
     const set = (v) => { saveAudio({ streamUsers: { ...(audioCfg().streamUsers || {}), [box._uid]: v } }); applyOutputAll(); box._paint(); };
@@ -8804,47 +9872,14 @@ function streamControls(t, u) {
   box._paint();
 }
 
-// =====================================================================
-// AVISO DE ATUALIZACAO NO VISUAL DO LOBBY (2026-11-30): aparece assim que a pessoa entra no app
-// =====================================================================
-const UpdModal = {
-  shownFor: null,
-  show(u, force = false) {
-    if (!u || (!force && this.shownFor === u.versao) || document.querySelector(".upd-back")) return;
-    this.shownFor = u.versao;
-    const back = document.createElement("div");
-    back.className = "upd-back";
-    const card = document.createElement("div");
-    card.className = "upd-card2";
-    card.setAttribute("role", "dialog");
-    const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    card.innerHTML = `
-      <div class="upd-top">
-        <span class="upd-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 8h20v13H14l-6 5v-5H6z" fill="currentColor"/></svg></span>
-        <div class="upd-tt"><small>Versão nova disponível</small><b>Lobby ${esc(u.versao)}</b></div>
-      </div>
-      ${u.novidades?.length ? `<p class="upd-h">O que tem de novo</p><ul class="upd-list">${u.novidades.map((n) => `<li><i class="ph-bold ph-check"></i><span>${esc(n)}</span></li>`).join("")}</ul>` : ""}
-      <p class="upd-note">O Lobby fecha, baixa a versão nova e abre de novo sozinho. Leva menos de um minuto.</p>
-      <div class="upd-btns"><button type="button" class="upd-later">Depois</button><button type="button" class="upd-go">Atualizar agora</button></div>`;
-    back.append(card);
-    document.body.append(back);
-    const close = () => back.remove();
-    card.querySelector(".upd-later").onclick = close;
-    back.onclick = (e) => { if (e.target === back) close(); };
-    document.addEventListener("keydown", function esc2(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc2); } });
-    card.querySelector(".upd-go").onclick = async (e) => {
-      const b = e.currentTarget;
-      b.disabled = true;
-      card.querySelector(".upd-later").disabled = true;
-      b.textContent = "Baixando…";
-      card.querySelector(".upd-note").textContent = "Baixando a versão nova. O Lobby fecha e abre de novo sozinho em instantes.";
-      const r = await window.lobbyDesktop?.updateGo?.().catch(() => null);
-      if (r?.status !== "baixando") { b.disabled = false; card.querySelector(".upd-later").disabled = false; b.textContent = "Tentar de novo"; card.querySelector(".upd-note").textContent = "Não foi possível baixar agora. Verifique sua conexão e tente novamente."; }
-    };
-    setTimeout(() => card.querySelector(".upd-go")?.focus(), 50);
-  },
-};
-// versao nova: so aparece o botao verde na barra de cima (sem janela no meio da tela); clicar abre as novidades
+// versao nova: aparece a faixa no topo do app (renderUpdBar); "Depois" deixa so a pilula verde
+window.lobbyDesktop?.onUpdateForcing?.((s) => {
+  clearInterval(updForceT);
+  updForce = s ? Date.now() + s * 1000 : 0;
+  if (updForce) { updState = "update"; updBarLater = false; updForceT = setInterval(renderUpdBar, 1000); }
+  else if (updBusy !== "baixando") updBusy = "";
+  renderUpdBtn();
+});
 const offerUpdate = (u) => { if (!u) return; ghUpdate = u; updState = "update"; renderUpdBtn(); };
 window.lobbyDesktop?.onUpdateAvailable?.(offerUpdate);
 window.lobbyDesktop?.updateInfo?.().then(offerUpdate).catch(() => {});
@@ -8897,6 +9932,15 @@ function npPaint() {
     const isLive = live.get(row.dataset.np) === row;
     row.querySelector(".np-card")?.remove();
     row.querySelector(".np-line")?.remove();
+    // beta-ui item 1 (03-12-2026): a musica pedida de qualquer canal usa o MESMO card de vinil aprovado (antes so a Sala do
+    // DJ usava; nos outros canais ficava a vitrola antiga com o recibo). O djPaint desenha o card e a linha de historico.
+    if (isLive) {
+      const st = window.KittyMusic?.state?.get(m.np);
+      row._dj = { npDj: m.np, npItem: st?.current || row._dj?.npItem || { id: "np-" + m.id, title: m.npTitle, author: m.npAuthor } };
+      continue;
+    }
+    // deixou de ser o card vivo: volta a ser a linha do proprio pedido ("Tocou X" / "Pediu Y"), sem repetir o mesmo "tocou"
+    if (row._dj) { row._dj = null; row.querySelector(":scope > .dj-card, :scope > .dj-line")?.remove(); row.classList.remove("dj-live"); delete row.dataset.djstate; }
     if (!isLive) {
       const line = el("div", "np-line");
       line.innerHTML = '<i class="ph-fill ph-music-notes"></i>';
@@ -8957,4 +10001,193 @@ function npCard(ch) {
   const am = appendMessage;
   appendMessage = function (...a) { const r = am.apply(this, a); npPaint(); return r; };
 
+}
+
+// =====================================================================
+// SALA DO DJ, card de toca-discos (beta-ui item 1, estilo E): cada musica que comeca e um card no chat (disco com a
+// capa girando + braco da agulha, titulo, quem pediu, progresso, pausar/pular e a fila como faixas). So o card mais
+// novo fica vivo; os anteriores viram "♪ tocou X · artista · pedido por Y". Quem pede recebe a resposta curta embaixo.
+// =====================================================================
+const djCover = (it) => it?.cover || it?.thumb || (it?.vid ? `https://i.ytimg.com/vi/${it.vid}/mqdefault.jpg` : "") || it?.pl?.cover || "";
+const djFmt = (s) => (isFinite(s) && s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
+const djSrc = (it) => ({ yt: "YOUTUBE", sc: "SOUNDCLOUD", spotify: "SPOTIFY", file: "ARQUIVO" })[it?.src || it?.kind] || "KITTYBOT";
+function djCoverEl(url, cls) {
+  const i = el("span", cls);
+  if (url) i.style.backgroundImage = `url("${url}")`;
+  else i.classList.add("none");
+  return i;
+}
+function djByEl(name, uid) {
+  const b = el("b", "dj-who", name || "alguém");
+  const p = uid && S.profiles?.[uid];
+  if (p?.color) b.style.color = T.color(p.color);
+  return b;
+}
+// a fila: playlist vira um item so ("LABUBU · 14 faixas · Mahalik"; a que esta tocando: "mais N faixas")
+function djGroups(queue, cur) {
+  const out = [];
+  for (const it of queue) {
+    const last = out[out.length - 1];
+    if (it.pl && last?.pl === it.pl.key) { last.items.push(it); continue; }
+    out.push(it.pl ? { pl: it.pl.key, info: it.pl, items: [it], by: it.by, playing: cur?.pl?.key === it.pl.key } : { song: it });
+  }
+  return out;
+}
+function djCard(m) {
+  const it = m.npItem;
+  const st = window.KittyMusic?.state?.get(m.npDj);
+  const card = el("div", "dj-card" + (it.pl ? " pl" : "") + (st?.pausedAt ? " paused" : ""));
+  card.dataset.item = it.id;
+  // 04-12-2026 (escolha E dela): a vitrola fica limpa, sem a capa do album/playlist por cima; a capinha vai ao lado do nome
+  const deck = el("div", "dj-deck");
+  const disc = el("div", "dj-disc");
+  disc.append(djCoverEl(djCover(it), "dj-lbl"));
+  deck.append(disc, el("i", "dj-arm"));
+  const info = el("div", "dj-info");
+  const kicker = el("div", "dj-kicker", it.pl ? "" : `● NO PRATO · ${djSrc(it)}`);
+  // nome longo de album/playlist: corta so o nome, o "FAIXA n DE total" fica sempre visivel
+  if (it.pl) kicker.append(el("span", null, `● ${it.pl.type === "album" ? "ÁLBUM" : "PLAYLIST"} `), djCoverEl(it.pl.cover || djCover(it), "dj-kc"), el("span", "dj-kn", String(it.pl.name || "").toUpperCase()), el("span", null, ` · FAIXA ${it.pl.n} DE ${it.pl.total}`));
+  const title = el("div", "dj-title", it.title || "Música");
+  title.title = it.title || "";
+  const sub = el("div", "dj-sub");
+  const plOwner = it.pl?.owner && it.pl.owner !== it.author ? `${it.pl.type === "album" ? "álbum" : "playlist"} de ${it.pl.owner}` : ""; // album do proprio artista: nao repete o nome
+  sub.append(document.createTextNode([it.author, plOwner].filter(Boolean).join(" · ") + (it.author || plOwner ? " · " : "")));
+  sub.append(document.createTextNode(it.pl ? "colada por " : "pedido por "), djByEl(it.by, it.byUid));
+  info.append(kicker, title, sub);
+  // barrinha de faixas da playlist (com muitas faixas fica so o "FAIXA n DE total" do alto)
+  if (it.pl && it.pl.total > 1 && it.pl.total <= 20) {
+    const tr = el("div", "dj-tracks");
+    for (let i = 1; i <= it.pl.total; i++) tr.append(el("i", i < it.pl.n ? "done" : i === it.pl.n ? "cur" : ""));
+    info.append(tr);
+  }
+  const bar = el("div", "dj-prog");
+  const fill = el("i");
+  const track = el("div", "dj-track");
+  track.append(fill);
+  bar.append(el("span", "dj-pos", "0:00"), track, el("span", "dj-dur", it.durationMs ? djFmt(it.durationMs / 1000) : "--:--"));
+  const mine = it.byUid && it.byUid === S.me?.uid;
+  const pause = el("button", "dj-btn");
+  pause.type = "button";
+  pause.innerHTML = st?.pausedAt ? '<i class="ph-fill ph-play"></i>' : '<i class="ph-fill ph-pause"></i>';
+  pause.disabled = !mine;
+  pause.dataset.tip = !mine ? "Só quem pediu pode pausar" : st?.pausedAt ? "Continuar" : "Pausar";
+  pause.setAttribute("aria-label", pause.dataset.tip);
+  pause.onclick = () => S.socket.emit("dj-pause", { channelId: m.npDj, from: S.current }); // from = canal do card (a KittyBot avisa la)
+  const meta = window.KittyMusic?.djMeta?.get(m.npDj) || { votes: [], need: 1 };
+  const voted = meta.votes.includes(S.me?.uid);
+  const skip = el("button", "dj-btn" + (voted ? " on" : ""));
+  skip.type = "button";
+  skip.innerHTML = '<i class="ph-fill ph-skip-forward"></i>';
+  const djRoom = !!S.channels?.find((c) => c.id === m.npDj)?.dj; // sala de voz: pula direto (igual o /pular); Sala do DJ: votacao
+  skip.dataset.tip = mine ? "Pular a sua música" : !djRoom ? "Pular" : voted ? `Tirar meu voto (${meta.votes.length}/${meta.need})` : `Votar para pular (${meta.votes.length}/${meta.need})`;
+  skip.setAttribute("aria-label", skip.dataset.tip);
+  skip.onclick = () => S.socket.emit("dj-skip", { channelId: m.npDj, from: S.current });
+  // o seu volume da musica (so para voce; antes ficava no player do topo)
+  const vol = el("label", "dj-vol");
+  vol.dataset.tip = "Seu volume (só para você)";
+  const vIcon = el("i");
+  const vIn = Object.assign(el("input"), { type: "range", min: 0, max: 100, value: audioCfg().musicVol ?? 60 });
+  vIn.setAttribute("aria-label", "Volume da música");
+  const vPaint = () => { const v = audioCfg().musicVol ?? 60; vIcon.className = "ph-fill " + (v == 0 ? "ph-speaker-slash" : v < 45 ? "ph-speaker-low" : "ph-speaker-high"); vIn.value = v; };
+  vIn.oninput = () => { saveAudio({ musicVol: Number(vIn.value) }); window.KittyMusic?.applyVolume(); vPaint(); };
+  vIcon.onclick = (e) => { e.preventDefault(); const v = audioCfg().musicVol ?? 60; saveAudio({ musicVol: v > 0 ? 0 : 60 }); window.KittyMusic?.applyVolume(); vPaint(); };
+  vPaint();
+  vol.append(vIcon, vIn);
+  const btns = el("div", "dj-btns");
+  btns.append(vol, pause, skip);
+  bar.append(btns);
+  info.append(bar);
+  // a fila numerada como faixas (02, 03...) e o resto "na pilha de discos"
+  const groups = djGroups(st?.queue || [], st?.current);
+  if (groups.length) {
+    const side = el("div", "dj-side");
+    let n = 2;
+    groups.slice(0, 3).forEach((g) => {
+      const row = el("div", "dj-q");
+      row.append(el("em", null, String(n).padStart(2, "0")));
+      if (g.song) row.append(el("span", "dj-qt", g.song.title || "Música"), el("span", null, " · "), djByEl(g.song.by, g.song.byUid));
+      else {
+        row.append(djCoverEl(g.info.cover, "dj-mc"), el("b", "dj-qt", g.info.name || "Playlist"),
+          el("span", null, ` · ${g.playing ? "mais " : ""}${g.items.length} ${g.items.length > 1 ? "faixas" : "faixa"} · `), djByEl(g.by, g.items[0].byUid));
+      }
+      n += g.song ? 1 : g.items.length;
+      side.append(row);
+    });
+    const rest = groups.slice(3).reduce((a, g) => a + (g.song ? 1 : g.items.length), 0);
+    if (rest > 0) { const row = el("div", "dj-q"); row.append(el("em", null, "+" + rest), document.createTextNode(" na pilha de discos")); side.append(row); }
+    info.append(side);
+  }
+  card.append(deck, info);
+  djTick(card);
+  return card;
+}
+function djHistLine(it) {
+  const line = el("div", "dj-line dj-hist");
+  line.append(djCoverEl(djCover(it), "dj-mini"));
+  const t = el("span");
+  t.append(document.createTextNode("♪ tocou "), el("b", null, it.title || "música"), document.createTextNode(`${it.author ? " · " + it.author : ""} · pedido por `), djByEl(it.by, it.byUid));
+  line.append(t);
+  return line;
+}
+function djReplyLine(m) {
+  const r = m.djReply;
+  const line = el("div", "dj-line dj-reply" + (r.ok ? "" : " err"));
+  const kitty = el("img", "dj-kitty");
+  kitty.src = "/kittybot.svg";
+  kitty.alt = "";
+  line.append(kitty, el("span", "dj-ok", r.ok ? "✓" : "!"));
+  const t = el("span", "dj-rt");
+  if (!r.ok) t.textContent = String(m.text || "").replace(/\*\*/g, "");
+  else if (r.pl) {
+    t.append(djCoverEl(r.pl.cover, "dj-mc"), document.createTextNode(`${r.pl.type === "album" ? "Álbum" : "Playlist"} `), el("b", null, r.pl.name || ""),
+      document.createTextNode(r.pl.owner ? ` de ${r.pl.owner} · ` : " · "), el("b", null, `${r.pl.count} ${r.pl.count > 1 ? "músicas" : "música"}`),
+      document.createTextNode(`${r.pl.durMs ? " · " + djFmt(r.pl.durMs / 1000) : ""} · ${r.txt}`));
+  } else t.append(document.createTextNode(`${r.txt} · `), el("b", null, r.title || ""));
+  line.append(t);
+  return line;
+}
+// progresso do card vivo (o mesmo horario do servidor que o player usa)
+function djTick(card) {
+  card ||= document.querySelector("#messages .dj-card");
+  if (!card) return;
+  const row = card.closest(".msg");
+  const st = window.KittyMusic?.state?.get(row?._dj?.npDj);
+  if (!st?.current || st.current.id !== card.dataset.item) return;
+  const [pos, dur0] = window.KittyMusic.progress(row._dj.npDj);
+  const dur = dur0 || (st.current.durationMs || 0) / 1000;
+  card.querySelector(".dj-pos").textContent = djFmt(pos);
+  if (dur) card.querySelector(".dj-dur").textContent = djFmt(dur);
+  card.querySelector(".dj-track i").style.width = dur ? Math.min(100, (pos / dur) * 100) + "%" : "0%";
+}
+setInterval(() => djTick(), 500);
+function djPaint() {
+  const list = S.messages[S.current] || [];
+  const rows = [...document.querySelectorAll("#messages > .msg")];
+  for (const row of rows) {
+    if (row.dataset.djdone) continue;
+    row.dataset.djdone = "1";
+    const m = list.find((x) => x.id === row.dataset.mid);
+    if (!m || m.authorKey !== "bot:kitty" || !(m.npDj || m.djReply || m.djEnd)) continue;
+    row._dj = m;
+    row.classList.add(m.npDj ? "dj-np" : m.djReply ? "dj-rep" : "dj-endrow");
+    if (m.djReply) row.append(djReplyLine(m));
+    if (m.djEnd) { const e = el("div", "dj-line dj-end"); e.innerHTML = '<i class="ph-fill ph-music-notes"></i>'; e.append(el("span", null, String(m.text || "").replace(/\*\*/g, ""))); row.append(e); }
+  }
+  // o card mais novo vivo (se a musica dele ainda esta tocando); os outros viram historico
+  const nps = rows.filter((r) => r._dj?.npDj);
+  nps.forEach((row, i) => {
+    const m = row._dj;
+    const st = window.KittyMusic?.state?.get(m.npDj);
+    const live = i === nps.length - 1 && st?.current?.id === m.npItem.id;
+    const want = live ? "live:" + [st.current.id, st.pausedAt, st.queue.map((q) => q.id).join(","), (window.KittyMusic?.djMeta?.get(m.npDj)?.votes || []).join(",")].join("|") : "hist:" + (m.npItem?.id || "");
+    if (row.dataset.djstate === want) return;
+    row.dataset.djstate = want;
+    row.querySelector(":scope > .dj-card, :scope > .dj-line")?.remove();
+    row.classList.toggle("dj-live", live);
+    row.append(live ? djCard(m) : djHistLine(m.npItem));
+  });
+}
+{
+  const np0 = npPaint;
+  npPaint = function (...a) { const r = np0.apply(this, a); djPaint(); return r; };
 }

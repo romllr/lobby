@@ -12,6 +12,7 @@ const src = [
   grab(/let updState = null;[\s\S]*?\nfunction renderUpdBtn\(\) \{[\s\S]*?\n\}/, "updState/renderUpdBtn"),
   grab(/async function checkAppUpdate\(\) \{[\s\S]*?\n\}/, "checkAppUpdate"),
   grab(/const offerUpdate = [^\n]*\n/, "offerUpdate"),
+  grab(/function renderUpdBar\(\) \{[\s\S]*?\n\}/, "renderUpdBar"),
 ].join("\n");
 
 let fail = 0;
@@ -19,7 +20,7 @@ const check = (ok, msg) => { console.log((ok ? "ok    " : "FALHOU") + " " + msg)
 const fakeEl = () => ({ hidden: false, disabled: false, innerHTML: "", title: "", type: "", parentNode: null,
   classList: { toggle() {} }, append(c) { c.parentNode = this; }, querySelector: () => ({ textContent: "" }) });
 const make = (serverBuild) => new Function("el", "document", "window", "fetch", "patchNotesReady", "PATCH_NOTES", "toast",
-  src + "\nreturn { checkAppUpdate, offerUpdate, btn: updBtn, state: () => updState };")(
+  src + "\nreturn { checkAppUpdate, offerUpdate, btn: updBtn, state: () => updState, depois: () => { updBarLater = true; renderUpdBtn(); } };")(
   fakeEl, { getElementById: () => null, querySelector: () => fakeEl() },
   { lobbyDesktop: { getBuild: async () => 100 } },
   async () => ({ json: async () => ({ build: serverBuild, download: serverBuild ? "/app/Lobby.exe" : null }) }),
@@ -27,12 +28,15 @@ const make = (serverBuild) => new Function("el", "document", "window", "fetch", 
 
 { const t = make(0);
   t.offerUpdate({ versao: "2.19" });
-  check(!t.btn.hidden && t.state() === "update", "GitHub avisou versao nova: botao aparece");
+  // desde 04-12-2026 (U3) a versao nova aparece na faixa do topo; a pilula verde so volta depois do "Depois"
+  check(t.btn.hidden && t.state() === "update", "GitHub avisou versao nova: oferece (faixa no topo, sem a pilula)");
   await t.checkAppUpdate(); await t.checkAppUpdate();
-  check(!t.btn.hidden && t.state() === "update", "servidor da VPS responde build 0 (conferencia de 5 min): o botao continua"); }
+  check(t.state() === "update", "servidor da VPS responde build 0 (conferencia de 5 min): a oferta continua");
+  t.depois();
+  check(!t.btn.hidden && /Atualiza/.test(t.btn.innerHTML), "Depois: fica a pilula verde 'Atualizacao disponivel'"); }
 { const t = make(200);
   await t.checkAppUpdate();
-  check(!t.btn.hidden, "servidor com versao nova (dono com exe mais novo): botao aparece");
+  check(t.state() === "update", "servidor com versao nova (dono com exe mais novo): oferece a atualizacao");
   const t2 = make(0); await t2.checkAppUpdate();
   // desde a 2.18 (pedido dela) o "Novidades" fica sempre na barra quando nao tem versao nova
   check(t2.state() !== "update" && !/Atualiza/.test(t2.btn.innerHTML), "sem versao nova em lugar nenhum: nao oferece atualizacao (fica o Novidades)"); }

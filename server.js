@@ -61,12 +61,42 @@ try {
 } catch {
   db = defaultDb();
 }
-let saveTimer = null;
+// Salvar (04-12-2026):
+//  - grava num temporario e so depois troca pelo db.json: se o PC desligar no meio, o arquivo antigo continua inteiro
+//    (antes ficava pela metade e o servidor voltava sem nenhuma mensagem);
+//  - espera 0,5 s para juntar varias mudancas, mas no maximo ~3 s: com o chat sem parar o salvamento nao fica adiado
+//    para sempre (antes cada mensagem empurrava o salvamento de novo).
+let saveTimer = null, saveFirst = 0, saving = false, saveAgain = false;
+const DB_TMP = DB_FILE + ".tmp";
+// troca o temporario pelo db.json; no Windows a troca falha se alguem estiver lendo o arquivo naquele instante: tenta de novo
+function swapDb(left, done) {
+  fs.rename(DB_TMP, DB_FILE, (err) => {
+    if (!err) return done();
+    if (left > 0) return setTimeout(() => swapDb(left - 1, done), 40);
+    // nao deu para trocar: grava direto como antes (melhor do que nao salvar)
+    fs.writeFile(DB_FILE, fs.readFileSync(DB_TMP), (e) => { e && console.error("Erro ao salvar:", e); fs.rm(DB_TMP, { force: true }, () => done()); });
+  });
+}
+function writeDbNow() {
+  if (saving) { saveAgain = true; return; }
+  saving = true;
+  const done = () => { saving = false; if (saveAgain) { saveAgain = false; saveDb(); } };
+  fs.writeFile(DB_TMP, JSON.stringify(db), (err) => {
+    if (err) { console.error("Erro ao salvar:", err); return done(); }
+    swapDb(50, done);
+  });
+}
 function saveDb() {
+  const now = Date.now();
+  if (!saveTimer) saveFirst = now;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    fs.writeFile(DB_FILE, JSON.stringify(db), (err) => err && console.error("Erro ao salvar:", err));
-  }, 500);
+  saveTimer = setTimeout(() => { saveTimer = null; writeDbNow(); }, Math.max(0, Math.min(500, saveFirst + 3000 - now)));
+}
+// salvar ja (ao desligar o servidor), do mesmo jeito seguro
+function saveDbSync() {
+  clearTimeout(saveTimer); saveTimer = null;
+  try { fs.writeFileSync(DB_TMP, JSON.stringify(db)); fs.renameSync(DB_TMP, DB_FILE); }
+  catch { try { fs.writeFileSync(DB_FILE, JSON.stringify(db)); fs.rmSync(DB_TMP, { force: true }); } catch {} }
 }
 
 // ---------- estado em memoria ----------
@@ -79,6 +109,8 @@ const KITTY = { id: "kittybot", uid: "bot:kitty", name: "KittyBot", avatar: "/ki
 // desenhos em cima das transmissoes: chave "socketId:screen" -> Map(idDoTraco -> traco)
 const drawings = new Map();
 const LOBBYBOT = { uid: "bot:lobby", name: "Lobby", avatar: "/lobbybot.svg", color: "mauve" };
+// bot "Ofertas" (beta-ui item 4): promocoes da Steam em cartao de ticket + lista de desejos do grupo (?quero)
+const OFERTAS = { uid: "bot:ofertas", name: "Ofertas", avatar: "/ofertas.svg", color: "green" };
 const music = new Map(); // channelId -> { queue: [item], current: item|null, startedAt, pausedAt }
 function voiceSnapshot() {
   const out = {};
@@ -99,7 +131,7 @@ const slug = (s) =>
   clean(s, 40)
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
@@ -239,6 +271,9 @@ function cleanPerfil(p, prev = {}) {
     bg: hex(p.bg),
     mural,
     capaAscii: !!p.capaAscii, // capa (foto/GIF) mostrada em letrinhas na cor da pessoa
+    // jogos favoritos (beta-ui item 6): ate 3, na ordem escolhida; a capa vem da Steam pelo appid
+    favs: (Array.isArray(p.favs) ? p.favs : []).map((g) => ({ appid: Math.trunc(Number(g?.appid)), nome: txt(g?.nome, 60) }))
+      .filter((g, i, a) => g.appid > 0 && g.appid < 1e8 && g.nome && a.findIndex((x) => x.appid === g.appid) === i).slice(0, 3),
   };
 }
 
@@ -315,6 +350,8 @@ db.emojis ||= [];
 db.events ||= [];
 db.steam ||= {}; // Steam: cache nome->app, canal dos avisos, noticias e promocoes ja postadas
 db.steam.cache ||= {}; db.steam.newsSeen ||= {}; db.steam.salesSeen ||= {};
+db.steam.wish ||= {};     // lista de desejos do grupo: appid -> { name, uids: [quem pediu] }
+db.steam.playedBy ||= {}; // nome do jogo -> { uid: quando jogou } (o "quem do grupo joga" do cartao)
 // ---------- Steam (loja e noticias publicas; nada de chave nem login) ----------
 const steamUrl = (u) => fetch(u, { headers: { "User-Agent": "Lobby", "Accept-Language": "pt-BR" }, signal: AbortSignal.timeout(10000) });
 async function steamLookup(name) {
@@ -347,6 +384,7 @@ async function steamGames() {
   for (const [n, t] of Object.entries(db.steam.played)) { if (Date.now() - t > 30 * 864e5) delete db.steam.played[n]; else names.add(n); }
   const out = new Map();
   for (const n of [...names].slice(0, 30)) { const g = await steamLookup(n).catch(() => null); if (g?.appid) out.set(g.appid, g.name); }
+  for (const [appid, w] of Object.entries(db.steam.wish)) if (w.uids?.length) out.set(Number(appid), w.name);
   return out;
 }
 async function steamWatch() {
@@ -365,23 +403,68 @@ async function steamWatch() {
       if (++posted >= 3) break;
     }
   }
-  // promocoes dos jogos que a galera joga
-  const top = [...(await steamGames()).entries()].slice(0, 25);
-  if (top.length) {
-    const r = await steamUrl(`https://store.steampowered.com/api/appdetails?appids=${top.map(([a]) => a).join(",")}&cc=br&filters=price_overview`).catch(() => null);
-    const j = r?.ok ? await r.json().catch(() => null) : null;
-    for (const [appid, name] of top) {
-      const po = j?.[appid]?.data?.price_overview;
-      if (!po || !(po.discount_percent > 0)) continue;
-      const key = `${appid}:${po.discount_percent}:${po.final}`;
-      if (db.steam.salesSeen[key]) continue;
-      db.steam.salesSeen[key] = Date.now();
-      steamPost(`🔥 ${name} está com ${po.discount_percent}% de desconto na Steam: ${po.final_formatted} (era ${po.initial_formatted})`, { kind: "sale", appid, title: name, url: `https://store.steampowered.com/app/${appid}/`, price: po.final_formatted, was: po.initial_formatted, off: po.discount_percent, game: name });
-    }
-  }
+  // promocoes dos jogos que a galera joga (e da lista de desejos)
+  await steamSales([...(await steamGames()).entries()].slice(0, 30));
   // limpa o que ja passou ha mais de 30 dias
   for (const o of [db.steam.newsSeen, db.steam.salesSeen]) for (const [k, t] of Object.entries(o)) if (Date.now() - t > 30 * 864e5) delete o[k];
   saveDb();
+}
+const steamJson = (u) => steamUrl(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+// a ficha do jogo para o cartao: generos, analises, lancamento, nota e quando a promocao acaba (tudo da Steam; sem dado, nao aparece)
+async function steamDealInfo(appid) {
+  const out = {};
+  const d = await steamJson(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=br&l=portuguese`);
+  const g = d?.[appid]?.data;
+  if (g) {
+    out.genres = (g.genres || []).map((x) => clean(x.description, 24)).filter(Boolean).slice(0, 3);
+    out.year = (String(g.release_date?.date || "").match(/\d{4}/) || [])[0] || null;
+    out.metacritic = Number(g.metacritic?.score) || null;
+  }
+  const rv = await steamJson(`https://store.steampowered.com/appreviews/${appid}?json=1&language=all&purchase_type=all&num_per_page=0`);
+  const q = rv?.query_summary;
+  if (q?.total_reviews >= 10) out.reviews = Math.round((q.total_positive / q.total_reviews) * 100);
+  const sb = await steamJson(`https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(JSON.stringify({ ids: [{ appid: Number(appid) }], context: { language: "brazilian", country_code: "BR" }, data_request: { include_all_purchase_options: true } }))}`);
+  const end = Number(sb?.response?.store_items?.[0]?.best_purchase_option?.active_discounts?.[0]?.discount_end_date);
+  if (end > Date.now() / 1000) out.ends = end * 1000;
+  return out;
+}
+// quem do grupo joga (ou jogou nos ultimos 30 dias)
+function whoPlays(name) {
+  const k = String(name || "").toLowerCase();
+  const uids = new Set();
+  for (const [n, by] of Object.entries(db.steam.playedBy)) if (n.toLowerCase() === k) for (const [uid, t] of Object.entries(by)) if (Date.now() - t < 30 * 864e5) uids.add(uid);
+  for (const u of online.values()) if (String(u.activity?.name || "").toLowerCase() === k && u.uid) uids.add(u.uid);
+  return [...uids].filter((u) => !u.startsWith("bot:") && db.profiles[u]).slice(0, 8);
+}
+const profName = (uid) => db.nicks[uid] || db.profiles[uid]?.name || "alguém";
+function ofertasPost(text, steam, mentions) {
+  const ch = db.channels.find((c) => c.id === db.steam.channel && c.type === "text");
+  if (!ch) return false;
+  const msg = { id: crypto.randomUUID(), channelId: ch.id, authorKey: OFERTAS.uid, author: OFERTAS.name, avatar: OFERTAS.avatar, color: OFERTAS.color, bot: true, at: Date.now(), text, steam };
+  if (mentions?.length) msg.mentions = mentions;
+  (db.messages[ch.id] ||= []).push(msg);
+  saveDb();
+  emitChan("message", ch.id, msg);
+  return true;
+}
+// confere o preco desses jogos e posta o cartao de cada promocao nova (o link vai direto para a loja)
+async function steamSales(apps) {
+  if (!db.steam.channel || !apps.length) return 0;
+  const j = await steamJson(`https://store.steampowered.com/api/appdetails?appids=${apps.map(([a]) => a).join(",")}&cc=br&filters=price_overview`);
+  let n = 0;
+  for (const [appid, name] of apps) {
+    const po = j?.[appid]?.data?.price_overview;
+    if (!po || !(po.discount_percent > 0)) continue;
+    const key = `${appid}:${po.discount_percent}:${po.final}`;
+    if (db.steam.salesSeen[key]) continue;
+    db.steam.salesSeen[key] = Date.now();
+    const info = await steamDealInfo(appid);
+    const wish = (db.steam.wish[appid]?.uids || []).filter((u) => db.profiles[u]);
+    const text = wish.length ? `${wish.map((u) => "@" + profName(u)).join(" ")} o jogo da sua lista entrou em promoção!` : `${name}: -${po.discount_percent}% na Steam, ${po.final_formatted} (era ${po.initial_formatted})`;
+    ofertasPost(text, { kind: "sale", v: 2, store: "steam", appid: Number(appid), title: name, url: `https://store.steampowered.com/app/${appid}/`, price: po.final_formatted, was: po.initial_formatted, off: po.discount_percent, game: name, ping: wish.length > 0, players: whoPlays(name), ...info }, wish);
+    n++;
+  }
+  return n;
 }
 setTimeout(() => steamWatch().catch(() => {}), 60e3);
 setInterval(() => steamWatch().catch(() => {}), 2 * 3600e3);
@@ -413,14 +496,132 @@ const channelList = () =>
   bridge ? [...bridge.channels(), ...db.channels.filter((c) => c.type === "voice")] : db.channels;
 // canal privado: so quem tem um dos cargos escolhidos (e a dona / quem e admin) ve, le e entra
 const chById = (id) => db.channels.find((c) => c.id === id);
-const canSeeCh = (uid, ch) => !ch?.roles?.length || isOwner(uid) || rolesOfUid(uid).some((r) => r.admin || r.perms?.admin || ch.roles.includes(r.id));
+// ---------- categorias e permissoes por canal (beta-ui item 7, estilo Discord) ----------
+// db.categories: [{ id, name, perms? }] na ordem da lista. Canal: cat (id da categoria) + group (o nome dela, que o app ja usa).
+// perms: { "@all": { ver: -1 }, "r:<cargo>": {...}, "u:<uid>": {...} }  -1 = negar, 1 = permitir, sem a chave = herdar.
+// Canal sem perms proprias segue as da categoria ("sincronizado"). Dona e admin podem tudo.
+const CH_PERMS = ["ver", "gerenciar", "perm", "enviar", "arquivos", "reagir", "todos", "conectar", "falar"];
+const catById = (id) => (id && db.categories?.find((k) => k.id === id)) || null;
+const permsOf = (ch) => ch?.perms || catById(ch?.cat)?.perms || null;
+function resolvePerm(uid, ow, key) {
+  if (isOwner(uid)) return true;
+  const rs = rolesOfUid(uid);
+  if (rs.some((r) => r.admin || r.perms?.admin)) return true;
+  // sem regra: gerenciar o canal e as permissoes dele = quem gerencia canais no servidor; o resto = todo mundo
+  let v = key === "gerenciar" || key === "perm" ? rs.some((r) => r.perms?.manageChannels) : true;
+  if (!ow) return v;
+  const all = ow["@all"]?.[key];
+  if (all === -1) v = false; else if (all === 1) v = true;
+  const rv = rs.map((r) => ow["r:" + r.id]?.[key]);
+  if (rv.includes(1)) v = true; else if (rv.includes(-1)) v = false; // entre cargos, permitir ganha (como no Discord)
+  const u = ow["u:" + uid]?.[key];
+  if (u === -1) v = false; else if (u === 1) v = true;
+  return v;
+}
+function chAllowed(uid, ch, key) {
+  if (!ch) return false;
+  if (ch.discord) return true; // canais do Discord seguem as regras de la
+  const ow = permsOf(ch);
+  if (key !== "ver" && !resolvePerm(uid, ow, "ver")) return false;
+  return resolvePerm(uid, ow, key);
+}
+// canal que nao existe aqui (ex.: do Discord) continua liberado, como antes
+const canSeeCh = (uid, ch) => !ch || chAllowed(uid, ch, "ver");
+const viewLimited = (ch) => { const ow = permsOf(ch); return !!ow && Object.values(ow).some((x) => x?.ver === -1); };
+const isPrivateOw = (ow) => ow?.["@all"]?.ver === -1;
 const visibleChannels = (uid) => channelList().filter((c) => canSeeCh(uid, c));
-function emitChannels() { for (const [sid, u] of online) io.to(sid).emit("channels", visibleChannels(u.uid)); }
+// o que vai para o app: o canal + se e privado + se segue a categoria + o que esta pessoa pode fazer nele
+function chPayload(uid, c) {
+  if (c.discord) return c;
+  const my = {};
+  for (const k of CH_PERMS) my[k] = chAllowed(uid, c, k);
+  return { ...c, private: isPrivateOw(permsOf(c)), synced: !c.perms, my };
+}
+const chansFor = (uid) => visibleChannels(uid).map((c) => chPayload(uid, c));
+const catsFor = (uid) => (db.categories || [])
+  // categoria vazia (para a pessoa) so aparece para quem arruma os canais, como no Discord quando ainda nao tem canal dentro
+  .filter((k) => db.channels.some((c) => c.cat === k.id && canSeeCh(uid, c)) || (hasPerm(uid, "manageChannels") && resolvePerm(uid, k.perms, "ver")))
+  .map((k) => ({ ...k, private: isPrivateOw(k.perms), my: { gerenciar: resolvePerm(uid, k.perms, "gerenciar"), perm: resolvePerm(uid, k.perms, "perm") } }));
+// limpa as permissoes que vieram do app: so @todos, cargos e pessoas que existem, so as chaves conhecidas
+function cleanPerms(p) {
+  if (!p || typeof p !== "object") return null;
+  const out = {};
+  for (const [who, v] of Object.entries(p).slice(0, 60)) {
+    const okWho = who === "@all" || (who.startsWith("r:") && db.roles.some((r) => "r:" + r.id === who)) || (who.startsWith("u:") && db.profiles[who.slice(2)]);
+    if (!okWho || !v || typeof v !== "object") continue;
+    const row = {};
+    for (const k of CH_PERMS) if (v[k] === 1 || v[k] === -1) row[k] = v[k];
+    if (Object.keys(row).length) out[who] = row;
+  }
+  return Object.keys(out).length ? out : null;
+}
+const newCatId = () => { let id; do id = "k-" + crypto.randomBytes(4).toString("hex"); while (catById(id)); return id; };
+// a lista de canais fica na ordem das categorias (sem categoria = no topo); dentro dela, na ordem em que estao
+function sortChannels() {
+  const pos = (c) => (c.cat ? db.categories.findIndex((k) => k.id === c.cat) : -1);
+  db.channels = db.channels.map((c, i) => [c, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map((x) => x[0]);
+}
+// servidor antigo: as categorias viram de verdade (na mesma ordem de antes) e o canal privado por cargos vira permissao
+function ensureCategories() {
+  if (!Array.isArray(db.categories)) {
+    db.categories = [];
+    for (const c of db.channels) {
+      const name = c.group || (c.type === "voice" ? "Canais de voz" : "Canais de texto");
+      let k = db.categories.find((x) => x.name === name);
+      if (!k) db.categories.push((k = { id: newCatId(), name }));
+      c.cat = k.id;
+    }
+  }
+  for (const c of db.channels) {
+    if (Array.isArray(c.roles)) {
+      if (c.roles.length) c.perms = { "@all": { ver: -1 }, ...Object.fromEntries(c.roles.map((r) => ["r:" + r, { ver: 1 }])) };
+      delete c.roles;
+    }
+    if (c.cat && !catById(c.cat)) delete c.cat;
+    const k = catById(c.cat);
+    if (k) c.group = k.name; else delete c.group;
+  }
+  sortChannels();
+}
+ensureCategories();
+// nao lidas (beta-ui item 5): ate onde cada pessoa leu cada canal fica salvo aqui, por canal e pessoa
+// (sobrevive a reiniciar e conta o que chegou com o app fechado). Canal novo para a pessoa: comeca lido.
+db.chRead ||= {};   // canal -> { uid: ate quando ja leu }
+function unreadFor(uid) {
+  const out = {};
+  for (const ch of visibleChannels(uid)) {
+    if (ch.type !== "text") continue;
+    const list = db.messages?.[ch.id] || [];
+    const r = (db.chRead[ch.id] ||= {});
+    if (!(uid in r)) { r[uid] = list.length ? list[list.length - 1].at : Date.now(); saveDb(); continue; }
+    let n = 0, m = 0;
+    for (let i = list.length - 1; i >= 0 && list[i].at > r[uid]; i--) {
+      const x = list[i];
+      if (x.authorKey === uid || x.deleted || x.update) continue;
+      n++;
+      if (Array.isArray(x.mentions) && (x.mentions.includes(uid) || x.mentions.includes("*"))) m++;
+    }
+    if (n) out[ch.id] = { n, m, desde: r[uid] };
+  }
+  return out;
+}
+function setChRead(uid, channelId, at, force) {
+  const ch = chById(channelId);
+  if (!ch || ch.type !== "text" || !canSeeCh(uid, ch)) return false;
+  const t = Math.min(Number(at) || 0, Date.now());
+  if (!(t > 0)) return false;
+  const r = (db.chRead[channelId] ||= {});
+  if (!force && !(t > (r[uid] || 0))) return false;
+  r[uid] = t;
+  saveDb();
+  return true;
+}
+function emitChannels() { for (const [sid, u] of online) { io.to(sid).emit("categories", catsFor(u.uid)); io.to(sid).emit("channels", chansFor(u.uid)); } }
 // manda um evento de mensagem so para quem pode ver o canal (conversa privada: so as duas pessoas)
 function emitChan(ev, channelId, data, exceptSid = null) {
   const dm = typeof channelId === "string" && channelId.startsWith("dm:");
   const ch = dm ? null : chById(channelId);
-  if (!dm && !ch?.roles?.length) { (exceptSid ? io.except(exceptSid) : io).emit(ev, data); return; }
+  if (!dm && !viewLimited(ch)) { (exceptSid ? io.except(exceptSid) : io).emit(ev, data); return; }
   const pair = dm ? channelId.slice(3).split("|") : null;
   for (const [sid, u] of online) if (sid !== exceptSid && (pair ? pair.includes(u.uid) : canSeeCh(u.uid, ch))) io.to(sid).emit(ev, data);
 }
@@ -475,9 +676,12 @@ function parseSpotify(url) {
 const spItem = (t, by) => ({
   id: crypto.randomUUID(), kind: "spotify", spId: t.id, title: t.name, author: (t.artists || []).map((a) => a.name).join(", "),
   durationMs: t.duration_ms || 0, url: "https://open.spotify.com/track/" + t.id, src: "spotify", by,
+  cover: t.album?.images?.[1]?.url || t.album?.images?.[0]?.url || "",
 });
 // sem chave: le a pagina publica de "incorporar" do Spotify (nome, artistas, duracao e a lista de faixas)
 const WEB_UA = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36", "accept-language": "pt-BR,pt;q=0.9,en;q=0.8" };
+// capa na pagina publica: playlist e musica mandam em coverArt; album so manda em visualIdentity.image (a maior)
+const spEmbedCover = (e) => e?.coverArt?.sources?.[0]?.url || [...(e?.visualIdentity?.image || [])].sort((a, b) => (b.maxWidth || 0) - (a.maxWidth || 0))[0]?.url || "";
 async function spotifyEmbed(type, id) {
   const r = await fetch(`https://open.spotify.com/embed/${type}/${id}`, { headers: WEB_UA, signal: AbortSignal.timeout(10000) });
   if (r.status === 404) throw new Error("spotify-404");
@@ -492,7 +696,7 @@ async function spotifyTrack(id, by) {
   catch (e) {
     if (e.message !== "sem-spotify") throw e;
     const e2 = await spotifyEmbed("track", id);
-    return { id: crypto.randomUUID(), kind: "spotify", spId: id, title: e2.name || e2.title, author: (e2.artists || []).map((a) => a.name).join(", "), durationMs: e2.duration || 0, url: "https://open.spotify.com/track/" + id, src: "spotify", by };
+    return { id: crypto.randomUUID(), kind: "spotify", spId: id, title: e2.name || e2.title, author: (e2.artists || []).map((a) => a.name).join(", "), durationMs: e2.duration || 0, url: "https://open.spotify.com/track/" + id, src: "spotify", by, cover: spEmbedCover(e2) };
   }
 }
 async function spotifyList(type, id, by) {
@@ -502,9 +706,9 @@ async function spotifyList(type, id, by) {
       const tid = String(t.uri || "").split(":").pop();
       return { id: crypto.randomUUID(), kind: "spotify", spId: tid, title: t.title, author: t.subtitle || "", durationMs: t.duration || 0, url: "https://open.spotify.com/track/" + tid, src: "spotify", by };
     }).filter((t) => t.spId && t.title);
-    return { name: e.name || e.title || "Spotify", items };
+    return { name: e.name || e.title || "Spotify", owner: e.subtitle || "", cover: spEmbedCover(e), items };
   }
-  const head = await spotifyApi(type === "playlist" ? `/playlists/${id}?fields=name,owner(display_name)` : `/albums/${id}`);
+  const head = await spotifyApi(type === "playlist" ? `/playlists/${id}?fields=name,owner(display_name),images` : `/albums/${id}`);
   const items = [];
   let next = type === "playlist" ? `/playlists/${id}/tracks?limit=100&fields=items(track(id,name,duration_ms,artists(name),is_local)),next` : `/albums/${id}/tracks?limit=50`;
   while (next && items.length < 300) {
@@ -515,7 +719,7 @@ async function spotifyList(type, id, by) {
     }
     next = page.next ? page.next.replace("https://api.spotify.com/v1", "") : null;
   }
-  return { name: head.name, items };
+  return { name: head.name, owner: head.owner?.display_name || (head.artists || []).map((a) => a.name).join(", "), cover: head.images?.[0]?.url || "", items };
 }
 const BAD = /\b(live|ao vivo|en vivo|cover|karaok[eê]|instrumental|sped ?up|slowed|reverb|8d|nightcore|remix|acoustic|ac[uú]stic[oa])\b/i;
 // busca no YouTube sem chave: le os resultados da pagina de busca (mesmo jeito de pontuar da busca com chave)
@@ -528,6 +732,26 @@ async function ytSearchWeb(q) {
   (function walk(o) { if (!o || typeof o !== "object" || out.length >= 8) return; if (o.videoRenderer?.videoId) { out.push(o.videoRenderer); return; } for (const k in o) walk(o[k]); })(JSON.parse(m[1]));
   const secs = (t) => String(t || "").split(":").reduce((a, v) => a * 60 + (+v || 0), 0);
   return out.map((v) => ({ vid: v.videoId, title: v.title?.runs?.map((x) => x.text).join("") || "", channel: v.ownerText?.runs?.[0]?.text || "", durMs: secs(v.lengthText?.simpleText) * 1000, thumb: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg` }));
+}
+// Spotify no perfil (beta-ui item 12, 04-12-2026): o app do PC so sabe "Artista - Musica" (titulo da janela do Spotify).
+// Capa, album e duracao vem da busca publica do iTunes (gratis, sem chave); so o nome da musica e do artista sai daqui.
+const songCache = new Map();
+async function lookupSong(artist, title) {
+  const k = (artist + "|" + title).toLowerCase();
+  if (songCache.has(k)) return songCache.get(k);
+  let out = { album: "", cover: null, durationMs: 0 };
+  if (!process.env.LOBBY_SEM_BUSCA_MUSICA) {
+    try {
+      const r = await fetch("https://itunes.apple.com/search?" + new URLSearchParams({ term: `${artist} ${title}`, entity: "song", limit: "5", country: "BR" }), { signal: AbortSignal.timeout(6000) });
+      const list = (await r.json())?.results || [];
+      const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const hit = list.find((x) => norm(x.artistName).includes(norm(artist).split(",")[0].trim())) || list[0];
+      if (hit) out = { album: String(hit.collectionName || "").slice(0, 120), cover: /^https:\/\/[a-z0-9.-]+\.mzstatic\.com\//.test(hit.artworkUrl100 || "") ? hit.artworkUrl100.replace(/100x100bb/, "300x300bb") : null, durationMs: Number(hit.trackTimeMillis) || 0 };
+    } catch {}
+  }
+  if (songCache.size > 500) songCache.delete(songCache.keys().next().value);
+  songCache.set(k, out);
+  return out;
 }
 async function findOnYouTube(item) {
   if (item.spId && db.ytCache[item.spId]) return db.ytCache[item.spId];
@@ -580,11 +804,20 @@ const djWatch = new Map(); // socket.id -> { ch, uid }
 const djListeners = (ch) => new Set([...djWatch.values()].filter((w) => w.ch === ch).map((w) => w.uid));
 const djNeed = (ch) => Math.max(1, Math.ceil(djListeners(ch).size / 2)); // metade de quem esta ouvindo
 // aviso da KittyBot: na Sala do DJ vira mensagem no chat; na sala de voz, aviso flutuante
-function musicNotice(ch, text) {
+function musicNotice(ch, text, extra = {}) {
   if (isDj(ch)) {
     emitChan("message", ch, { id: "kitty-" + crypto.randomUUID(), channelId: ch, authorKey: KITTY.uid, author: KITTY.name, avatar: KITTY.avatar,
-      color: KITTY.color, text, at: Date.now(), bot: true, ephemeral: true });
+      color: KITTY.color, text, at: Date.now(), bot: true, ephemeral: true, ...extra });
   } else io.to("voice:" + ch).emit("music-toast", text);
+}
+// Sala do DJ (beta-ui item 1): cada musica que comeca vira um card de toca-discos no chat. So o mais novo fica vivo
+// (o app liga ele ao estado da musica); os anteriores viram a linha "tocou X". O id e o da musica: o card que o
+// historico manda e o que chegou ao vivo sao o mesmo.
+const djCardItem = (it) => ({ id: it.id, title: it.title, author: it.author || "", by: it.by || "", byUid: it.byUid || "", src: it.src || it.kind || "",
+  kind: it.kind || "", vid: it.vid || "", cover: it.cover || it.thumb || "", durationMs: it.durationMs || 0, pl: it.pl || null });
+function djCardMsg(ch, item, at = Date.now()) {
+  return { id: "kitty-np-" + item.id, channelId: ch, authorKey: KITTY.uid, author: KITTY.name, avatar: KITTY.avatar, color: KITTY.color,
+    text: `Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""} (pedido por ${item.by})`, at, bot: true, ephemeral: true, npDj: ch, npItem: djCardItem(item) };
 }
 function musicPayload(ch) {
   const m = music.get(ch);
@@ -621,14 +854,18 @@ async function startItem(ch, item) {
   m.pausedAt = null;
   m.votes = new Set();
   broadcastMusic(ch);
-  if (auto) musicNotice(ch, `Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""}${isDj(ch) ? ` (pedido por ${item.by})` : ""}`);
+  if (isDj(ch)) { m.cardAt = Date.now(); emitChan("message", ch, djCardMsg(ch, item, m.cardAt)); }
+  else if (auto) musicNotice(ch, `Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""}`);
 }
 function nextItem(ch) {
   const m = music.get(ch);
   if (!m) return;
   const next = m.queue.shift();
   if (next) startItem(ch, next);
-  else stopMusic(ch);
+  else {
+    stopMusic(ch);
+    if (isDj(ch)) musicNotice(ch, "A fila acabou. Cola um link do YouTube, Spotify ou SoundCloud pra continuar.", { djEnd: true });
+  }
 }
 function stopMusic(ch) {
   music.delete(ch);
@@ -773,9 +1010,9 @@ app.get("/app/resumo", (req, res) => {
   for (const ch of visibleChannels(uid)) {
     if (ch.type !== "text") continue;
     for (const m of db.messages?.[ch.id] || []) {
-      if (m.at <= desde || m.authorKey === uid) continue;
+      if (m.at <= (db.chRead?.[ch.id]?.[uid] ?? desde) || m.authorKey === uid || m.deleted || m.update) continue;
       novas++;
-      if (Array.isArray(m.mentions) && m.mentions.includes(uid)) mencoes++;
+      if (Array.isArray(m.mentions) && (m.mentions.includes(uid) || m.mentions.includes("*"))) mencoes++;
     }
   }
   const dms = [];
@@ -1022,7 +1259,8 @@ io.on("connection", (socket) => {
     serverIcon: db.serverIcon || null,
     serverBanner: db.serverBanner || null,
     me,
-    channels: visibleChannels(uid),
+    channels: chansFor(uid),
+    categories: catsFor(uid),
     bridge: bridgeStatus(),
     users: [...online.values()],
     profiles: db.profiles,
@@ -1034,6 +1272,8 @@ io.on("connection", (socket) => {
     events: db.events,
     steamChannel: db.steam.channel || null,
     thumbs: Object.fromEntries([...screenThumbs.entries()].map(([k, x]) => [k, x.url])),
+    unread: unreadFor(uid),
+    lido: Object.fromEntries(Object.entries(db.chRead).filter(([, r]) => uid in r).map(([c, r]) => [c, r[uid]])),
   });
   socket.broadcast.emit("users", [...online.values()]);
 
@@ -1081,7 +1321,12 @@ io.on("connection", (socket) => {
     db.roles = db.roles.filter((r) => r.id !== id);
     for (const k of Object.keys(db.memberRoles)) db.memberRoles[k] = db.memberRoles[k].filter((x) => x !== id);
     // canal que so esse cargo via: some dele (se nao sobrar nenhum cargo, o canal volta a ser de todos)
-    for (const c of db.channels) if (c.roles) { c.roles = c.roles.filter((x) => x !== id); if (!c.roles.length) delete c.roles; }
+    for (const o of [...db.channels, ...db.categories]) {
+      if (!o.perms) continue;
+      delete o.perms["r:" + id];
+      if (o.perms["@all"]?.ver === -1 && !Object.values(o.perms).some((x) => x.ver === 1)) { delete o.perms["@all"].ver; if (!Object.keys(o.perms["@all"]).length) delete o.perms["@all"]; }
+      if (!Object.keys(o.perms).length) delete o.perms;
+    }
     rolesChanged();
   });
   socket.on("role-move", ({ id, dir } = {}) => {
@@ -1134,7 +1379,34 @@ io.on("connection", (socket) => {
       color: KITTY.color, text, at: Date.now(), bot: true, ephemeral: true, ...extra,
     });
   }
-  async function kittyCommand(body, say, djCh = null) {
+  // bot Ofertas: responde no canal onde pediram (some ao recarregar, como a KittyBot)
+  function ofertasSay(channelId, text) {
+    emitChan("message", channelId, { id: "ofertas-" + crypto.randomUUID(), channelId, authorKey: OFERTAS.uid, author: OFERTAS.name, avatar: OFERTAS.avatar, color: OFERTAS.color, text, at: Date.now(), bot: true, ephemeral: true });
+  }
+  async function ofertasCommand(channelId, cmd, arg) {
+    const say = (t) => ofertasSay(channelId, t);
+    if (cmd === "desejos" || (cmd === "quero" && !arg)) {
+      const list = Object.values(db.steam.wish).filter((w) => w.uids?.length);
+      if (!list.length) return say("A lista de desejos do grupo está vazia. Escreva ?quero e o nome do jogo (ex.: ?quero Elden Ring) que eu aviso quando entrar em promoção.");
+      return say("Lista de desejos do grupo: " + list.map((w) => `${w.name} (${w.uids.map(profName).join(", ")})`).join(" · "));
+    }
+    if (!arg) return say("Escreva o nome do jogo, ex.: ?naoquero Elden Ring");
+    const g = await steamLookup(arg).catch(() => null);
+    if (!g?.appid) return say(`Não achei "${clean(arg, 60)}" na Steam. Confere o nome?`);
+    const w = (db.steam.wish[g.appid] ||= { name: g.name, uids: [] });
+    if (cmd === "naoquero") {
+      w.uids = w.uids.filter((u) => u !== uid);
+      if (!w.uids.length) delete db.steam.wish[g.appid];
+      saveDb();
+      return say(`Tirei ${g.name} da sua lista.`);
+    }
+    if (!w.uids.includes(uid)) w.uids.push(uid);
+    saveDb();
+    say(db.steam.channel ? `Anotado, ${me.name}! Aviso você quando ${g.name} entrar em promoção.` : `Anotado, ${me.name}! Para eu avisar, a dona precisa escolher o canal das promoções nas configurações do servidor.`);
+    // ja esta em promocao agora: avisa na hora
+    await steamSales([[g.appid, g.name]]).catch(() => 0);
+  }
+  async function kittyCommand(body, say, djCh = null, replyTo = null) {
     const [cmd0, ...rest] = body.slice(1).split(/\s+/);
     const cmd = cmd0.toLowerCase();
     const arg = rest.join(" ").trim();
@@ -1165,29 +1437,39 @@ io.on("connection", (socket) => {
       if (link.kind === "spotify") {
         const sp = parseSpotify(link.url);
         if (!sp) return say("Este link do Spotify não é válido. Envie o link de uma música, playlist ou álbum.");
-        let items = [], label = "";
+        let items = [], label = "", listOwner = "", listCover = "";
         try {
           if (sp.type === "track") { items = [await spotifyTrack(sp.id, me.name)]; }
           else {
             const list = await spotifyList(sp.type, sp.id, me.name);
             items = list.items;
             label = list.name;
+            listOwner = list.owner || "";
+            listCover = list.cover || "";
           }
         } catch (e) { return say(spotifyErr(e)); }
         if (!items.length) return say("Esta playlist está vazia ou só tem músicas locais.");
         items.forEach((x) => { x.byUid = uid; x.id ||= crypto.randomUUID(); });
+        // playlist/album: as faixas sabem de onde vieram (card da Sala do DJ: "PLAYLIST X · FAIXA 1 DE 14", fila como um item so)
+        const plInfo = sp.type === "track" ? null : { key: crypto.randomUUID(), name: label, owner: listOwner, cover: listCover, total: items.length, type: sp.type };
+        if (plInfo) items.forEach((x, i) => { x.pl = { ...plInfo, n: i + 1 }; });
+        const plDur = items.reduce((a, x) => a + (x.durationMs || 0), 0);
+        const plReply = (txt) => ({ djReply: { to: replyTo, ok: true, txt, pl: { name: label, owner: listOwner, cover: listCover, count: items.length, durMs: plDur, type: sp.type } } });
         const busy = !!(m.current || m.loading);
         if (!busy) {
           const first = items.shift();
           m.queue.push(...items);
-          if (dj) say(sp.type === "track" ? `Tocando agora: **${first.title}**${first.author ? " — " + first.author : ""}` : `Tocando agora: **${first.title}**. Mais ${items.length} músicas de **${label}** na fila`);
+          if (dj) say(sp.type === "track" ? `Tocando agora: **${first.title}**${first.author ? " — " + first.author : ""}` : `Tocando agora: **${first.title}**. Mais ${items.length} músicas de **${label}** na fila`,
+            sp.type === "track" ? { djReply: { to: replyTo, ok: true, txt: "Tocando agora", title: first.title } } : plReply(items.length ? `a 1ª já está tocando, mais ${items.length} na fila` : "tocando agora"));
           else say(sp.type === "track"
             ? `Buscando no YouTube para tocar em ${chName}: **${first.title}**${first.author ? " — " + first.author : ""} (do Spotify, pedido por ${me.name})`
             : `📃 **${label}**: ${items.length + 1} músicas na fila (do Spotify, pedido por ${me.name}). Começando por **${first.title}**!`, { np: ch, npTitle: first.title, npAuthor: first.author || "" });
           startItem(ch, first);
         } else {
+          const from = m.queue.length + 2; // posicao contando a que esta tocando (#1)
           m.queue.push(...items);
-          if (dj) say(sp.type === "track" ? `🎶 **${items[0].title}**${items[0].author ? " — " + items[0].author : ""} · ${m.queue.length}º na fila` : `📃 **${label}**: ${items.length} músicas na fila`);
+          if (dj) say(sp.type === "track" ? `🎶 **${items[0].title}**${items[0].author ? " — " + items[0].author : ""} · na fila (#${from})` : `📃 **${label}**: ${items.length} músicas na fila`,
+            sp.type === "track" ? { djReply: { to: replyTo, ok: true, txt: `Na fila (#${from})`, title: items[0].title } } : plReply(items.length > 1 ? `entraram na fila (#${from} a #${from + items.length - 1})` : `entrou na fila (#${from})`));
           else say(sp.type === "track" ? `Na fila (#${m.queue.length}): **${items[0].title}** — do Spotify, pedido por ${me.name}` : `📃 **${label}**: +${items.length} músicas na fila (do Spotify, pedido por ${me.name})`, { np: ch, npTitle: items[0].title, npAuthor: items[0].author || "", npQueued: true });
           broadcastMusic(ch);
         }
@@ -1197,11 +1479,15 @@ io.on("connection", (socket) => {
       const info = await musicTitle(link);
       const item = { id: crypto.randomUUID(), ...link, ...info, by: me.name, byUid: uid };
       if (!m.current && !m.loading) {
+        // Sala do DJ: a resposta curta sai antes do card (a ordem no chat fica pedido -> resposta -> card)
+        if (dj) say(`Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""}`, { djReply: { to: replyTo, ok: true, txt: "Tocando agora", title: item.title } });
         startItem(ch, item);
-        say(dj ? `Tocando agora: **${item.title}**${item.author ? " — " + item.author : ""}` : `Tocando agora em ${chName}: **${item.title}**${item.author ? " — " + item.author : ""} (pedido por ${me.name})`, dj ? undefined : { np: ch, npTitle: item.title, npAuthor: item.author || "" });
+        if (!dj) say(`Tocando agora em ${chName}: **${item.title}**${item.author ? " — " + item.author : ""} (pedido por ${me.name})`, { np: ch, npTitle: item.title, npAuthor: item.author || "" });
       } else {
         m.queue.push(item);
-        say(dj ? `🎶 **${item.title}**${item.author ? " — " + item.author : ""} · ${m.queue.length}º na fila` : `Na fila (#${m.queue.length}): **${item.title}** — pedido por ${me.name}`, dj ? undefined : { np: ch, npTitle: item.title, npAuthor: item.author || "", npQueued: true });
+        const pos = m.queue.length + 1;
+        say(dj ? `🎶 **${item.title}**${item.author ? " — " + item.author : ""} · na fila (#${pos})` : `Na fila (#${m.queue.length}): **${item.title}** — pedido por ${me.name}`,
+          dj ? { djReply: { to: replyTo, ok: true, txt: `Na fila (#${pos})`, title: item.title } } : { np: ch, npTitle: item.title, npAuthor: item.author || "", npQueued: true });
         broadcastMusic(ch);
       }
       return;
@@ -1262,12 +1548,31 @@ io.on("connection", (socket) => {
     for (const c of new Set([before, ch])) if (c && music.has(c)) broadcastMusic(c); // muda quantos votos precisa
     if (ch && isDj(ch)) socket.emit("music", musicPayload(ch));
   });
-  socket.on("dj-skip", ({ channelId } = {}) => { if (isDj(channelId) && djWatch.get(socket.id)?.ch === channelId) djSkip(channelId); });
-  socket.on("dj-pause", ({ channelId } = {}) => {
+  // botoes pausar/pular do card de vinil (04-12-2026): valem na Sala do DJ e tambem na musica de uma sala de voz (card no
+  // canal onde pediram; antes o servidor ignorava = botoes mortos). Quem pausa, volta ou pula: a KittyBot avisa no canal.
+  // Sala de voz: pula quem esta na sala (igual o /pular); pausa so quem pediu (igual o card mostra).
+  const cardCan = (ch) => (isDj(ch) ? djWatch.get(socket.id)?.ch === ch : music.has(ch) && (voice.get(socket.id)?.channelId === ch || music.get(ch)?.current?.byUid === uid));
+  const cardSay = (ch, from, text) => {
+    if (isDj(ch)) return musicNotice(ch, text);
+    const t = typeof from === "string" ? chById(from) : null;
+    if (t && t.type === "text" && !t.dj && canSeeCh(uid, t)) emitChan("message", t.id, { id: "kitty-" + crypto.randomUUID(), channelId: t.id, authorKey: KITTY.uid, author: KITTY.name,
+      avatar: KITTY.avatar, color: KITTY.color, text, at: Date.now(), bot: true, ephemeral: true });
+    io.to("voice:" + ch).emit("music-toast", text);
+  };
+  socket.on("dj-skip", ({ channelId, from } = {}) => {
+    if (!cardCan(channelId)) return;
+    if (isDj(channelId)) return djSkip(channelId);
     const m = music.get(channelId);
-    if (!isDj(channelId) || !m?.current || m.current.byUid !== uid) return;
+    if (!m?.current) return;
+    cardSay(channelId, from, `⏭ ${me.name} pulou **${m.current.title}**`);
+    nextItem(channelId);
+  });
+  socket.on("dj-pause", ({ channelId, from } = {}) => {
+    const m = music.get(channelId);
+    if (!(isDj(channelId) || cardCan(channelId)) || !m?.current || m.current.byUid !== uid) return;
     if (m.pausedAt) { m.startedAt += Date.now() - m.pausedAt; m.pausedAt = null; } else m.pausedAt = Date.now();
     broadcastMusic(channelId);
+    cardSay(channelId, from, m.pausedAt ? `⏸ ${me.name} pausou **${m.current.title}**` : `▶ ${me.name} voltou **${m.current.title}**`);
   });
 
 
@@ -1296,7 +1601,9 @@ io.on("connection", (socket) => {
     if (isDm(channelId) && !dmMine(channelId)) return ack([]);
     if (!isDm(channelId) && !canSeeCh(uid, chById(channelId))) return ack([]);
     if (isDm(channelId)) socket.emit("dm-read-all", { channelId, read: db.dmRead[channelId] || {} });
-    ack((db.messages[channelId] || []).slice(-150));
+    const list = (db.messages[channelId] || []).slice(-150);
+    const dm = isDj(channelId) && music.get(channelId);
+    ack(dm?.current ? [...list, djCardMsg(channelId, dm.current, dm.cardAt || dm.startedAt)] : list);
   });
 
   // ---------- conversas privadas, reacoes, edicao, fixadas, busca ----------
@@ -1342,6 +1649,7 @@ io.on("connection", (socket) => {
     const e = String(emoji || "").trim();
     const isEmoji = /^:[a-z0-9_]{2,32}:$/.test(e) || ([...e].length <= 8 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(e) && !/[\p{L}\p{N}]/u.test(e.replace(/[\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, "")));
     if (!m || !e || e.length > 40 || /[\s<>]/.test(e) || !isEmoji) return;
+    if (!isDm(channelId) && !chAllowed(uid, chById(channelId), "reagir")) return;
     const r = (m.reactions ||= {});
     const who = (r[e] ||= []);
     const i = who.indexOf(uid);
@@ -1404,6 +1712,12 @@ io.on("connection", (socket) => {
     r[uid] = t;
     saveDb();
     emitChan("dm-read", channelId, { channelId, uid, at: t });
+  });
+  // nao lidas dos canais (beta-ui item 5): li ate aqui; force = "marcar como nao lida" (volta para tras).
+  // As outras janelas da mesma pessoa ficam sabendo na hora.
+  socket.on("ch-read", ({ channelId, at, force } = {}) => {
+    if (!setChRead(uid, channelId, at, !!force)) return;
+    for (const [sid, u] of online) if (u.uid === uid && sid !== socket.id) io.to(sid).emit("ch-read", { channelId, at: db.chRead[channelId][uid] });
   });
   // eventos (como os do Discord): criar, confirmar presenca e apagar
   const pruneEvents = () => { db.events = (db.events || []).filter((e) => e.at > Date.now() - 6 * 3600e3); };
@@ -1486,7 +1800,12 @@ io.on("connection", (socket) => {
     const reply = (r) => typeof ack === "function" && ack(r);
     const to = db.timeouts[uid];
     if (to && to > Date.now()) return reply({ ok: false, erro: `Você está de castigo até ${new Date(to).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} e não pode enviar mensagens.` });
+    const chP = !isDm(channelId) && chById(channelId);
+    if (chP && !chAllowed(uid, chP, "enviar")) return reply({ ok: false, erro: "Você não tem permissão para enviar mensagens neste canal." });
+    if (chP && (image || video || file) && !chAllowed(uid, chP, "arquivos")) return reply({ ok: false, erro: "Você não tem permissão para enviar arquivos e imagens neste canal." });
     let body = clean(text, 4000);
+    const wishCmd = !image && /^\?(quero|naoquero|nãoquero|desejos)\b\s*(.*)$/i.exec(body);
+    if (wishCmd) { await ofertasCommand(channelId, wishCmd[1].toLowerCase().replace("ã", "a"), wishCmd[2].trim()); return reply({ ok: true }); }
     // "@KittyBot tocar <link>" / "kitty, tocar <link>" viram o comando "/tocar <link>"
     const called = /^@?kitty(?:bot)?[\s,:!]+(tocar|toca|play|p|pular|pula|skip|pausar|pausa|pause|continuar|continua|resume|parar|para|stop|fila|queue|ajuda|help)\b\s*(.*)$/i.exec(body);
     if (called && !image) {
@@ -1501,7 +1820,10 @@ io.on("connection", (socket) => {
     }
     // Sala do DJ: colou um link de musica? a mensagem fica no chat e a KittyBot poe para tocar
     const djLink = djRoom && !image && (body.match(/https?:\/\/\S+/) || [])[0];
-    if (djLink && parseMusicLink(djLink)?.kind !== "unknown") setTimeout(() => kittyCommand("/tocar " + djLink, (msg) => kittySay(channelId, msg), channelId), 60);
+    const msgId = crypto.randomUUID();
+    if (djLink && parseMusicLink(djLink)?.kind !== "unknown") {
+      setTimeout(() => kittyCommand("/tocar " + djLink, (msg, extra) => kittySay(channelId, msg, extra?.djReply ? extra : { ...(extra || {}), djReply: { to: msgId, ok: false } }), channelId, msgId), 60);
+    }
     // canal do Discord: vai pelo webhook e fica salvo la (nada fica no seu PC)
     if (toDiscordId(channelId)) {
       if (!bridge || !bridge.channels().some((c) => c.id === channelId)) return reply({ ok: false });
@@ -1544,7 +1866,7 @@ io.on("connection", (socket) => {
     }
     if (!ch || (!body && !img && !vid && !doc && !stk && !pl)) return reply({ ok: false });
     const msg = {
-      id: crypto.randomUUID(),
+      id: msgId,
       channelId,
       authorId: me.id,
       author: me.name,
@@ -1559,7 +1881,8 @@ io.on("connection", (socket) => {
     if (doc) { msg.media = [...(msg.media || (img ? [{ url: img }] : [])), doc]; msg.image = null; }
     if (stk) { msg.media = [{ url: stk.url, sticker: true, name: stk.name }]; msg.image = null; }
     if (pl) msg.poll = pl;
-    const mentions = mentionsIn(body);
+    let mentions = mentionsIn(body);
+    if (mentions && chP && !chAllowed(uid, chP, "todos")) { mentions = mentions.filter((x) => x !== "*"); if (!mentions.length) mentions = undefined; }
     if (mentions) msg.mentions = mentions;
     const list = (db.messages[channelId] ||= []);
     // resposta: guarda um resumo da mensagem original (continua aparecendo se ela for apagada)
@@ -1595,8 +1918,9 @@ io.on("connection", (socket) => {
     emitChan("typing", channelId, { channelId, name: me.name }, socket.id);
   });
 
-  socket.on("create-channel", ({ name, type, group } = {}) => {
-    if (!can("manageChannels")) return;
+  socket.on("create-channel", ({ name, type, group, cat, perms, after } = {}, ack) => {
+    const reply = (x) => typeof ack === "function" && ack(x);
+    if (!can("manageChannels")) return reply({ ok: false });
     const t = type === "voice" ? "voice" : "text";
     if (t === "text" && bridge) return; // canais de texto vem do Discord
     const display = clean(name, 40);
@@ -1604,16 +1928,97 @@ io.on("connection", (socket) => {
     let id = slug(name) || "canal";
     while (db.channels.some((c) => c.id === id)) id += "-" + crypto.randomBytes(2).toString("hex");
     const ch = { id, name: display, type: t };
+    let k = catById(cat);
     const g = clean(group, 40);
-    if (g) ch.group = g;
-    db.channels.push(ch);
+    if (!k && g) { k = db.categories.find((x) => x.name === g); if (!k) db.categories.push((k = { id: newCatId(), name: g })); }
+    if (k) { ch.cat = k.id; ch.group = k.name; }
+    const p = cleanPerms(perms);
+    if (p) ch.perms = p;
+    const ai = db.channels.findIndex((c) => c.id === after);
+    if (ai >= 0) db.channels.splice(ai + 1, 0, ch); else db.channels.push(ch);
+    sortChannels();
+    saveDb();
+    emitChannels();
+    reply({ ok: true, id });
+  });
+  // permissoes mudaram: quem esta na sala e perdeu o "falar" fica mudo (e quem ganhou volta)
+  const refreshVoicePerms = () => {
+    for (const [sid, v] of voice) {
+      const u = online.get(sid), ch = chById(v.channelId);
+      if (!u || !ch) continue;
+      v.smute = !!db.serverMutes[u.uid] || !chAllowed(u.uid, ch, "falar");
+      if (v.smute) v.mic = false;
+    }
+    emitVoice();
+  };
+  // arrastar canal (beta-ui item 7): vai para a categoria "cat" (null = sem categoria), antes do canal "before" (null = no fim)
+  socket.on("channel-place", ({ id, cat, before } = {}) => {
+    const ch = chById(id);
+    if (!can("manageChannels") || !ch || ch.discord) return;
+    const k = cat ? catById(cat) : null;
+    if (cat && !k) return;
+    const rest = db.channels.filter((c) => c !== ch);
+    if (k) { ch.cat = k.id; ch.group = k.name; } else { delete ch.cat; delete ch.group; }
+    const anchor = rest.find((c) => c.id === before && (c.cat || null) === (k?.id || null));
+    const inCat = rest.filter((c) => (c.cat || null) === (k?.id || null));
+    const at = anchor ? rest.indexOf(anchor) : inCat.length ? rest.indexOf(inCat[inCat.length - 1]) + 1 : rest.length;
+    rest.splice(at, 0, ch);
+    db.channels = rest;
+    sortChannels();
+    saveDb();
+    emitChannels();
+    if (!ch.perms) refreshVoicePerms(); // seguia a categoria: pode ter mudado quem ve / fala
+  });
+  socket.on("category-create", ({ name, perms } = {}, ack) => {
+    const reply = (x) => typeof ack === "function" && ack(x);
+    const n = clean(name, 40);
+    if (!can("manageChannels") || !n) return reply({ ok: false });
+    const k = { id: newCatId(), name: n };
+    const p = cleanPerms(perms);
+    if (p) k.perms = p;
+    db.categories.push(k);
+    saveDb();
+    emitChannels();
+    reply({ ok: true, id: k.id });
+  });
+  socket.on("category-update", ({ id, name, perms } = {}) => {
+    const k = catById(id);
+    if (!k || !(can("manageChannels") || resolvePerm(uid, k.perms, "gerenciar"))) return;
+    const n = clean(name, 40);
+    if (n) { k.name = n; for (const c of db.channels) if (c.cat === k.id) c.group = n; }
+    if (perms !== undefined && (can("manageChannels") || resolvePerm(uid, k.perms, "perm"))) { const p = cleanPerms(perms); if (p) k.perms = p; else delete k.perms; }
+    saveDb();
+    emitChannels();
+    if (perms !== undefined) refreshVoicePerms();
+  });
+  socket.on("category-place", ({ id, before } = {}) => {
+    const k = catById(id);
+    if (!can("manageChannels") || !k) return;
+    const rest = db.categories.filter((x) => x !== k);
+    const at = rest.findIndex((x) => x.id === before);
+    rest.splice(at >= 0 ? at : rest.length, 0, k);
+    db.categories = rest;
+    sortChannels();
     saveDb();
     emitChannels();
   });
+  // apagar categoria: os canais dela ficam sem categoria, no topo (como no Discord)
+  socket.on("category-delete", (id, ack) => {
+    const reply = (x) => typeof ack === "function" && ack(x);
+    const k = catById(id);
+    if (!can("manageChannels") || !k) return reply({ ok: false });
+    for (const c of db.channels) if (c.cat === k.id) { delete c.cat; delete c.group; if (!c.perms && k.perms) c.perms = JSON.parse(JSON.stringify(k.perms)); }
+    db.categories = db.categories.filter((x) => x !== k);
+    sortChannels();
+    saveDb();
+    emitChannels();
+    reply({ ok: true });
+  });
 
-  socket.on("channel-update", ({ id, name, topic, group, dj, roles, limit } = {}) => {
+  socket.on("channel-update", ({ id, name, topic, group, dj, roles, limit, perms, sync } = {}) => {
     const ch = db.channels.find((c) => c.id === id);
-    if (!can("manageChannels") || !ch) return;
+    if (!ch || !(can("manageChannels") || chAllowed(uid, ch, "gerenciar"))) return;
+    const permOk = can("manageChannels") || chAllowed(uid, ch, "perm");
     if (dj !== undefined && ch.type === "text") {
       if (dj) ch.dj = true;
       else if (ch.dj) { delete ch.dj; if (music.has(id)) stopMusic(id); }
@@ -1622,12 +2027,24 @@ io.on("connection", (socket) => {
     if (n) ch.name = n;
     if (topic !== undefined) ch.topic = clean(topic, 200);
     if (limit !== undefined && ch.type === "voice") { const n2 = Math.max(0, Math.min(99, Math.floor(Number(limit) || 0))); if (n2) ch.limit = n2; else delete ch.limit; }
-    if (group !== undefined) { const g = clean(group, 40); if (g) ch.group = g; else delete ch.group; }
-    // quem pode ver o canal: lista de cargos (vazia = todo mundo)
-    if (Array.isArray(roles)) { const ids = [...new Set(roles.filter((r) => db.roles.some((x) => x.id === r)))].slice(0, 20); if (ids.length) ch.roles = ids; else delete ch.roles; }
+    if (group !== undefined) {
+      const g = clean(group, 40);
+      let k = g ? db.categories.find((x) => x.name === g) : null;
+      if (g && !k) db.categories.push((k = { id: newCatId(), name: g }));
+      if (k) { ch.cat = k.id; ch.group = k.name; } else { delete ch.cat; delete ch.group; }
+      sortChannels();
+    }
+    // jeito antigo (lista de cargos que veem): vira permissao "ver"
+    if (Array.isArray(roles) && permOk) {
+      const ids = [...new Set(roles.filter((r) => db.roles.some((x) => x.id === r)))].slice(0, 20);
+      if (ids.length) ch.perms = { "@all": { ver: -1 }, ...Object.fromEntries(ids.map((r) => ["r:" + r, { ver: 1 }])) }; else delete ch.perms;
+    }
+    // permissoes proprias; sync = volta a seguir a categoria
+    if (permOk && sync) delete ch.perms;
+    else if (permOk && perms !== undefined) { const p = cleanPerms(perms); if (p) ch.perms = p; else if (catById(ch.cat)?.perms) ch.perms = {}; else delete ch.perms; }
     saveDb();
-    if (Array.isArray(roles)) emitVoice();
     emitChannels();
+    if (Array.isArray(roles) || perms !== undefined || sync) refreshVoicePerms();
   });
 
   socket.on("channel-move", ({ id, dir } = {}) => {
@@ -1647,7 +2064,7 @@ io.on("connection", (socket) => {
   socket.on("channel-delete", (id, ack) => {
     const reply = (x) => typeof ack === "function" && ack(x);
     const ch = db.channels.find((c) => c.id === id);
-    if (!can("manageChannels") || !ch) return reply({ ok: false });
+    if (!ch || !(can("manageChannels") || chAllowed(uid, ch, "gerenciar"))) return reply({ ok: false });
     if (ch.type === "text" && db.channels.filter((c) => c.type === "text").length <= 1) return reply({ ok: false, erro: "O servidor precisa de pelo menos um canal de texto." });
     db.channels = db.channels.filter((c) => c.id !== id);
     delete db.messages[id];
@@ -1769,11 +2186,12 @@ io.on("connection", (socket) => {
   socket.on("voice-join", (channelId, ack) => {
     const ch = db.channels.find((c) => c.id === channelId && c.type === "voice" && canSeeCh(uid, c));
     if (!ch || typeof ack !== "function") return;
+    if (!chAllowed(uid, ch, "conectar")) return ack({ peers: [], erro: `Você não tem permissão para entrar na sala "${ch.name}".` });
     const inRoom = [...voice.entries()].filter(([sid, v]) => v.channelId === channelId && sid !== socket.id).length;
     if (ch.limit && inRoom >= ch.limit && !can("manageChannels")) return ack({ peers: [], erro: `A sala "${ch.name}" está cheia (${ch.limit} pessoas).` });
     leaveVoice();
     const peers = [...voice.entries()].filter(([, v]) => v.channelId === channelId).map(([id]) => id);
-    voice.set(socket.id, { channelId, mic: true, deaf: false, cam: false, screen: false, camId: null, screenId: null, smute: !!db.serverMutes[uid] });
+    voice.set(socket.id, { channelId, mic: true, deaf: false, cam: false, screen: false, camId: null, screenId: null, smute: !!db.serverMutes[uid] || !chAllowed(uid, ch, "falar") });
     for (const ch of music.keys()) socket.emit("music", musicPayload(ch));
     socket.join("voice:" + channelId);
     // servidor com LiveKit (VPS): voz e telas passam pelo servidor de midia; sem ele, conexao direta entre os PCs
@@ -1792,6 +2210,19 @@ io.on("connection", (socket) => {
     return { url, token: await at.toJwt() };
   }
   // Steam: capa e numero do jogo pelo nome (loja publica, sem chave)
+  // editor do perfil (beta-ui item 6): buscar jogo pelo nome para os favoritos (loja publica da Steam, sem chave)
+  let lastSearch = 0;
+  socket.on("steam-search", async (term, ack) => {
+    if (typeof ack !== "function") return;
+    const q = clean(term, 60);
+    if (q.length < 2 || Date.now() - lastSearch < 300) return ack([]);
+    lastSearch = Date.now();
+    try {
+      const r = await steamUrl(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&l=portuguese&cc=BR`);
+      const j = r.ok ? await r.json() : null;
+      ack((j?.items || []).filter((x) => x.type === "app" || !x.type).slice(0, 6).map((x) => ({ appid: x.id, nome: String(x.name || "").slice(0, 60) })));
+    } catch { ack([]); }
+  });
   socket.on("steam-game", async (name, ack) => { if (typeof ack === "function") ack(await steamLookup(clean(name, 80)).catch(() => null)); });
   socket.on("steam-channel", (id) => {
     if (!can("manageServer")) return;
@@ -1894,7 +2325,27 @@ io.on("connection", (socket) => {
       for (const m of db.messages[ch.id] || []) if (m.authorKey === target && !m.update && !m.bot) recent.push({ id: m.id, channelId: ch.id, at: m.at, text: String(m.text || "").slice(0, 160), anexo: !!(m.image || m.media || m.poll) });
     }
     recent.sort((a, b) => b.at - a.at).splice(3);
-    ack({ desde: p.desde || null, visto: on && on.status !== "invisible" ? null : p.visto || null, msgs, cargos: (db.memberRoles?.[target] || []).length, recent });
+    ack({ desde: p.desde || null, visto: on && on.status !== "invisible" ? null : p.visto || null, msgs, cargos: (db.memberRoles?.[target] || []).length, recent, musica: p.ultimaMusica || null });
+  });
+  // musica que a pessoa esta ouvindo no Spotify do PC (null = parou/fechou). A ultima fica guardada no perfil.
+  socket.on("listening", async (s) => {
+    const title = s && typeof s === "object" ? clean(s.title, 120) : "";
+    const artist = title ? clean(s.artist, 120) : "";
+    if (!title) {
+      if (!me.listening) return;
+      if (db.profiles[uid]?.ultimaMusica) { db.profiles[uid].ultimaMusica.at = Date.now(); saveDb(); }
+      me.listening = null;
+      return io.emit("users", [...online.values()]);
+    }
+    if (me.listening && me.listening.title === title && me.listening.artist === artist) return;
+    const since = Math.min(Date.now(), Number(s.since) || Date.now());
+    const cur = (me.listening = { title, artist, album: "", cover: null, durationMs: 0, since });
+    io.emit("users", [...online.values()]);
+    const info = await lookupSong(artist, title);
+    if (me.listening !== cur) return; // trocou de musica enquanto buscava
+    Object.assign(cur, info);
+    if (db.profiles[uid]) { db.profiles[uid].ultimaMusica = { title, artist, album: cur.album, cover: cur.cover, at: Date.now() }; saveDb(); }
+    io.emit("users", [...online.values()]);
   });
   socket.on("activity", (a) => {
     const act = a && typeof a === "object" && clean(a.name, 60)
@@ -1902,7 +2353,7 @@ io.on("connection", (socket) => {
       : null;
     if (JSON.stringify(act) === JSON.stringify(me.activity || null)) return;
     me.activity = act;
-    if (act?.name) { (db.steam.played ||= {})[act.name] = Date.now(); }
+    if (act?.name) { (db.steam.played ||= {})[act.name] = Date.now(); (db.steam.playedBy[act.name] ||= {})[uid] = Date.now(); }
     io.emit("users", [...online.values()]);
   });
 
@@ -2223,8 +2674,7 @@ return {
       for (const line of t.split("\n")) { try { const ev = JSON.parse(line); if (ev.event === "message") latest = ev.message; } catch {} }
       if (latest === inviteLink) publishLink("offline");
     }).catch(() => {});
-    clearTimeout(saveTimer);
-    try { fs.writeFileSync(DB_FILE, JSON.stringify(db)); } catch {}
+    saveDbSync();
     tunnelProc?.kill();
     io.close();
     server.close();

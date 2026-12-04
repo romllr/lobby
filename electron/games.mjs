@@ -35,6 +35,20 @@ export async function runningExes() {
   return set;
 }
 
+// Spotify do PC (beta-ui item 12, 04-12-2026): tocando, o titulo da janela e "Artista - Musica"; pausado e
+// "Spotify"/"Spotify Premium". null = Spotify fechado. chcp 65001 = acentos certos. So o titulo e lido.
+export async function spotifyNow() {
+  const out = await new Promise((res) => execFile("cmd.exe", ["/d", "/c", 'chcp 65001>nul & tasklist /fi "imagename eq Spotify.exe" /fo csv /nh /v'],
+    { windowsHide: true, windowsVerbatimArguments: true, timeout: 8000 }, (err, o) => res(err ? "" : String(o))));
+  if (!/^"Spotify\.exe"/im.test(out)) return null;
+  for (const line of out.split(/\r?\n/)) {
+    const t = /"([^"]*)"\s*$/.exec(line)?.[1] || "";
+    const i = t.indexOf(" - ");
+    if (i > 0 && !/^spotify\b/i.test(t)) return { artist: t.slice(0, i).trim().slice(0, 120), title: t.slice(i + 3).trim().slice(0, 120) };
+  }
+  return { artist: "", title: "" }; // aberto, mas pausado
+}
+
 // programas com janela aberta (para "adicionar jogo"), com o caminho do .exe
 export async function windowedPrograms() {
   const ps = "Get-Process | Where-Object { $_.MainWindowTitle -and $_.Path } | Select-Object ProcessName, MainWindowTitle, Path | ConvertTo-Json -Compress";

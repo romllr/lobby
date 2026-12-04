@@ -61,6 +61,9 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(`http://localhost:${PORT}/`);
+  // este teste cobre o motor de audio (a reserva da linha propria da voz, 04-12-2026): forca o motor
+  await page.evaluate(() => localStorage.setItem("lobbyVozMotor", "1"));
+  await page.reload();
   await page.fill("#nameInput", "teste-motor");
   await page.locator("#loginForm").evaluate((f) => f.requestSubmit());
   await page.waitForFunction(() => typeof S !== "undefined" && S.me && S.channels?.some((c) => c.type === "voice"), null, { timeout: 20000 });

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { KNOWN_GAMES, runningExes, windowedPrograms, exePath, steamGame, steamRunningId } from "./games.mjs";
+import { KNOWN_GAMES, runningExes, windowedPrograms, exePath, steamGame, steamRunningId, spotifyNow } from "./games.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 if (process.env.RESENHA_SMOKE) app.setPath("userData", path.join(process.env.RESENHA_SMOKE, "userdata"));
@@ -165,8 +165,14 @@ function fitViews() {
   const [w, h] = win.getContentSize();
   for (const v of views.values()) v.view.setBounds({ x: 0, y: 0, width: w, height: h });
 }
+// live "Abrir em outra janela" (beta-ui item 2): so uma janela em branco com esse nome, que a propria pagina preenche
+// com o video da transmissao (mesma origem). Qualquer outro link continua indo para o navegador.
+function livePopout(url, frameName) {
+  if (frameName !== "lobby-live" || url !== "about:blank") return null;
+  return { action: "allow", overrideBrowserWindowOptions: { width: 1024, height: 600, minWidth: 320, minHeight: 180, backgroundColor: "#000000", autoHideMenuBar: true, title: "Transmissão · Lobby" } };
+}
 function guardPage(wc) {
-  wc.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: "deny" }; });
+  wc.setWindowOpenHandler(({ url, frameName }) => { const live = livePopout(url, frameName); if (live) return live; if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: "deny" }; });
   wc.on("will-navigate", (e, url) => {
     try { const cur = new URL(wc.getURL()), next = new URL(url); if (cur.origin === next.origin) return; } catch {}
     e.preventDefault();
@@ -257,7 +263,9 @@ function createWindow() {
     const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || "") ? v : null);
     if (hex(color) && hex(symbolColor)) win.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_H });
   });
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    const live = livePopout(url, frameName);
+    if (live) return live;
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
@@ -351,7 +359,10 @@ function setupPermissions() {
   session.defaultSession.setDisplayMediaRequestHandler(async (req, cb) => {
     try {
       const sources = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 480, height: 270 }, fetchWindowIcons: true });
-      const id = await pickSource(sources);
+      // ja escolhido na janela "Transmitir tela" da pagina (beta-ui item 2, como no Discord): nao abre o seletor separado
+      const pre = presetShare && Date.now() - presetShare.at < 30000 ? presetShare.id : null;
+      presetShare = null;
+      const id = pre && sources.some((s) => s.id === pre) ? pre : await pickSource(sources);
       const chosen = sources.find((s) => s.id === id);
       lastShare = chosen ? { screen: chosen.id.startsWith("screen"), displayId: chosen.display_id } : null;
       if (chosen) await retargetSysAudio(chosen).catch(() => {});
@@ -362,6 +373,20 @@ function setupPermissions() {
     }
   });
 }
+
+// a pagina do servidor lista as telas e janelas na propria janela "Transmitir tela" e diz qual escolheu
+let presetShare = null; // { id, at }
+const shareList = (sources) => sources.map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith("screen"), thumb: s.thumbnail.toDataURL(), icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.resize({ width: 32 }).toDataURL() : null }));
+ipcMain.handle("share:sources", async (e) => {
+  if (!isPage(e.sender)) return null;
+  const sources = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 480, height: 270 }, fetchWindowIcons: true }).catch(() => []);
+  return shareList(sources);
+});
+ipcMain.handle("share:preset", (e, id) => {
+  if (!isPage(e.sender)) return false;
+  presetShare = typeof id === "string" && id.length < 200 ? { id, at: Date.now() } : null;
+  return !!presetShare;
+});
 
 function pickSource(sources) {
   return new Promise((resolve) => {
@@ -390,10 +415,7 @@ function pickSource(sources) {
     picker.on("closed", () => finish(null));
     picker.loadFile(path.join(HERE, "picker.html"));
     picker.webContents.once("did-finish-load", () => {
-      picker.webContents.send(
-        "picker:sources",
-        sources.map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith("screen"), thumb: s.thumbnail.toDataURL(), icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.resize({ width: 32 }).toDataURL() : null })),
-      );
+      picker.webContents.send("picker:sources", shareList(sources));
     });
   });
 }
@@ -817,6 +839,34 @@ app.on("will-quit", () => {
   const p = lerPronta();
   if (p && p.build > APP_BUILD) { updating = true; try { trocarExe(p.file, { abrir: false, apagar: [prontaJson()] }); } catch (e) { logErro("troca ao fechar: " + errText(e)); } }
 });
+// ---------- atualizar sozinho com o app aberto (04-12-2026, pedido dela) ----------
+// Versao nova ja baixada e conferida: fora de call, avisa na tela ("o Lobby reinicia em 30 s") e se atualiza sozinho
+// (fecha, troca e abre de novo). Em call NUNCA: espera a pessoa sair. Confere a cada 2 s (so le o pronta.json).
+const FORCA_SEG = Number(process.env.LOBBY_FORCA_SEG) || 30;
+let forcaAte = 0;
+function avisarForca(seg) {
+  const wcs = new Set([win?.webContents, ...[...views.values()].map((v) => v.view.webContents)]);
+  for (const wc of wcs) if (wc && !wc.isDestroyed()) wc.send("update:forcing", seg);
+}
+function aplicarAgora() {
+  const p = lerPronta();
+  if (!p || updating || !(p.build > APP_BUILD) || sha256File(p.file) !== p.sha) return false;
+  updating = true;
+  try { trocarExe(p.file, { abrir: true, apagar: [prontaJson()] }); } catch (e) { updating = false; logErro("atualizar sozinho: " + errText(e)); return false; }
+  setTimeout(() => app.exit(0), 300);
+  return true;
+}
+function conferirForca() {
+  if (!process.env.PORTABLE_EXECUTABLE_FILE || process.env.RESENHA_SMOKE || updating) return;
+  const p = lerPronta();
+  const emCall = !!(voiceInfo && !voiceInfo.wc.isDestroyed());
+  if (!p || !(p.build > APP_BUILD) || emCall) { if (forcaAte) { forcaAte = 0; avisarForca(null); } return; }
+  if (!forcaAte) { forcaAte = Date.now() + FORCA_SEG * 1000; avisarForca(FORCA_SEG); return; }
+  if (Date.now() >= forcaAte) aplicarAgora();
+}
+ipcMain.handle("update:aplicar", () => ({ ok: aplicarAgora() }));
+ipcMain.handle("update:forca", () => (forcaAte ? Math.max(0, Math.round((forcaAte - Date.now()) / 1000)) : null));
+app.whenReady().then(() => setInterval(conferirForca, 2000));
 
 // ---------- atualizacao automatica pelo GitHub (Releases de romllr/lobby) ----------
 // cada versao publicada tem a tag "build-<numero do build>", o Lobby.exe e o Lobby.exe.sha256
@@ -1152,19 +1202,34 @@ async function scanGames() {
   activity = found ? { ...found, since: Date.now(), icon: found.exe.startsWith("steam:") ? found.icon : await gameIcon(found.exe) } : null;
   sendActivity();
 }
-setInterval(() => { if (win && !win.isDestroyed()) scanGames().catch(() => {}); }, 15000);
-app.whenReady().then(() => setTimeout(() => scanGames().catch(() => {}), 3000));
+// musica do Spotify do PC (beta-ui item 12): no mesmo passo de 15 s do jogo; desligavel em "Atividade de jogo"
+let listening = null; // { artist, title, since }
+function sendListening() {
+  for (const v of views.values()) if (!v.view.webContents.isDestroyed()) v.view.webContents.send("spotify", listening);
+}
+async function scanSpotify() {
+  const now = gamesCfg().spotify !== false ? await spotifyNow().catch(() => null) : null;
+  const k = now?.title ? now.artist + "|" + now.title : "";
+  if (k === (listening ? listening.artist + "|" + listening.title : "")) return;
+  listening = k ? { ...now, since: Date.now() } : null;
+  sendListening();
+}
+setInterval(() => { if (win && !win.isDestroyed()) { scanGames().catch(() => {}); scanSpotify().catch(() => {}); } }, 15000);
+app.whenReady().then(() => setTimeout(() => { scanGames().catch(() => {}); scanSpotify().catch(() => {}); }, 3000));
 ipcMain.on("activity:ready", () => sendActivity());
+ipcMain.on("spotify:ready", () => sendListening());
 ipcMain.handle("games:get", () => ({ ...gamesCfg(), now: activity ? { name: activity.name, icon: activity.icon } : null }));
 ipcMain.handle("games:set", (_e, patch = {}) => {
   const p = loadPrefs();
   const cur = { on: true, custom: [], ...(p.profile.jogos || {}) };
   if ("on" in patch) cur.on = !!patch.on;
+  if ("spotify" in patch) cur.spotify = !!patch.spotify;
   if (Array.isArray(patch.custom)) cur.custom = patch.custom.filter((c) => c?.exe && c?.name).map((c) => ({ exe: String(c.exe).toLowerCase().slice(0, 80), name: String(c.name).slice(0, 60) })).slice(0, 50);
   p.profile.jogos = cur;
   savePrefs(p);
   activity = null; // forca reler
   scanGames().catch(() => {});
+  scanSpotify().catch(() => {});
   return cur;
 });
 ipcMain.handle("games:running", async () => {
@@ -1201,10 +1266,10 @@ ipcMain.handle("nav:list", async (_e) => {
   const cfg = loadConfig();
   const p = loadPrefs();
   const cur = ctxOf(_e?.sender)?.codigo || null;
-  const mine = { id: navIdOf("mine"), nome: cfg.nomeDoServidor || "Meu servidor", icone: myServerIcon(), online: !!srv, mine: true, atual: !!cur && cur === cfg.codigo };
+  const mine = { id: navIdOf("mine"), nome: cfg.nomeDoServidor || "Meu servidor", icone: myServerIcon(), online: !!srv, mine: true, atual: !!cur && cur === cfg.codigo, ...(navUnread[cfg.codigo] || {}) };
   const servers = [...p.servers].sort((a, b) => (b.usadoEm || 0) - (a.usadoEm || 0)).map((x) => {
     const key = x.codigo || x.url;
-    return { id: navIdOf(key), nome: x.nome || "Servidor", icone: x.icone || null, atual: key === cur, online: key in navOnline ? navOnline[key] : undefined };
+    return { id: navIdOf(key), nome: x.nome || "Servidor", icone: x.icone || null, atual: key === cur, online: key in navOnline ? navOnline[key] : undefined, ...(navUnread[key] || {}) };
   });
   // conversas nao lidas: primeiro as do Lobby central (com a pessoa), depois as antigas dos outros servidores
   const dms = [];
@@ -1271,7 +1336,7 @@ ipcMain.handle("nav:back", () => navBack());
 ipcMain.on("voice:joined", (e) => { voiceWC = e.sender; const f = activeKey && views.get(activeKey); throttleHidden(f || null); for (const v of views.values()) if (v.view.webContents !== e.sender && !v.view.webContents.isDestroyed()) v.view.webContents.send("nav:leave-voice"); });
 // painel "Voz conectada" no Inicio (como no Discord, fica em todas as telas): a pagina da call conta o estado (01-12-2026)
 let voiceInfo = null; // { canal, servidor, wc }
-const sendVoiceInfo = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send("voice:state", voiceInfo ? { canal: voiceInfo.canal, servidor: voiceInfo.servidor } : null); };
+const sendVoiceInfo = () => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("voice:state", voiceInfo ? { canal: voiceInfo.canal, servidor: voiceInfo.servidor } : null); };
 ipcMain.on("voice:state", (e, st) => {
   if (st) {
     voiceInfo = { canal: String(st.canal || ""), servidor: String(st.servidor || ""), wc: e.sender };
@@ -1282,13 +1347,15 @@ ipcMain.on("voice:state", (e, st) => {
 });
 ipcMain.handle("voice:get", () => (voiceInfo && !voiceInfo.wc.isDestroyed() ? { canal: voiceInfo.canal, servidor: voiceInfo.servidor } : null));
 ipcMain.on("voice:leave-req", () => { if (voiceInfo && !voiceInfo.wc.isDestroyed()) voiceInfo.wc.send("voice:leave-req"); });
-ipcMain.handle("voice:open", () => {
+ipcMain.handle("voice:open", (_e, o) => {
   const hit = [...views.entries()].find(([, v]) => v.view.webContents === voiceInfo?.wc);
   if (!hit) return { ok: false };
   const [key, v] = hit;
   markVisit();
   navPush({ kind: "server", key, host: !!v.ctx?.host });
   openPage(key, v.url, v.ctx);
+  // botao de soundboard do Inicio (beta-ui item 8): abre o painel de sons da call
+  if (o?.soundboard) v.view.webContents.executeJavaScript('document.getElementById("vbSb")?.click()').catch(() => {});
   return { ok: true };
 });
 // ultimo canal aberto em cada servidor (volta nele na proxima vez)
@@ -1332,9 +1399,11 @@ ipcMain.handle("servers:resumo", () => fetchResumos());
 // A pagina de um servidor so recebe nome, foto (ja baixada) e quantas nao lidas de cada conversa dos OUTROS servidores:
 // nunca o texto, o codigo ou o endereco deles. O servidor aberto mostra as dele ao vivo.
 let dmCache = [];
+const navUnread = {}; // servidor -> { novas, mencoes } do ultimo resumo (beta-ui item 5: aparece no icone dele na barra)
 const avCache = new Map();
 function cacheDms(out) {
   const list = [];
+  for (const [key, j] of Object.entries(out)) if (j) navUnread[key === "mine" ? loadConfig().codigo : key] = { novas: Number(j.novas) || 0, mencoes: Number(j.mencoes) || 0 };
   for (const [key, j] of Object.entries(out)) for (const d of j?.dms || []) {
     if (!(d.naoLidas > 0)) continue;
     list.push({ key: key === "mine" ? loadConfig().codigo : key, dmId: String(d.id), nome: d.outro?.name || "Alguém", cor: d.outro?.color || null, avatarUrl: d.outro?.avatar || null, naoLidas: d.naoLidas, at: d.ultima?.at || 0 });
@@ -1496,7 +1565,38 @@ ipcMain.on("central:unread", (e, list) => {
   if (!win || e.sender !== win.webContents) return;
   centralUnread = (Array.isArray(list) ? list : []).slice(0, 3).map((x) => ({ guid: String(x.guid || ""), nome: String(x.nome || "Alguém").slice(0, 32), cor: x.cor ? String(x.cor).slice(0, 24) : null, avatar: typeof x.avatar === "string" && x.avatar.startsWith("data:image/") && x.avatar.length < 400e3 ? x.avatar : null, naoLidas: Number(x.naoLidas) || 0 }));
   for (const v of views.values()) if (!v.view.webContents.isDestroyed()) v.view.webContents.send("nav:refresh");
+  paintUnreadBadge();
 });
+// nao lidas (beta-ui item 5): cada pagina de servidor conta as dela; a soma (mais as conversas do Lobby central)
+// vai para o titulo da janela "(N) Lobby" e para o numero no icone do Lobby na barra de tarefas
+const unreadByPage = new Map(); // webContents.id -> quantas
+ipcMain.on("unread:count", (e, n) => {
+  const id = e.sender.id;
+  if (!unreadByPage.has(id)) e.sender.once("destroyed", () => { unreadByPage.delete(id); paintUnreadBadge(); });
+  unreadByPage.set(id, Math.max(0, Math.min(9999, Number(n) || 0)));
+  paintUnreadBadge();
+});
+let badgeShown = -1;
+async function paintUnreadBadge() {
+  if (!win || win.isDestroyed()) return;
+  let total = 0;
+  for (const n of unreadByPage.values()) total += n;
+  for (const c of centralUnread) total += c.naoLidas || 0;
+  if (total === badgeShown) return;
+  badgeShown = total;
+  const titulo = (total ? `(${total > 99 ? "99+" : total}) ` : "") + "Lobby";
+  if (win.getTitle() !== titulo) win.setTitle(titulo); // so quando muda: chamar sem mudar tirava o foco do teclado da pagina
+  if (process.platform !== "win32") return;
+  if (!total) { win.setOverlayIcon(null, ""); return; }
+  try {
+    const txt = total > 99 ? "99+" : String(total);
+    const url = await win.webContents.executeJavaScript(`(() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d");
+      g.fillStyle = "#f23f43"; g.beginPath(); g.arc(16, 16, 16, 0, Math.PI * 2); g.fill();
+      g.fillStyle = "#fff"; g.font = "bold ${txt.length > 2 ? 13 : txt.length > 1 ? 17 : 20}px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(${JSON.stringify(txt)}, 16, 17);
+      return c.toDataURL("image/png"); })()`);
+    if (badgeShown === total && !win.isDestroyed()) win.setOverlayIcon(nativeImage.createFromDataURL(url), `${total} mensagens não lidas`);
+  } catch {}
+}
 // abrir uma conversa privada direto da tela inicial: o app do servidor abre nela ao carregar
 let openOnLoad = null;
 ipcMain.handle("servers:open-dm", (_e, key, dmId) => openDmKey(key, dmId));
@@ -2062,13 +2162,21 @@ ipcMain.on("notify:show", (e, n) => {
   // paginas dos servidores e o Inicio (conversa privada nova no Lobby central)
   if ((!isPage(e.sender) && !(win && e.sender === win.webContents)) || !n || typeof n !== "object") return;
   notifyOwner = e.sender;
+  clearTimeout(toastIdle);
   const t = toastWindow();
   const go = () => { if (!t.isDestroyed()) { t.showInactive(); t.webContents.send("toast:add", n); } };
   if (t.webContents.isLoading()) t.webContents.once("did-finish-load", go); else go();
 });
 const fromToast = (e) => toastWin && !toastWin.isDestroyed() && e.sender === toastWin.webContents;
 ipcMain.on("toast:mouse", (e, capture) => { if (fromToast(e)) toastWin.setIgnoreMouseEvents(!capture, { forward: true }); });
-ipcMain.on("toast:empty", (e) => { if (fromToast(e)) toastWin.hide(); });
+// sem aviso na tela: esconde e, depois de 2 min sem aviso novo, fecha a janelinha (libera ~30-40 MB; reabre no proximo)
+let toastIdle = 0;
+ipcMain.on("toast:empty", (e) => {
+  if (!fromToast(e)) return;
+  toastWin.hide();
+  clearTimeout(toastIdle);
+  toastIdle = setTimeout(() => { if (toastWin && !toastWin.isDestroyed() && !toastWin.isVisible()) toastWin.close(); }, Number(process.env.LOBBY_TOAST_IDLE_MS) || 120000);
+});
 ipcMain.on("toast:click", (e, data) => {
   if (!fromToast(e) || !win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
