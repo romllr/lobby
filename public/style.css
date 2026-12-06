@@ -4397,3 +4397,12 @@ html[data-mono] body .badge.staff-badge:is(.is-admin, .is-mod, .is-bot) { --sc: 
 html[data-mono] body .badge.staff-badge.is-admin { color: #8f8f8f; text-shadow: 0 0 4px #ffffff22; }
 html[data-mono] body .badge.staff-badge:is(.is-mod, .is-bot) { color: #757575; }
 html[data-mono] .nick.grad { filter: grayscale(1); }
+
+/* ===== BETA-UI 22 · molde igual em toda tela (pedido dela 06-12-2026: "a unica coisa que muda e o conteudo") =====
+   - sala de voz com o mesmo fundo dos canais de texto (antes escurecia ao trocar de canal);
+   - icone do canal no topo numa caixa fixa: #, @, nota e alto-falante nao empurram o nome;
+   - icone do canal de musica na lista com a mesma cor dos outros canais.
+   Teste: tests/molde-igual-electron.mjs (Inicio x servidor) e tests/molde-igual.test.mjs (dentro do servidor) */
+html body .voice-view { background: transparent; }
+html body .topbar #chanIcon { width: 20px; flex: none; justify-content: center; }
+html body #channels .chan .hash.dj i { color: inherit; }

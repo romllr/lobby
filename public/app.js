@@ -67,7 +67,11 @@ const Profile = {
       if (!this.data.nome && store.get("nome")) this.data.nome = store.get("nome");
       if (!this.data.chave) { this.data.chave = randomKey(); this.persist(); }
     }
-    if (!T.ACCENTS.includes(this.data.cor) && !/^#[0-9a-f]{6}$/i.test(this.data.cor || "")) this.data.cor = T.ACCENTS[Math.floor(Math.random() * T.ACCENTS.length)];
+    if (!T.ACCENTS.includes(this.data.cor) && !/^#[0-9a-f]{6}$/i.test(this.data.cor || "")) {
+      this.data.cor = T.ACCENTS[Math.floor(Math.random() * T.ACCENTS.length)];
+      // guarda a cor sorteada (beta-ui 22): senao o Inicio e cada abertura do servidor mostravam a foto com cores diferentes
+      if (Desk?.setProfile) try { await Desk.setProfile({ cor: this.data.cor }); } catch {}
+    }
     T.apply(this.data.tema);
   },
   async save(patch) {
@@ -2751,14 +2755,7 @@ const rolesOf = (uid) => {
 function nameColor(uid, fallback) {
   const r = rolesOf(uid).find((x) => x.color);
   const c = r ? r.color : T.color(fallback);
-  return document.documentElement.dataset.mono ? monoColor(c) : c;
-}
-// tema todo cinza (beta-ui 21): a cor vira cinza no brilho do texto, com so um fio da cor original
-function monoColor(c) {
-  if (!/^#[0-9a-f]{6}$/i.test(c || "")) return c;
-  const v = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-  const y = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2], g = Math.min(122, Math.max(100, y));
-  return "#" + v.map((x) => Math.max(0, Math.min(255, Math.round(g + (x - y) * 0.06))).toString(16).padStart(2, "0")).join("");
+  return T.nick(c); // tema Cinza: cor apagada (theme.js, a mesma conta do Inicio)
 }
 
 // coroa em cima do avatar de quem e dono do servidor

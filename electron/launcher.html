@@ -564,6 +564,21 @@ body:has(#home:not([hidden])) .drag > * { visibility: visible; }
 .dmi-t small { font-size: var(--fs-xs); line-height: 14px; }
 .dmi.on { color: var(--text); background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--text) 5%, transparent) 40%, color-mix(in srgb, var(--text) 3%, transparent)); border-color: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: 0 4px 12px rgba(0,0,0,.35); }
 .dmi.on::before { content: ""; position: absolute; left: -12px; top: 50%; width: 4px; height: 20px; transform: translateY(-50%); border-radius: 0 4px 4px 0; background: var(--accent); }
+/* BETA-UI 22 · molde igual em toda tela (pedido dela 06-12-2026: "a unica coisa que muda e o conteudo"):
+   o Inicio pega as cores do tema pelo MESMO caminho da pagina do servidor (public/style.css, bloco "LAYOUT NOVO": variaveis --g-*),
+   antes calculava as suas (linhas, texto apagado e, em alguns temas, os fundos saiam diferentes). Teste: tests/molde-igual-electron.mjs */
+html[data-layout="g"], html[data-layout="g"] body {
+  --bg0: var(--g-deep) !important; --bg1: var(--g-side) !important; --bg2: var(--g-main) !important; --bg3: var(--g-surf) !important;
+  --line: color-mix(in srgb, var(--g-lc, var(--g-text)) var(--g-lp, 9%), transparent) !important; --line2: color-mix(in srgb, var(--g-text) 14%, transparent) !important;
+  --text: var(--g-text) !important; --muted: var(--g-muted) !important; --faint: var(--g-faint) !important;
+  --accent: var(--g-acc) !important; --accent-ink: var(--g-ink) !important;
+}
+/* painel de baixo, "Voz conectada" e titulo da area principal com as mesmas cores e peso da pagina do servidor */
+.hme, .hvoice { background: color-mix(in srgb, var(--g-side) 85%, var(--g-deep)); border-top: 1px solid var(--line); }
+.hme-t b { font-weight: 600; }
+.hme-t small { color: var(--muted); }
+#htopT { color: var(--g-strong, var(--text)); }
+html[data-mono] .hme-t b[style*="gradient"] { filter: grayscale(1); } /* degrade sem cor no Cinza, como .nick.grad */
 </style>
 <script>
 // abre o app com 2 s de carregamento (so na primeira vez; voltar de um servidor nao mostra de novo)
@@ -1362,6 +1377,10 @@ function paintMe() {
   // rodape padronizado (beta-ui item 8): o recado do perfil, ou o status quando nao tem recado
   const recado = String(fullProfile?.perfil?.sub || p.perfil?.sub || "").trim();
   t.innerHTML = `<b>${escapeHtml(p.nome || "Você")}</b><small>${recado ? escapeHtml(recado) : STATUS[st][0]}</small>`;
+  // nome na cor do perfil (e no degrade, se tiver), igual ao painel de dentro do servidor (beta-ui 22)
+  { const nb = t.querySelector("b"), est = p.estilo || {}, cor = window.LobbyTheme?.nick?.(window.LobbyTheme.color(p.cor));
+    if (Array.isArray(est.gradient) && est.gradient.length >= 2) Object.assign(nb.style, { background: `linear-gradient(90deg, ${est.gradient.join(", ")})`, webkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" });
+    else if (cor) nb.style.color = cor; }
   who.append(av, t);
   // clicar no seu nome: status, Meu perfil e as ferramentas do app (v03, 02-12-2026: os dois sairam da lista da esquerda)
   who.onclick = () => openMenu(who, [

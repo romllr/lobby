@@ -134,5 +134,16 @@
     return P[current.flavor][name] || name;
   }
 
-  window.LobbyTheme = { P, ACCENTS, NAMES, CUSTOM, base, apply, color, ink, exportCode, importCode, get current() { return current; } };
+  // tema todo cinza (beta-ui 21): a cor de nome vira cinza no brilho do texto, com so um fio da cor original.
+  // Fica aqui (e nao no app.js) para o Inicio e a pagina do servidor pintarem o nome igual (beta-ui 22)
+  function mono(c) {
+    if (!isHex(c)) return c;
+    const v = rgb(c);
+    const y = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2], g = Math.min(122, Math.max(100, y));
+    return "#" + v.map((x) => Math.max(0, Math.min(255, Math.round(g + (x - y) * 0.06))).toString(16).padStart(2, "0")).join("");
+  }
+  // cor de nome no tema atual (no Cinza, apagada)
+  const nick = (c) => (P[current.flavor]?.mono ? mono(c) : c);
+
+  window.LobbyTheme = { P, ACCENTS, NAMES, CUSTOM, base, apply, color, ink, mono, nick, exportCode, importCode, get current() { return current; } };
 })();
