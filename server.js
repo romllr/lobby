@@ -2472,6 +2472,8 @@ io.on("connection", (socket) => {
     v.screen = !!state.screen;
     v.camId = state.camId ? clean(state.camId, 100) : null;
     v.screenId = state.screenId ? clean(state.screenId, 100) : null;
+    // beta-ui 16: lives (id de quem transmite) que a pessoa parou de assistir -> a tela cheia mostra quem esta assistindo
+    v.unwatch = Array.isArray(state.unwatch) ? state.unwatch.slice(0, 20).map((x) => clean(x, 60)).filter(Boolean) : [];
     emitVoice();
   });
 

@@ -559,7 +559,8 @@ function renderChannels() {
     pm.setAttribute("aria-expanded", String(!closed));
     pm.setAttribute("aria-label", (closed ? "Mostrar os canais de " : "Esconder os canais de ") + grp.name);
     pm.title = closed ? "Mostrar canais" : "Esconder canais";
-    pm.innerHTML = closed ? '<i class="ph-bold ph-plus"></i>' : '<i class="ph-bold ph-minus"></i>';
+    // beta-ui 14 (F): setinha; fechada = girada para o lado (CSS)
+    pm.innerHTML = '<i class="ph-bold ph-caret-down"></i>';
     pm.onclick = toggle;
     const justToggled = renderChannels.justToggled === grp.name;
     if (justToggled) pm.classList.add("flip");
@@ -2955,8 +2956,71 @@ function applyCardLook(card, pf) {
     card.classList.add("custom-bg");
     card.style.setProperty("--card-bg", pf.bg);
     card.style.setProperty("--card-ink", T.ink(pf.bg));
-  }
+    Legible.watch(card);
+  } else if (card._lg) Legible.run(card); // tirou o fundo: volta as cores originais
 }
+// beta-ui 15 (aprovado 05-12-2026): com fundo proprio no cartao, todo texto fica legivel.
+// Mede cada texto contra o fundo que esta atras dele e, se faltar contraste (4,5), puxa a cor para o escuro
+// (fundo claro) ou para o claro (fundo escuro), mantendo o tom. Nome em degrade: ajusta cada cor.
+const Legible = (() => {
+  const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  // qualquer cor do CSS (inclusive color-mix / color(srgb ...)) -> [r, g, b, a]
+  const rgba = (s) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = "#000"; cv.fillStyle = s; cv.fillRect(0, 0, 1, 1); const d = cv.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const bgOf = (n) => { for (let e = n; e; e = e.parentElement) { const c = rgba(getComputedStyle(e).backgroundColor); if (c[3] > 0.5) return c; } return [30, 30, 46, 1]; };
+  const NEED = 4.5;
+  const fix = (fg, bg) => {
+    if (ratio(fg, bg) >= NEED) return null;
+    const to = lum(bg) > 0.18 ? [17, 17, 27] : [255, 255, 255];
+    for (let t = 0.1; t <= 1.001; t += 0.1) { const c = fg.map((v, i) => (i < 3 ? Math.round(v + (to[i] - v) * t) : 1)); if (ratio(c, bg) >= NEED) return c; }
+    return to;
+  };
+  const css = (c) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+  // nao mexe no que fica em cima de imagem / foto (capa, vidro, foto redonda, botao de fechar)
+  const SKIP = ".lc-cover, .r3-glass, .r3-now.hero, .ucm-x, .avatar, .lc-av";
+  function run(root) {
+    // desfaz o ajuste anterior (o fundo pode ter mudado no editor)
+    for (const n of root.querySelectorAll("[data-lg]")) {
+      if (n.dataset.lg === "g") n.style.setProperty("--g", n.dataset.lgWas); else n.style.color = n.dataset.lgWas;
+      delete n.dataset.lg; delete n.dataset.lgWas;
+    }
+    if (!root.classList.contains("custom-bg")) return;
+    for (const n of root.querySelectorAll("*")) {
+      if (!n.getClientRects().length || n.closest(SKIP)) continue;
+      const cs = getComputedStyle(n);
+      const bg = bgOf(n);
+      if (n.classList.contains("nick") && n.classList.contains("grad")) {
+        const stops = cs.getPropertyValue("--g").match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi) || [];
+        if (!stops.some((s) => fix(rgba(s), bg))) continue;
+        n.dataset.lg = "g"; n.dataset.lgWas = n.style.getPropertyValue("--g");
+        n.style.setProperty("--g", `linear-gradient(90deg, ${stops.map((s) => { const c = rgba(s); return css(fix(c, bg) || c); }).join(", ")})`);
+        continue;
+      }
+      const own = [...n.childNodes].some((t) => t.nodeType === 3 && t.textContent.trim());
+      if (!own && n.tagName !== "I") continue;
+      const fg = rgba(cs.color);
+      if (fg[3] < 0.1) continue; // texto transparente = pintado pelo degrade de fundo (nome em degrade)
+      const c = fix(fg, bg);
+      if (!c) continue;
+      n.dataset.lg = "c"; n.dataset.lgWas = n.style.color;
+      n.style.color = css(c);
+    }
+  }
+  // roda quando o cartao entra na tela e de novo quando chega coisa nova dentro (Spotify, jogos, fotos)
+  function watch(card) {
+    let pend = 0;
+    const go = () => { pend = 0; if (card.isConnected) run(card); };
+    const kick = () => { if (!pend) pend = requestAnimationFrame(go); };
+    if (!card._lg) {
+      card._lg = new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((a) => a.nodeType === 1))) kick(); });
+      card._lg.observe(card, { childList: true, subtree: true });
+    }
+    kick();
+    setTimeout(go, 500); // depois da animacao de abrir
+  }
+  return { run, watch };
+})();
 
 // =====================================================================
 // PERFIL "IDENTIDADE LOBBY" (2026-11-29; card v1 em 01-12-2026): capa (imagem da pessoa ou degrade na cor dela), foto redonda,
@@ -4560,6 +4624,21 @@ function showPane(name) {
 }
 document.querySelectorAll("#settings .tabs button").forEach((b) => (b.onclick = () => showPane(b.dataset.pane)));
 $("#feedbackBtn").onclick = () => openFeedback();
+// beta-ui (regra da barra lateral): titulo de secao das configuracoes abre e fecha as abas dele, como as categorias de canais
+document.querySelectorAll(".settings .set-cat").forEach((c) => {
+  c.setAttribute("role", "button");
+  c.tabIndex = 0;
+  c.setAttribute("aria-expanded", "true");
+  const flip = () => {
+    const nav = c.nextElementSibling;
+    // nunca esconde a aba aberta
+    if (!c.classList.contains("closed") && nav?.querySelector("button.on")) return;
+    c.classList.toggle("closed");
+    c.setAttribute("aria-expanded", String(!c.classList.contains("closed")));
+  };
+  c.onclick = flip;
+  c.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+});
 
 // miniatura do app num tema: uma janelinha do Lobby (servidores, canais, chat) sobre o fundo do tema
 function themeMini(c) {
@@ -6457,6 +6536,7 @@ function sendMediaState() {
     camId: V.cam?.id || null,
     screenId: V.screen?.id || null,
     draw: !!V.screen && shareDrawOn(),
+    unwatch: [...(V.unwatched || [])].map((k) => k.slice(0, -7)), // beta-ui 16: quem esta assistindo cada live
   });
   renderMediaButtons();
 }
@@ -6733,7 +6813,37 @@ function renderLiveBar() {
   $("#liveThumbs").dataset.tip = V.hideThumbs ? "Mostrar participantes" : "Esconder participantes";
   $("#liveFull").innerHTML = document.fullscreenElement ? '<i class="ph ph-arrows-in"></i>' : '<i class="ph ph-arrows-out"></i>';
   $("#liveFull").dataset.tip = document.fullscreenElement ? "Sair da tela cheia (Esc)" : "Tela cheia (F)";
+  paintWatchers();
   Live.sync();
+}
+// beta-ui 16 (aprovado 05-12-2026, variacao E): na tela cheia, a faixa de baixo da live mostra a esquerda as bolinhas
+// de quem esta assistindo + "N assistindo · live de X"; o botao de sair fica so com o icone, no canto direito.
+// A faixa entra/sai deslizando (so transform + opacity, no CSS) junto com o mouse, pelo mesmo timer do wake().
+function paintWatchers() {
+  const tile = focusKey?.endsWith(":screen") && document.fullscreenElement ? document.querySelector("#stage .tile.focus.screen") : null;
+  const bot = tile?.querySelector(":scope > .lv-bot");
+  document.querySelectorAll("#stage .fs-watch").forEach((n) => { if (n.parentElement !== bot) n.remove(); });
+  if (!bot) return;
+  const sid = focusKey.slice(0, -7);
+  const room = S.voice[V.channel] || [];
+  const owner = room.find((u) => u.id === sid);
+  const list = room.filter((u) => u.id !== sid && !String(u.uid || "").startsWith("bot:") && !(u.unwatch || []).includes(sid));
+  let box = bot.querySelector(":scope > .fs-watch");
+  if (!box) { box = el("div", "fs-watch"); bot.prepend(box); }
+  const sig = list.map((u) => u.id + "|" + u.name + "|" + (u.avatar || "").length).join(",") + "#" + (owner?.name || "");
+  if (box.dataset.sig === sig) return; // nada mudou: nao redesenha (sem piscar)
+  box.dataset.sig = sig;
+  const avs = el("div", "lw-avs");
+  for (const u of list.slice(0, 5)) {
+    const b = el("span", "lw-av" + (u.id === S.me.id ? " me" : ""));
+    b.dataset.tip = u.id === S.me.id ? `${u.name} (você)` : u.name;
+    b.append(avatarEl(u));
+    avs.append(b);
+  }
+  if (list.length > 5) avs.append(el("span", "lw-more", "+" + (list.length - 5)));
+  const t = el("span", "lw-t", `${list.length} assistindo `);
+  t.append(el("small", null, "· live de " + (owner?.name || "?")));
+  box.replaceChildren(avs, t);
 }
 // esconder os quadros das pessoas embaixo da transmissao (fica salvo neste PC)
 V.hideThumbs = (() => { try { return localStorage.getItem("lobbyEsconderParticipantes") === "1"; } catch { return false; } })();
@@ -6771,6 +6881,7 @@ function watchLive(key, on) {
     if (V.liveMode !== "normal") setLiveMode("normal", true);
   }
   sendWatch(id, on);
+  sendMediaState(); // beta-ui 16: o servidor fica sabendo, para a tela cheia mostrar quem esta assistindo
   applyOutputAll();
   renderStage();
 }
@@ -9387,6 +9498,10 @@ renderChannels = function () {
   if (unread) row.append(el("small", "ev-n red", String(unread)));
   row.onclick = () => openDmPanel(row);
   nav.prepend(row);
+  // beta-ui 14 (F): Conversas e Eventos lado a lado, como 2 botoes no topo da lista
+  const tiles = el("div", "side-tiles");
+  tiles.append(row, ...nav.querySelectorAll(":scope > .ev-row"));
+  nav.prepend(tiles);
 };
 
 // ---- Voz e video: secoes que abrem e fecham (a primeira comeca aberta)

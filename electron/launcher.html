@@ -549,6 +549,21 @@ body:has(#home:not([hidden])) .drag { right: 0; padding-right: 150px; background
 body:has(#home:not([hidden])) .drag > * { visibility: visible; }
 .tb-logo { width: 18px; height: 18px; border-radius: 5px; background: var(--g-acc, #fda3bd); color: var(--g-ink, #2b2725); display: grid; place-items: center; flex: none; }
 .tb-logo svg { width: 12px; height: 12px; display: block; }
+/* BETA-UI · regra geral da barra lateral (05-12-2026): coluna do Inicio no mesmo padrao da barra de canais F:
+   titulo 11 px maiusculo com setinha, linhas de 36 px com bolinha de 28 px, selecionado com o tracinho na cor de destaque */
+.hpad { padding: 12px 0; }
+.hh { position: relative; margin: 0; padding: 16px 40px 8px 16px; font: 600 var(--fs-xs) var(--font); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); cursor: pointer; user-select: none; }
+.hh:first-child { margin-top: 0; padding-top: 8px; }
+.hh:hover { color: var(--text); }
+.hh::after { content: ""; position: absolute; right: 23px; bottom: 13px; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .15s var(--ease); }
+.hh.closed::after { transform: rotate(-45deg); }
+.hh.closed + .dmlist { display: none; }
+.dmi { position: relative; gap: 8px; width: calc(100% - 24px); min-height: 36px; margin: 0 12px; padding: 2px 8px 2px 3px; box-sizing: border-box; border: 1px solid transparent; }
+.dmi .dav { width: 28px; height: 28px; font-size: var(--fs-sm); }
+.dmi-t b { line-height: 18px; }
+.dmi-t small { font-size: var(--fs-xs); line-height: 14px; }
+.dmi.on { color: var(--text); background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--text) 5%, transparent) 40%, color-mix(in srgb, var(--text) 3%, transparent)); border-color: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+.dmi.on::before { content: ""; position: absolute; left: -12px; top: 50%; width: 4px; height: 20px; transform: translateY(-50%); border-radius: 0 4px 4px 0; background: var(--accent); }
 </style>
 <script>
 // abre o app com 2 s de carregamento (so na primeira vez; voltar de um servidor nao mostra de novo)
@@ -1786,6 +1801,15 @@ function allDms() {
   for (const [key, r] of Object.entries(resumos)) for (const d of r?.dms || []) out.push({ ...d, key, outro: absAv(key, d.outro) });
   return out.sort((a, b) => (b.ultima?.at || 0) - (a.ultima?.at || 0));
 }
+// beta-ui (regra da barra lateral): "Mensagens diretas" abre e fecha a lista, como as categorias de canais
+document.querySelectorAll(".hcol .hh").forEach((h) => {
+  h.setAttribute("role", "button");
+  h.tabIndex = 0;
+  h.setAttribute("aria-expanded", "true");
+  const flip = () => { h.classList.toggle("closed"); h.setAttribute("aria-expanded", String(!h.classList.contains("closed"))); };
+  h.onclick = flip;
+  h.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+});
 function renderDms() {
   const box = $("#dmList");
   if (!box) return;
