@@ -57,7 +57,7 @@ try {
   ok(c.length === 2, "Atividade com 2 cards (" + c.map((x) => x.name + ": " + x.l2).join(" / ") + ")");
   ok(sp && /^Ouvindo Dreams$/.test(sp.l2) && sp.l3 === "Fleetwood Mac" && sp.eq, "Spotify: 'Ouvindo Dreams' · Fleetwood Mac, com as barrinhas");
   ok(gm && /^Jogando Elden Ring$/.test(gm.l2) && /^há 1 h 12 min$/.test(gm.l3) && !gm.eq, "jogo: 'Jogando Elden Ring' · há 1 h 12 min (" + gm?.l3 + ")");
-  ok(c.every((x) => x.h === 64 && x.cov === "40x40" && x.covRight === 13 && (x.bg === "none" || x.bg === "normal")), "todos iguais: 64px, capinha 40x40 na direita (12px + borda), sem fundo colorido " + JSON.stringify(c.map((x) => [x.h, x.cov, x.covRight, x.bg])));
+  ok(c.every((x) => x.h === 80 && x.cov === "40x40" && x.covRight === 13 && (x.bg === "none" || x.bg === "normal")), "todos iguais: 80px (beta-ui 18), capinha 40x40 na direita (12px + borda), sem fundo colorido " + JSON.stringify(c.map((x) => [x.h, x.cov, x.covRight, x.bg])));
   if (SHOTS) { const b = await bia.locator("#memberList").boundingBox(); await bia.screenshot({ path: path.join(SHOTS, "atividade.png"), clip: { x: b.x, y: b.y, width: b.width, height: 260 } }); }
   // perfil da Ro visto pela Bia: bloco "Ouvindo no Spotify"
   await bia.evaluate((u) => openBigCard(u), roUid);
@@ -80,7 +80,35 @@ try {
   await ro.evaluate(() => { window.KittyMusic.state.set("voz-x", { current: { id: "k1", title: "Peace of Mind", by: "Ro", cover: "" }, queue: [] }); renderMembers(); });
   c = await cards(ro);
   const k = c.find((x) => /KittyBot/.test(x.name));
-  ok(k && /^Tocando Peace of Mind$/.test(k.l2) && /pedido por Ro/.test(k.l3) && k.h === 64, "KittyBot: o mesmo card, 'Tocando Peace of Mind' · pedido por Ro");
+  ok(k && /^Tocando Peace of Mind$/.test(k.l2) && /pedido por Ro/.test(k.l3) && k.h === 80, "KittyBot: o mesmo card, 'Tocando Peace of Mind' · pedido por Ro");
+  // beta-ui 18 (B, 06-12-2026): capa borrada atras do card quando tem capa; sem capa, card liso
+  const lisos = await bia.evaluate(() => {
+    const li = actCard(S.me, { type: "spotify", title: "Sem capa", artist: "Alguem" });
+    document.querySelector("#memberList").prepend(li);
+    const out = [li.classList.contains("has-art"), getComputedStyle(li.querySelector(".mact-bg")).display, li.querySelector(".mact-cov i") ? "icone" : "sem icone"];
+    li.remove();
+    const todos = [...document.querySelectorAll("#memberList li.mact")].every((x) => x.classList.contains("has-art") === (getComputedStyle(x.querySelector(".mact-bg")).display !== "none"));
+    return [...out, todos];
+  });
+  ok(lisos[0] === false && lisos[1] === "none" && lisos[2] === "icone" && lisos[3], "sem capa: card liso com o iconezinho, sem fundo borrado (" + JSON.stringify(lisos) + ")");
+  const art = await bia.evaluate(async () => {
+    const c = Object.assign(document.createElement("canvas"), { width: 64, height: 64 }), g = c.getContext("2d");
+    g.fillStyle = "#f3c06b"; g.fillRect(0, 0, 64, 64);
+    const li = actCard(S.me, { type: "spotify", title: "Espresso", artist: "Sabrina Carpenter", cover: c.toDataURL() });
+    document.querySelector("#memberList").prepend(li);
+    await new Promise((r) => setTimeout(r, 300));
+    const bg = li.querySelector(".mact-bg"), i = bg.querySelector("i"), cs = getComputedStyle(i), r = li.getBoundingClientRect(), cv = li.querySelector(".mact-cov").getBoundingClientRect();
+    const out = { has: li.classList.contains("has-art"), disp: getComputedStyle(bg).display, img: /url\(/.test(cs.backgroundImage), blur: cs.filter, op: cs.opacity,
+      over: getComputedStyle(bg, "::after").backgroundImage, inside: (() => { const b = bg.getBoundingClientRect(); return Math.round(b.width) === li.clientWidth && Math.round(b.height) === li.clientHeight; })(),
+      clip: getComputedStyle(li).overflow, h: Math.round(r.height), covRight: Math.round(r.right - cv.right), cov: li.querySelector(".mact-cov").style.backgroundImage === i.style.backgroundImage,
+      click: getComputedStyle(bg).pointerEvents };
+    li.remove();
+    return out;
+  });
+  ok(art.has && art.disp !== "none" && art.img && art.cov, "com capa: a mesma capa no fundo do card (" + JSON.stringify(art) + ")");
+  ok(/blur\(18px\)/.test(art.blur) && art.op === "0.55" && /linear-gradient/.test(art.over), "fundo borrado 18px, 55%, com a sombra da esquerda pra direita");
+  ok(art.inside && art.clip === "hidden" && art.click === "none", "fundo preso dentro do card e sem roubar o clique");
+  ok(art.h === 80 && art.covRight === 13, "com capa: mesma altura 80px e capinha no lugar (" + art.h + ", " + art.covRight + ")");
   for (const p of [ro, bia]) ok(!p.errs.length, "sem erros na pagina " + p.errs.join(" | "));
 } catch (e) { ok(false, "erro: " + (e?.stack || e)); }
 await browser.close();

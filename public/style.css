@@ -1673,13 +1673,6 @@ html .composer:focus-within { border-color: var(--input, var(--line2)); box-shad
 .composer textarea:focus,
 .composer textarea:focus-visible { outline: none; box-shadow: none; }
 
-/* etiqueta HOST */
-.badge.host-badge,
-html .badge.host-badge { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green);
-  border: 1px solid color-mix(in srgb, var(--green) 38%, transparent); font: 700 var(--fs-xs)/1 var(--font-mono), monospace; letter-spacing: .04em;
-  height: 16px; padding: 0 4px; border-radius: var(--r-sm); display: inline-flex; align-items: center; flex: none; }
-.vusers li .host-badge { margin-left: 4px; }
-.tile .label .host-badge { margin-left: 8px; }
 
 /* coroa em cima do avatar (dono do servidor) */
 .av-crowned { position: relative; display: inline-flex; flex: none; }
@@ -4156,9 +4149,8 @@ html dialog.cc-modal .cc-inp input:focus { box-shadow: none; }
 .pc-fav-hit > .gcov { flex: none; }
 .pc-fotos-row[hidden] { display: none !important; }
 
-/* etiqueta do quadro na call (03-12-2026, "mal espacado"): o HOST tinha 8px de margem ALEM do espaco de 8px da etiqueta
-   (16px depois do nome). Agora tudo a 8px, e os icones de mic/fone juntos (4px), como no Discord */
-.tile .label .host-badge { margin-left: 0; }
+/* etiqueta do quadro na call (03-12-2026, "mal espacado"): tudo a 8px, e os icones de mic/fone juntos (4px), como no Discord.
+   (a etiqueta HOST saiu em 06-12-2026) */
 .tile .label > i:not(.live-dot, .tile-snd) + i:not(.tile-snd) { margin-left: -4px; }
 
 /* espacamento (03-12-2026, "espacamento ruim"):
@@ -4366,3 +4358,42 @@ html body .ucard.custom-bg {
 @media (prefers-reduced-motion: reduce) {
   .voice-view.is-full .tile.focus > :is(.lv-top, .lv-bot) { transform: none !important; }
 }
+
+/* ===== BETA-UI 18 · Atividade: capa borrada atras do card (variacao B, escolhida 06-12-2026) =====
+   o card de hoje (foto, nome, 2 linhas, capinha) + a capa do jogo/album borrada no fundo, mais forte na direita.
+   80px de altura (grade 8). Sem capa = card liso como antes. */
+html body .members li.mact { position: relative; isolation: isolate; overflow: hidden; height: 80px; padding: 0 12px; }
+.members li.mact .mact-bg { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.members li.mact .mact-bg i { position: absolute; inset: 0; background: center / cover no-repeat; filter: blur(18px) saturate(1.2); transform: scale(1.4); opacity: .55; }
+.members li.mact .mact-bg::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--g-main, var(--bg1)) 95%, transparent) 35%, color-mix(in srgb, var(--g-main, var(--bg1)) 55%, transparent)); }
+.members li.mact:not(.has-art) .mact-bg { display: none; }
+
+/* ===== BETA-UI 20 · etiqueta ADMIN / MOD animada (variacao 13 · Neon, escolhida 06-12-2026) =====
+   ADMIN: letreiro de neon rosa (brilho que pulsa + uma falhadinha a cada 4 s). MOD: contorno azul com brilho leve, mais calmo.
+   A cor do texto mistura com a cor de texto do tema, para continuar legivel nos temas claros. */
+html body .badge.staff-badge { --sc: #f2a3b9; position: relative; display: inline-flex; align-items: center; flex: none; height: 18px; padding: 0 6px;
+  border-radius: 4px; font: 700 var(--fs-xs)/1 var(--font); letter-spacing: .06em; white-space: nowrap; align-self: center; }
+html body .badge.staff-badge.is-admin { color: color-mix(in srgb, var(--sc) 15%, var(--text)); background: color-mix(in srgb, var(--sc) 18%, transparent);
+  border: 1px solid var(--sc); text-shadow: 0 0 4px var(--sc), 0 0 8px var(--sc);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--sc) 55%, transparent), inset 0 0 4px color-mix(in srgb, var(--sc) 40%, transparent);
+  animation: staff-flicker 4s linear infinite, staff-neon 1.8s ease-in-out infinite; }
+/* fonte da interface (como no preview), e nao a mono das outras etiquetas */
+html body .badge.staff-badge:is(.is-admin, .is-mod, .is-bot) { font-family: var(--font); letter-spacing: .06em; }
+html body .badge.staff-badge.is-mod { --sc: #8ec5f5; color: color-mix(in srgb, var(--sc) 80%, var(--text)); background: transparent;
+  border: 1px solid color-mix(in srgb, var(--sc) 70%, transparent); animation: staff-glow 3.4s ease-in-out infinite; }
+@keyframes staff-flicker { 0%, 84%, 88%, 92%, 100% { opacity: 1; } 86%, 90% { opacity: .3; } }
+@keyframes staff-neon { 50% { text-shadow: 0 0 5px var(--sc), 0 0 12px var(--sc);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--sc) 75%, transparent), inset 0 0 6px color-mix(in srgb, var(--sc) 55%, transparent); } }
+@keyframes staff-glow { 50% { text-shadow: 0 0 5px color-mix(in srgb, var(--sc) 70%, transparent); } }
+/* BOT no mesmo padrao (06-12-2026, pedido dela): contorno lilas com o brilho leve da MOD */
+html body .badge.staff-badge.is-bot { --sc: #c9a0f2; color: color-mix(in srgb, var(--sc) 80%, var(--text)); background: transparent;
+  border: 1px solid color-mix(in srgb, var(--sc) 70%, transparent); animation: staff-glow 3.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { html body .badge.staff-badge:is(.is-admin, .is-mod, .is-bot) { animation: none; } }
+
+/* ===== BETA-UI 21 · tema Cinza (todo cinza, escolhido 06-12-2026): theme.js marca html[data-mono] =====
+   etiquetas ADMIN/MOD/BOT em cinza (a animacao continua, so sem cor) e nome em degrade sem cor */
+html[data-mono] body .badge.staff-badge:is(.is-admin, .is-mod, .is-bot) { --sc: #6e6e6e; }
+html[data-mono] body .badge.staff-badge.is-admin { color: #8f8f8f; text-shadow: 0 0 4px #ffffff22; }
+html[data-mono] body .badge.staff-badge:is(.is-mod, .is-bot) { color: #757575; }
+html[data-mono] .nick.grad { filter: grayscale(1); }

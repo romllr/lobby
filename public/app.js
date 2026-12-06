@@ -639,7 +639,6 @@ function renderChannels() {
           const seenKey = c.id + "|" + u.id;
           if (!V.seenInRoom.has(seenKey)) { li.classList.add("enter"); V.seenInRoom.add(seenKey); }
           li.append(crowned(avatarEl(u, "xs"), u.uid, "xs"), styledName(u, u.uid));
-          if (u.host) li.append(hostBadge());
           // icone do jogo que a pessoa esta jogando, do lado do nome
           const playing = u.uid !== "bot:kitty" && S.users.find((x) => x.uid === u.uid)?.activity;
           if (playing) li.append(activityIcon(playing));
@@ -1509,7 +1508,9 @@ function messageEl(m, prev) {
     row.querySelector(".avatar")?.addEventListener("contextmenu", (e) => openUserMenu(e, m.authorKey, who));
     row.querySelector(".avatar")?.addEventListener("click", (e) => openUserCard(e, m.authorKey, who));
     meta.append(b);
-    if (m.bot) meta.append(el("span", "badge", "BOT"));
+    if (m.bot) meta.append(botBadge());
+    const staff = m.bot || m.source === "discord" ? null : staffBadge(m.authorKey);
+    if (staff) meta.append(staff);
     if (m.source === "discord") {
       const d = el("span", "src");
       d.innerHTML = I.discord;
@@ -2749,7 +2750,15 @@ const rolesOf = (uid) => {
 // cor do nick: a do cargo mais alto que tem cor; senao a cor que a pessoa escolheu
 function nameColor(uid, fallback) {
   const r = rolesOf(uid).find((x) => x.color);
-  return r ? r.color : T.color(fallback);
+  const c = r ? r.color : T.color(fallback);
+  return document.documentElement.dataset.mono ? monoColor(c) : c;
+}
+// tema todo cinza (beta-ui 21): a cor vira cinza no brilho do texto, com so um fio da cor original
+function monoColor(c) {
+  if (!/^#[0-9a-f]{6}$/i.test(c || "")) return c;
+  const v = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const y = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2], g = Math.min(122, Math.max(100, y));
+  return "#" + v.map((x) => Math.max(0, Math.min(255, Math.round(g + (x - y) * 0.06))).toString(16).padStart(2, "0")).join("");
 }
 
 // coroa em cima do avatar de quem e dono do servidor
@@ -2761,10 +2770,22 @@ function crowned(av, uid, size = "") {
   w.append(av, c);
   return w;
 }
-// etiqueta de quem esta hospedando (o servidor roda no PC dessa pessoa)
-function hostBadge() {
-  const b = el("span", "badge host-badge", "HOST");
-  b.title = "Está hospedando: o servidor roda no PC dessa pessoa";
+// etiqueta HOST removida (06-12-2026, pedido dela: nao tem mais utilidade)
+// etiqueta BOT no mesmo padrao das ADMIN/MOD (06-12-2026, pedido dela): contorno lilas com brilho leve
+const botBadge = () => el("span", "badge staff-badge is-bot", "BOT");
+// beta-ui 20 (13 · Neon): etiqueta animada ADMIN (dona ou cargo Administrador) / MOD (cargo que expulsa, bane ou silencia)
+const STAFF_MOD_PERMS = ["kick", "ban", "mute"];
+function staffKind(uid) {
+  if (!uid || String(uid).startsWith("bot:")) return null;
+  const roles = rolesOf(uid);
+  if (uid === S.roles?.owner || roles.some((r) => r.admin || r.perms?.admin)) return "admin";
+  return roles.some((r) => STAFF_MOD_PERMS.some((p) => r.perms?.[p])) ? "mod" : null;
+}
+function staffBadge(uid) {
+  const k = staffKind(uid);
+  if (!k) return null;
+  const b = el("span", "badge staff-badge is-" + k, k === "admin" ? "ADMIN" : "MOD");
+  b.title = k === "admin" ? "Administra o servidor" : "Modera o servidor";
   return b;
 }
 // subnick (frase estilo MSN que a pessoa escreve no perfil)
@@ -2791,8 +2812,9 @@ function memberRow(u, i, offline = false) {
   const n = el("span", "m-name");
   const top = el("span", "m-top");
   top.append(styledName(u, u.uid));
-  if (u.bot) top.append(el("span", "badge", "BOT"));
-  if (u.host && !offline) top.append(hostBadge());
+  if (u.bot) top.append(botBadge());
+  const staff = u.bot ? null : staffBadge(u.uid);
+  if (staff) top.append(staff);
   const act = offline ? null : u.uid === "bot:kitty" ? kittyActivity() : u.activity;
   if (act) top.append(activityIcon(act));
   n.append(top);
@@ -4418,11 +4440,15 @@ function actCard(u, a) {
   if (l3.textContent) tx.append(l3);
   const cov = el("span", "mact-cov" + (a.type === "spotify" ? " sp" : ""));
   const art = isGame ? a.icon : a.cover;
-  if (art) cov.style.backgroundImage = `url("${art}")`;
+  // beta-ui 18 (B): a mesma capa, borrada, no fundo do card
+  const bg = el("span", "mact-bg"), bgi = el("i");
+  bg.append(bgi);
+  const setArt = (src) => { cov.style.backgroundImage = bgi.style.backgroundImage = `url("${src}")`; li.classList.add("has-art"); };
+  if (art) setArt(art);
   else cov.innerHTML = isGame ? '<i class="ph-fill ph-game-controller"></i>' : '<i class="ph-fill ph-music-notes"></i>';
   cov.title = (isGame ? "Jogando " : a.kitty ? "Tocando " : "Ouvindo no Spotify ") + (title || "");
-  if (isGame && a.name) steamInfo(a.name).then((g) => { if (!g?.appid) return; const img = new Image(); img.onload = () => { cov.innerHTML = ""; cov.style.backgroundImage = `url("${img.src}")`; }; img.referrerPolicy = "no-referrer"; img.src = steamCapsule(g.appid); });
-  li.append(avatarEl(u, "xs"), tx, cov);
+  if (isGame && a.name) steamInfo(a.name).then((g) => { if (!g?.appid) return; const img = new Image(); img.onload = () => { cov.innerHTML = ""; setArt(img.src); }; img.referrerPolicy = "no-referrer"; img.src = steamCapsule(g.appid); });
+  li.append(bg, avatarEl(u, "xs"), tx, cov);
   li.title = "Ver o perfil";
   li.onclick = (e) => openUserCard(e, u.uid, u);
   return li;
@@ -7478,7 +7504,6 @@ function tileFor(w) {
       cov.querySelector("b").textContent = `${w.u.name} está transmitindo`;
     }
   } else cov?.remove();
-  if (w.kind === "cam" && w.u.host) label.append(hostBadge());
   if (w.kind === "cam" && !w.u.mic) label.insertAdjacentHTML("beforeend", I.micOff);
   if (w.kind === "cam" && w.u.deaf) label.insertAdjacentHTML("beforeend", I.headOff);
   t.append(label);

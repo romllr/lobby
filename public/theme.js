@@ -25,6 +25,12 @@
       rosewater: "#f5e0dc", flamingo: "#f2cdcd", pink: "#e0a8c0", mauve: "#a48eaa", red: "#cf8d83", maroon: "#cf8d83", peach: "#c99672", yellow: "#bfa872", green: "#94ad8e", teal: "#86a5af", sky: "#86a5af", sapphire: "#8e94b4", blue: "#8e94b4", lavender: "#8e94b4",
       text: "#eae7dc", subtext1: "#9aa09b", subtext0: "#9aa09b", overlay0: "#80857f", surface1: "#333333", surface0: "#2a2a2a",
       base: "#1a1a1a", mantle: "#161616", crust: "#121212" },
+    // 06-12-2026 (beta-ui 21, aprovado por ela): todo cinza, escuro e com contraste baixo (texto 4,6:1) para nao cansar a vista.
+    // mono = cor de cargo e etiquetas ADMIN/MOD/BOT tambem cinza; online e alerta tem cor propria (as cores de nome ficam cinza)
+    cinza: { label: "Cinza", kind: "cinza", dark: true, nv: true, fam: "cinza", acc: "#797979", mono: true, online: "#64806a", alert: "#7e6a6a", g: {"deep": "#141414", "side": "#161616", "main": "#191919", "surf": "#222222", "input": "#1d1d1d", "text": "#838383", "muted": "#6c6c6c", "faint": "#5e5e5e", "acc": "#797979", "ink": "#141414", "strong": "#8c8c8c", "shadow": "rgba(0,0,0,.3)", "lc": "#797979", "lp": "12%"},
+      rosewater: "#848383", flamingo: "#858282", pink: "#868285", mauve: "#85828a", red: "#7e8484", maroon: "#7e8484", peach: "#87827e", yellow: "#858380", green: "#7e8484", teal: "#7e8484", sky: "#7e8486", sapphire: "#7c8487", blue: "#7f838a", lavender: "#828389",
+      text: "#838383", subtext1: "#6c6c6c", subtext0: "#6c6c6c", overlay0: "#5e5e5e", surface1: "#222222", surface0: "#222222",
+      base: "#191919", mantle: "#161616", crust: "#141414" },
   };
   // temas antigos salvos no perfil viram o novo mais parecido
   const OLD = { mocha: "lobby", latte: "lobby", mix: "lobby", mixDay: "lobby", y2k: "lobby", y2kNight: "lobby", w98: "lobby", w98Night: "lobby", win98: "lobby", heart: "brasa", heartNight: "brasa", carvao: "saturno", musgo: "lobby", neblina: "lobby", ambar: "brasa" };
@@ -64,7 +70,7 @@
   function base(t) {
     const c = P[pick(t?.flavor)];
     return { bg0: c.crust, bg1: c.mantle, bg2: c.base, bg3: c.surface0, text: c.text, muted: c.subtext0,
-      accent: t?.accent && t.accent !== "tema" && c[t.accent] ? c[t.accent] : c.acc, link: c.blue, green: c.green, red: c.red, faint: c.overlay0, line2: c.surface1, discord: c.blue, title: c.acc, win: c.mantle };
+      accent: t?.accent && t.accent !== "tema" && c[t.accent] ? c[t.accent] : c.acc, link: c.blue, green: c.online || c.green, red: c.alert || c.red, faint: c.overlay0, line2: c.surface1, discord: c.blue, title: c.acc, win: c.mantle };
   }
 
   function apply(t) {
@@ -91,6 +97,8 @@
     // tema com visual proprio (o 98 tem janelas em relevo): style.css, bloco "TEMA 98"
     if (P[current.flavor]?.skin) root.dataset.skin = P[current.flavor].skin; else delete root.dataset.skin;
     delete root.dataset.tone;
+    // tema todo cinza (Cinza): style.css bloco "BETA-UI 21" apaga etiquetas; app.js nameColor apaga a cor de cargo
+    if (P[current.flavor]?.mono) root.dataset.mono = "1"; else delete root.dataset.mono;
     // layout novo: as cores do tema vao para as variaveis --g-* (style.css, bloco "LAYOUT NOVO")
     // cores do tema no layout novo; o que a pessoa personalizou passa por cima
     const g = { ...P[current.flavor].g };

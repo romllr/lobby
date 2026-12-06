@@ -76,10 +76,12 @@ try {
   const bia = await login("Bia", "chave-bia-telacheia-000000000002");
   const levi = await login("Levi", "chave-levi-telacheia-00000000003");
   const mah = await login("Mahalik", "chave-mah-telacheia-00000000004");
+  // todo mundo entra antes da Bia transmitir: quem entra DEPOIS de a live comecar as vezes nao recebe a imagem
+  // (problema que ja existia antes do beta, 06-12-2026, anotado em beta-ui/LISTA.md); aqui o teste e so da tela cheia
   await join(ro, false);
-  await join(bia, true);
   await join(levi, false);
   await join(mah, false);
+  await join(bia, true);
   await ro.waitForFunction(() => document.querySelector("#stage .tile.focus.screen video")?.videoWidth > 0, null, { timeout: 20000 });
   await ro.waitForTimeout(600);
   ok(!(await faixa(ro)), "fora da tela cheia: sem a faixa de quem esta assistindo");
@@ -101,11 +103,20 @@ try {
   const tipAv = await ro.evaluate(() => [...document.querySelectorAll("#stage .tile.focus .fs-watch .lw-av")].map((b) => b.dataset.tip));
   ok(tipAv.includes("Ro (você)") && tipAv.includes("Levi"), `nome de cada um na dica da bolinha (${tipAv.join(", ")})`);
 
-  // Levi para de assistir: o numero cai para a Ro
+  // Levi para de assistir: o numero cai para a Ro. Antes, espera a live chegar no Levi (na vida real so da para
+  // clicar em "Parar de assistir" num quadro que ja chegou; sem esperar, as vezes o teste parava antes da imagem chegar)
+  const chegou = await levi.waitForFunction(() => !!document.querySelector("#stage .tile.screen"), null, { timeout: 15000 }).then(() => true, () => false);
+  if (!chegou) console.log("DIAG levi", await levi.evaluate(() => { const u = (S.voice[V.channel] || []).find((x) => x.screen); const p = u && V.peers.get(u.id);
+    return JSON.stringify({ screenId: u?.screenId, peer: !!p, net: p?.pc.connectionState, sig: p?.pc.signalingState, streams: p ? [...p.streams.keys()] : [], noWatch: p?.noWatch,
+      tr: p ? p.pc.getTransceivers().map((t) => [t.receiver.track?.kind, t.currentDirection, t.mid]) : [], unw: [...V.unwatched], sfu: typeof SFU !== "undefined" ? !!SFU?.on : "-" }); }));
+  ok(chegou, "a live da Bia chegou no Levi");
   await levi.evaluate(() => { const k = (S.voice[V.channel] || []).find((u) => u.screen).id + ":screen"; watchLive(k, false); });
   const caiu = await ro.waitForFunction(() => /2 assistindo/.test(document.querySelector("#stage .tile.focus .fs-watch")?.textContent || ""), null, { timeout: 5000 }).then(() => true, () => false);
   ok(caiu, `Levi parou de assistir: "2 assistindo" para a Ro (${await faixa(ro)})`);
-  ok(await levi.evaluate(() => !!document.querySelector("#stage .tile.screen.unwatched .lv-watch .lv-watch-go")), "Levi continua vendo \"Assistir transmissão\" no quadro");
+  // espera o quadro do Levi se redesenhar (a volta do servidor pode chegar depois da Ro ver o numero cair)
+  const leviVe = await levi.waitForFunction(() => !!document.querySelector("#stage .tile.screen.unwatched .lv-watch .lv-watch-go"), null, { timeout: 3000 }).then(() => true, () => false);
+  const leviDiag = leviVe ? "" : await levi.evaluate(() => JSON.stringify({ unw: [...V.unwatched], focus: focusKey, tiles: [...document.querySelectorAll("#stage .tile")].map((t) => [t.dataset.key, t.className, !!t.querySelector(".lv-watch")]) }));
+  ok(leviVe, "Levi continua vendo \"Assistir transmissão\" no quadro " + leviDiag);
   // volta a assistir: 3 de novo
   await levi.evaluate(() => { const k = (S.voice[V.channel] || []).find((u) => u.screen).id + ":screen"; watchLive(k, true); });
   const voltou = await ro.waitForFunction(() => /3 assistindo/.test(document.querySelector("#stage .tile.focus .fs-watch")?.textContent || ""), null, { timeout: 5000 }).then(() => true, () => false);

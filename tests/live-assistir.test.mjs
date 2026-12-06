@@ -93,11 +93,13 @@ try {
   await ro.waitForFunction(() => document.querySelector("#stage .tile.focus.screen video")?.videoWidth > 0, null, { timeout: 20000 });
   await ro.waitForTimeout(600);
 
-  // 0) etiqueta do quadro (nome, HOST, mic e fone desligados): espacos iguais de 8px, icones juntos (bug: 16px antes do HOST)
+  // 0) etiqueta do quadro (nome, mic e fone desligados): 8px depois do nome, icones juntos (4px).
+  //    A etiqueta HOST saiu em 06-12-2026: mesmo com u.host ligado, o quadro nao mostra mais HOST.
   await ro.evaluate(() => { const u = S.voice[V.channel].find((x) => x.id === S.me.id); u.mic = false; u.deaf = true; u.host = true; renderStage(); });
   await ro.waitForTimeout(300);
   const gaps = await ro.evaluate(() => { const l = document.querySelector(`#stage .tile[data-key="${S.me.id}:cam"] .label`); const k = [...l.children].map((c) => c.getBoundingClientRect()); return k.slice(1).map((r, i) => Math.round(r.left - k[i].right)); });
-  ok(gaps.length === 3 && gaps[0] === 8 && Math.abs(gaps[1] - 8) <= 1 && gaps[2] === 4, `etiqueta do quadro bem espaçada (nome|HOST|mic|fone: ${gaps.join(", ")}px)`);
+  ok(gaps.length === 2 && gaps[0] === 8 && gaps[1] === 4, `etiqueta do quadro bem espaçada (nome|mic|fone: ${gaps.join(", ")}px)`);
+  ok(await ro.evaluate(() => !document.querySelector("#stage .host-badge") && !/HOST/.test(document.querySelector("#stage").textContent)), "quadro sem etiqueta HOST");
   await ro.evaluate(() => { const u = S.voice[V.channel].find((x) => x.id === S.me.id); u.mic = true; u.deaf = false; renderStage(); });
 
   // 0b) pessoas na sala (barra lateral): todas as linhas com a mesma altura, com ou sem a coroa de host (bug: 34 x 32 px)
