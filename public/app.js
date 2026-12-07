@@ -6784,6 +6784,10 @@ function renderStage() {
     else (big && w.key !== focusKey ? side : main).push(t);
   }
   if (duo) { syncChildren(duoBox, pair); main.unshift(duoBox); }
+  // como no Discord: a setinha no fim da fileira de participantes esconde a fileira (fica salvo neste PC)
+  const hideBtn = (renderStage.hide ||= Object.assign(el("button", "thumbs-hide"), { type: "button", innerHTML: '<i class="ph-bold ph-caret-down"></i>', onclick: () => setHideThumbs(true) }));
+  hideBtn.dataset.tip = "Esconder participantes";
+  hideBtn.setAttribute("aria-label", "Esconder participantes");
   if (big && !V.hideThumbs) main.push(thumbs);
   if (big && V.hideThumbs && want.length > (duo ? 2 : 1)) {
     const show = (renderStage.show ||= el("button", "thumbs-show"));
@@ -6792,7 +6796,7 @@ function renderStage() {
     show.onclick = () => setHideThumbs(false);
     main.push(show);
   }
-  syncChildren(thumbs, side);
+  syncChildren(thumbs, side.length ? [...side, hideBtn] : side);
   syncChildren(stage, main);
   stage.querySelectorAll("video").forEach((v) => { v.paused && v.play().catch(() => {}); if (!v._drawHook) { v._drawHook = 1; v.addEventListener("loadedmetadata", queuePaint); v.addEventListener("resize", queuePaint); } });
   for (const k of [...drawLoaded]) if (!want.some((w) => w.key === k)) drawLoaded.delete(k); // tela parou: busca de novo se voltar
@@ -6802,7 +6806,8 @@ function renderStage() {
 }
 
 // ---------- jeitos de ver a live (beta-ui item 2, estilo A como no Discord) ----------
-// normal, expandir (E), cinema (C / clique duplo), tela cheia (F), janela flutuante (P), outra janela (O), chat da sala.
+// 07-12-2026 (pedido dela, como no Discord): padrao, modo cinema (C / clique duplo) e tela cheia (F). Expandir, janela
+// flutuante (P) e outra janela (O) sairam da barra e dos atalhos (a janelinha flutuante ao sair da sala continua sozinha).
 // O video nunca e cortado (contain). A barra fica dentro da transmissao em destaque e aparece ao passar o mouse.
 V.liveMode = "normal";
 const liveBarEl = $("#liveBar");
@@ -6828,12 +6833,7 @@ function renderLiveBar() {
   queuePaint();
   if (!focused && V.liveMode !== "normal") setLiveMode("normal", true);
   liveBarEl.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === V.liveMode));
-  const exp = liveBarEl.querySelector('[data-mode="expand"]');
-  exp.dataset.tip = V.liveMode === "expand" ? "Voltar ao padrão (Esc)" : "Expandir (E)";
-  exp.innerHTML = V.liveMode === "expand" ? '<i class="ph ph-corners-in"></i>' : '<i class="ph ph-corners-out"></i>';
   liveBarEl.querySelector('[data-mode="cinema"]').dataset.tip = V.liveMode === "cinema" ? "Sair do modo cinema (Esc)" : "Modo cinema (C)";
-  $("#liveThumbs").classList.toggle("on", !V.hideThumbs);
-  $("#liveThumbs").dataset.tip = V.hideThumbs ? "Mostrar participantes" : "Esconder participantes";
   $("#liveFull").innerHTML = document.fullscreenElement ? '<i class="ph ph-arrows-in"></i>' : '<i class="ph ph-arrows-out"></i>';
   $("#liveFull").dataset.tip = document.fullscreenElement ? "Sair da tela cheia (Esc)" : "Tela cheia (F)";
   paintWatchers();
@@ -6875,7 +6875,6 @@ function setHideThumbs(v) {
   try { localStorage.setItem("lobbyEsconderParticipantes", v ? "1" : "0"); } catch {}
   renderStage();
 }
-$("#liveThumbs").onclick = () => setHideThumbs(!V.hideThumbs);
 // ---------- "Parar de assistir" / "Assistir transmissao" (como no Discord) ----------
 V.unwatched = new Set(); // chaves "<id>:screen" das lives que a pessoa parou de assistir
 // avisa quem transmite (ou o servidor de midia) para parar/voltar a mandar a live so para mim
@@ -6957,8 +6956,8 @@ function setLiveMode(mode, quiet = false) {
   $("#voiceView").classList.toggle("with-chat", mode === "chat");
   if (mode === "chat") openLiveChat();
   if (mode === "cinema") { wake(); paintSpeakChip(); } else $("#speakChip").hidden = true;
-  // duas lives: voltar ao padrao (Esc) volta a mostrar as duas lado a lado
-  if (mode === "normal" && was === "expand") V.focusPicked = false;
+  // bug (07-12-2026): no cinema os canais e a lista de membros somem e nao tinha como voltar sem saber o atalho
+  $("#cinemaExit").hidden = mode !== "cinema";
   if (!quiet) renderStage();
   Live.sync();
 }
@@ -6978,12 +6977,16 @@ function toggleLiveFullscreen() {
 $("#liveFull").onclick = (e) => { e.stopPropagation(); toggleLiveFullscreen(); };
 document.addEventListener("fullscreenchange", () => { $("#voiceView").classList.toggle("is-full", !!document.fullscreenElement); renderLiveBar(); });
 // atalhos da live (so com a sala aberta e uma live em destaque, fora de campos de texto e janelas)
-const LIVE_KEYS = { e: "expand", c: "cinema", f: "full", p: "pip", o: "popout" };
+// 07-12-2026 (pedido dela, como no Discord): so 2 jeitos de ver a live, modo cinema (C) e tela cheia (F)
+const LIVE_KEYS = { c: "cinema", f: "full" };
+$("#cinemaExit").onclick = (e) => { e.stopPropagation(); setLiveMode("normal"); };
 addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || liveBarEl.hidden || $("#voiceView").hidden) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable || document.querySelector("dialog[open]")) return;
   if (e.key === "Escape") {
-    if (Draw.on || document.fullscreenElement || V.liveMode === "normal" || V.liveMode === "popout") return;
+    if (Draw.on || document.fullscreenElement || V.liveMode === "popout") return;
+    // duas lives e uma escolhida: Esc volta a mostrar as duas lado a lado
+    if (V.liveMode === "normal") { if (V.focusPicked) { e.preventDefault(); V.focusPicked = false; renderStage(); } return; }
     e.preventDefault();
     return setLiveMode("normal");
   }
@@ -7052,11 +7055,9 @@ const Live = {
         <div class="pp-top"><span class="lv-pill">AO VIVO</span><span class="pp-name"></span></div>
         <div class="pp-bot">
           <button type="button" class="lb-full" data-act="back" data-tip="Voltar pra sala" aria-label="Voltar pra sala"><i class="ph ph-arrow-u-up-left"></i></button>
-          <button type="button" class="lb-full" data-act="pop" data-tip="Outra janela (O)" aria-label="Abrir em outra janela"><i class="ph ph-arrow-square-out"></i></button>
           <button type="button" class="lb-full" data-act="close" data-tip="Parar de assistir" aria-label="Parar de assistir"><i class="ph ph-x"></i></button>
         </div>`;
       p.querySelector('[data-act="back"]').onclick = () => openChannel(V.channel);
-      p.querySelector('[data-act="pop"]').onclick = () => this.popOut();
       p.querySelector('[data-act="close"]').onclick = () => { this.pipOff = focusKey; watchLive(focusKey, false); };
       p.ondblclick = (e) => { if (!e.target.closest("button")) openChannel(V.channel); };
       this.dragPip(p);
@@ -7408,7 +7409,7 @@ function tileFor(w) {
     t.onclick = () => {
       if (t.classList.contains("unwatched")) return watchLive(t.dataset.key, true);
       // duas lives lado a lado: clicar em uma expande ela
-      if (t.classList.contains("duo")) { focusKey = w.key; V.focusPicked = true; return setLiveMode("expand"); }
+      if (t.classList.contains("duo")) { focusKey = w.key; V.focusPicked = true; return renderStage(); }
       focusKey = focusKey === w.key ? null : w.key;
       V.focusPicked = !!focusKey;
       renderStage();

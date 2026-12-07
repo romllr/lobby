@@ -4429,3 +4429,30 @@ html[data-mono] .nick.grad { filter: grayscale(1); }
 html body .voice-view { background: transparent; }
 html body .topbar #chanIcon { width: 20px; flex: none; justify-content: center; }
 html body #channels .chan .hash.dj i { color: inherit; }
+
+/* ===== Modos da live como no Discord (07-12-2026, pedido dela): so modo cinema e tela cheia =====
+   - tela cheia: bug "o card das pessoas fica por cima e nao sai" = a regra da fileira (.stage.has-focus .thumbs com
+     !important) ganhava da que esconde na tela cheia. Na tela cheia a fileira, a setinha e o "Mostrar participantes"
+     nunca aparecem; a live ocupa o monitor todo.
+   - cinema: bug "nao deixa voltar com a barra lateral" = so dava pelo atalho. Botao "Sair do modo cinema" no canto de
+     cima, aparece ao mexer o mouse (como as outras barras) e some com o mouse parado.
+   - fileira de participantes: setinha no fim (como no Discord) esconde; "Mostrar participantes (N)" traz de volta. */
+html body .voice-view.is-full .stage .thumbs,
+html body .voice-view.is-full .stage :is(.thumbs-hide, .thumbs-show) { display: none !important; }
+html body .voice-view.is-full .stage.has-focus { grid-template-rows: minmax(0, 1fr) !important; }
+.thumbs .thumbs-hide { flex: none; align-self: center; width: 32px; height: 32px; margin-left: 4px; padding: 0; display: grid; place-items: center;
+  border: 1px solid var(--line2); border-radius: 50%; background: var(--bg2); color: var(--muted); cursor: pointer; }
+.thumbs .thumbs-hide:hover { color: var(--text); background: var(--bg3); }
+.thumbs .thumbs-hide i { font-size: var(--fs-md); }
+.cinema-exit { position: absolute; top: 12px; left: 16px; z-index: 7; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 12px;
+  border: 1px solid rgba(255,255,255,.14); border-radius: var(--r-pill); background: rgba(20,20,20,.85); color: #fff; font: 600 var(--fs-sm) var(--font); cursor: pointer; }
+.cinema-exit:hover { background: rgba(20,20,20,.97); }
+.cinema-exit[hidden] { display: none; }
+.cinema-exit i { font-size: var(--fs-md); }
+.cinema-exit kbd { height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 4px; background: rgba(255,255,255,.12); color: #cfcfcf; font: 600 var(--fs-xs) var(--font-mono, monospace); }
+.voice-view:not(.awake) .cinema-exit { opacity: 0; pointer-events: none; }
+/* o "AO VIVO · Tela de X" do quadro em destaque anda para o lado do botao (nao fica por baixo dele) */
+.app.live-cinema .tile.focus > .lv-top { padding-left: 232px; }
+/* "Mostrar participantes" numa faixa propria embaixo da live (antes ficava por cima da barra de volume/controles) */
+.app:not(.live-cinema) .voice-view:not(.is-full) .stage.has-focus.thumbs-hidden { grid-template-rows: minmax(0, 1fr) 32px; }
+.app:not(.live-cinema) .voice-view:not(.is-full) .stage.thumbs-hidden > .thumbs-show { position: static; transform: none; justify-self: center; align-self: center; }

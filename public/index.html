@@ -175,16 +175,15 @@
           <button type="button" class="lb-full lb-stop" id="liveStop" data-tip="Parar de assistir" aria-label="Parar de assistir"><i class="ph ph-eye-slash"></i></button>
           <span class="lb-sep"></span>
           <button type="button" class="lb-full" id="liveDraw" data-tip="Desenhar (D)" aria-label="Desenhar na transmissão"><i class="ph ph-pencil-simple-line"></i></button>
-          <button type="button" class="lb-full" id="liveThumbs" data-tip="Esconder participantes" aria-label="Esconder participantes"><i class="ph ph-users-three"></i></button>
           <span class="lb-sep"></span>
+          <!-- 07-12-2026 (pedido dela, como no Discord): so 2 jeitos de ver a live, modo cinema e tela cheia -->
           <div class="lb-modes" role="group" aria-label="Modo de visualização da transmissão">
-            <button type="button" class="lb-full" data-mode="expand" data-tip="Expandir (E)" aria-label="Expandir"><i class="ph ph-corners-out"></i></button>
             <button type="button" class="lb-full" data-mode="cinema" data-tip="Modo cinema (C)" aria-label="Modo cinema"><i class="ph ph-film-strip"></i></button>
-            <button type="button" class="lb-full" data-mode="pip" data-tip="Janela flutuante (P)" aria-label="Janela flutuante"><i class="ph ph-picture-in-picture"></i></button>
-            <button type="button" class="lb-full" data-mode="popout" data-tip="Abrir em outra janela (O)" aria-label="Abrir em outra janela"><i class="ph ph-arrow-square-out"></i></button>
           </div>
           <button type="button" class="lb-full" id="liveFull" data-tip="Tela cheia (F)" aria-label="Tela cheia"><i class="ph ph-arrows-out"></i></button>
         </div>
+        <!-- modo cinema: botao sempre a mao (aparece ao mexer o mouse) para voltar com os canais e a lista de membros -->
+        <button type="button" id="cinemaExit" class="cinema-exit" hidden><i class="ph-bold ph-arrow-left"></i><span>Sair do modo cinema</span><kbd>Esc</kbd></button>
         <div id="speakChip" class="speak-chip" hidden></div>
         <div id="drawBar" class="draw-bar" hidden>
           <div class="db-colors" id="dbColors"></div>

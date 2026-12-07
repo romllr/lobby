@@ -1,8 +1,13 @@
 // Transmissao com os modos de ver (beta-ui item 2, estilo A: barra no video como no Discord), no navegador de verdade
 // (servidor local, dados temporarios, mudo). Bia e Caio transmitem uma tela falsa (canvas); Ro assiste:
 //  - o video nunca e cortado (contain); barra no video ao passar o mouse: AO VIVO + nome em cima, volume + modos embaixo
-//  - Expandir (E), Modo cinema (C e clique duplo), Janela flutuante (P / sair da sala assistindo), Outra janela (O), Esc volta
-//  - duas lives: lado a lado, cada uma com o seu volume; clicar em uma expande ela
+//  - 07-12-2026 (pedido dela, como no Discord): so 2 modos, Modo cinema (C e clique duplo) e Tela cheia (F); Expandir (E),
+//    Janela flutuante (P) e Outra janela (O) sairam da barra e dos atalhos; Esc volta
+//  - fileira de participantes com a setinha (esconde) e "Mostrar participantes" (volta), como no Discord
+//  - bug: no cinema nao dava para voltar com a barra lateral -> botao "Sair do modo cinema" ao mexer o mouse
+//  - bug: na tela cheia os quadros das pessoas ficavam por cima da live e nao saiam -> nunca aparecem na tela cheia
+//  - sair da sala assistindo continua virando a janelinha flutuante (sozinha, sem botao de outra janela)
+//  - duas lives: lado a lado, cada uma com o seu volume; clicar em uma deixa ela em destaque; Esc volta as duas
 // SHOTS=<pasta> salva as telas.  Rodar: node tests/live-modos.test.mjs
 import fs from "node:fs";
 import os from "node:os";
@@ -97,7 +102,8 @@ try {
   ok(hud.topOp === "1" && hud.botOp === "1", `barra aparece ao passar o mouse (${hud.topOp}/${hud.botOp})`);
   ok(/AO VIVO/.test(hud.top) && /Tela de Bia/.test(hud.top) && /\d+p/.test(hud.top), `em cima: "${hud.top}"`);
   ok(hud.vol, "embaixo: volume da live");
-  ok(["Expandir (E)", "Modo cinema (C)", "Janela flutuante (P)", "Abrir em outra janela (O)", "Tela cheia (F)"].every((t) => hud.btns.includes(t)), "modos com dica + atalho: " + hud.btns.join(" | "));
+  ok(hud.btns.includes("Modo cinema (C)") && hud.btns.includes("Tela cheia (F)"), "os 2 modos com dica + atalho: " + hud.btns.join(" | "));
+  ok(!hud.btns.some((t) => /Expandir|flutuante|outra janela|participantes/i.test(t)), "sem Expandir, Janela flutuante, Outra janela e Esconder participantes na barra: " + hud.btns.join(" | "));
   ok(hud.inside && hud.sizes.join() === "32x32", `botoes 32x32 dentro do video (${hud.sizes.join()})`);
   await ro.hover('#liveBar [data-mode="cinema"]');
   await ro.waitForTimeout(300);
@@ -105,18 +111,29 @@ try {
   const tip = await ro.evaluate(() => getComputedStyle(document.querySelector('#liveBar [data-mode="cinema"]'), "::after").content);
   ok(tip.includes("Modo cinema (C)"), "dica ao passar o mouse: " + tip);
 
-  // 2) Expandir (E) e Esc
+  // 2) atalhos que sairam (E, P, O) nao fazem nada; fileira de participantes com a setinha, como no Discord
   await ro.mouse.move(700, 450);
-  await ro.keyboard.press("e");
+  for (const k of ["e", "p", "o"]) await ro.keyboard.press(k);
   await ro.waitForTimeout(500);
   s = await st(ro);
-  ok(s.mode === "expand" && !s.sidebar && !s.thumbs && s.topbar && s.fit === "contain", `E expande: sem canais e participantes, video inteiro (${JSON.stringify({ m: s.mode, side: s.sidebar, th: s.thumbs })})`);
-  ok(s.tile.w > 1200, `live ocupa a largura (${s.tile.w}px)`);
-  await shot("2-expandir");
-  await ro.keyboard.press("Escape");
+  ok(s.mode === "normal" && s.sidebar && s.thumbs && !s.pip && ro.context().pages().length === 1, `E, P e O nao mudam mais o modo (${s.mode}, flutuante ${s.pip}, janelas ${ro.context().pages().length})`);
+  ok(await ro.isVisible("#stage .thumbs .thumbs-hide"), "setinha no fim da fileira de participantes");
+  await ro.click("#stage .thumbs .thumbs-hide");
   await ro.waitForTimeout(400);
   s = await st(ro);
-  ok(s.mode === "normal" && s.sidebar && s.thumbs, "Esc volta ao padrao");
+  const showTxt = await ro.evaluate(() => document.querySelector("#stage .thumbs-show")?.textContent || "");
+  ok(!s.thumbs && /Mostrar participantes/.test(showTxt), `setinha esconde a fileira; aparece "${showTxt}"`);
+  // bug do print 2 (07-12): o botao ficava por cima da barra de volume/controles da live
+  const gap = await ro.evaluate(() => {
+    const b = document.querySelector("#stage .thumbs-show").getBoundingClientRect();
+    const t = document.querySelector("#stage .tile.focus").getBoundingClientRect();
+    return Math.round(b.top - t.bottom);
+  });
+  ok(gap >= 8, `"Mostrar participantes" fica embaixo da live, sem encostar nos controles (folga ${gap}px)`);
+  await shot("2-sem-participantes");
+  await ro.click("#stage .thumbs-show");
+  await ro.waitForTimeout(400);
+  ok((await st(ro)).thumbs, "Mostrar participantes traz a fileira de volta");
 
   // 3) Modo cinema: clique duplo no video (e C); "fulano esta falando"
   let t = await tileBox();
@@ -129,24 +146,59 @@ try {
   const chip = await ro.evaluate(() => { const u = S.voice[V.channel].find((x) => x.name === "Bia"); speakState.delete(u.id); markSpeaking(u.id, true); return !document.querySelector("#speakChip").hidden && document.querySelector("#speakChip").lastElementChild.textContent; });
   ok(chip === "Bia está falando", `cinema mostra quem fala ("${chip}")`);
   await hover();
-  await shot("3-cinema");
+  // bug (07-12-2026): no cinema nao tinha como voltar com a barra lateral -> botao "Sair do modo cinema" ao mexer o mouse
+  const sair = await ro.evaluate(() => {
+    const b = document.querySelector("#cinemaExit"), r = b.getBoundingClientRect(), cs = getComputedStyle(b);
+    const lab = document.querySelector("#stage .tile.focus > .lv-top .lv-live, #stage .tile.focus > .lv-top > *")?.getBoundingClientRect();
+    return { vis: !b.hidden && r.height > 0 && cs.opacity === "1", txt: b.textContent.trim(), x: Math.round(r.x), y: Math.round(r.y), right: Math.round(r.right), labX: lab ? Math.round(lab.x) : null };
+  });
+  ok(sair.vis && /Sair do modo cinema/.test(sair.txt), `cinema: botao "${sair.txt}" aparece ao mexer o mouse (${sair.x},${sair.y})`);
+  ok(sair.labX === null || sair.labX >= sair.right + 8, `o "AO VIVO" do quadro fica do lado do botao, sem ficar por baixo (botao ate ${sair.right}px, etiqueta em ${sair.labX}px)`);
+  await shot("3-cinema-mouse");
   await ro.evaluate(() => { const u = S.voice[V.channel].find((x) => x.name === "Bia"); markSpeaking(u.id, false); });
-  await ro.keyboard.press("Escape");
+  await ro.waitForTimeout(3000); // mouse parado: tudo some
+  ok(await ro.evaluate(() => getComputedStyle(document.querySelector("#cinemaExit")).opacity === "0"), "mouse parado: o botao de sair some junto com as barras");
+  await shot("4-cinema-parado");
+  await ro.mouse.move(400, 300);
+  await ro.mouse.move(420, 320);
   await ro.waitForTimeout(300);
+  await ro.click("#cinemaExit");
+  await ro.waitForTimeout(400);
+  s = await st(ro);
+  ok(s.mode === "normal" && s.sidebar && s.topbar && s.thumbs, "Sair do modo cinema: canais, topo e participantes voltam");
   await ro.mouse.move(700, 200);
   await ro.keyboard.press("c");
   await ro.waitForTimeout(300);
   ok((await st(ro)).mode === "cinema", "C tambem entra no cinema");
   await ro.keyboard.press("Escape");
   await ro.waitForTimeout(300);
-  ok((await st(ro)).mode === "normal" && (await st(ro)).topbar, "Esc sai do cinema");
+  ok((await st(ro)).mode === "normal" && (await st(ro)).topbar && await ro.evaluate(() => document.querySelector("#cinemaExit").hidden), "Esc sai do cinema (e o botao some)");
 
-  // 4) Janela flutuante (P): vai para o canal de texto com a live no canto, arrastavel
-  await ro.keyboard.press("p");
+  // 3b) Tela cheia (F). Bug (07-12-2026): os quadros das pessoas ficavam por cima da live e nao saiam
+  await ro.evaluate(() => document.querySelector("#voiceView").requestFullscreen());
+  await ro.waitForFunction(() => !!document.fullscreenElement);
+  await ro.waitForTimeout(3000); // mouse parado
+  const fs1 = await ro.evaluate(() => {
+    const vis = (e) => !!e && e.offsetParent !== null && e.getBoundingClientRect().height > 0;
+    const t = document.querySelector("#stage .tile.focus").getBoundingClientRect();
+    return { thumbs: vis(document.querySelector("#stage .thumbs")), hide: vis(document.querySelector("#stage .thumbs-hide")), show: vis(document.querySelector("#stage .thumbs-show")), h: Math.round(t.height), wh: innerHeight };
+  });
+  ok(!fs1.thumbs && !fs1.hide && !fs1.show, `tela cheia: nenhum quadro de pessoa por cima da live (${JSON.stringify(fs1)})`);
+  ok(fs1.h >= fs1.wh - 1, `tela cheia: a live ocupa a altura toda (${fs1.h} de ${fs1.wh})`);
+  await shot("5-tela-cheia-parado");
+  await hover();
+  await shot("6-tela-cheia-mouse");
+  await ro.evaluate(() => document.exitFullscreen());
+  await ro.waitForFunction(() => !document.fullscreenElement);
+  await ro.waitForTimeout(400);
+  ok((await st(ro)).thumbs, "saindo da tela cheia a fileira de participantes volta");
+
+  // 4) Janela flutuante: so sozinha, ao sair da sala assistindo (sem atalho P e sem botao de outra janela)
+  await ro.evaluate(() => openChannel("geral"));
   await ro.waitForTimeout(800);
   s = await st(ro);
-  const pip = await ro.evaluate(() => { const p = document.querySelector("#livePip"); const r = p?.getBoundingClientRect(); return p && { w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.x), y: Math.round(r.y), vw: p.querySelector("video").videoWidth, fit: getComputedStyle(p.querySelector("video")).objectFit }; });
-  ok(s.textView && s.pip && pip?.vw > 0 && pip.fit === "contain", `P: canal de texto + live flutuante (${JSON.stringify(pip)})`);
+  const pip = await ro.evaluate(() => { const p = document.querySelector("#livePip"); const r = p?.getBoundingClientRect(); return p && { w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.x), y: Math.round(r.y), vw: p.querySelector("video").videoWidth, fit: getComputedStyle(p.querySelector("video")).objectFit, pop: !!p.querySelector('[data-act="pop"]') }; });
+  ok(s.textView && s.pip && pip?.vw > 0 && pip.fit === "contain" && !pip.pop, `sair da sala assistindo: live flutuante, sem botao de outra janela (${JSON.stringify(pip)})`);
   await ro.mouse.move(pip.x + 100, pip.y + 80);
   await ro.mouse.down();
   await ro.mouse.move(pip.x - 200, pip.y - 300, { steps: 6 });
@@ -161,11 +213,14 @@ try {
   await ro.waitForTimeout(500);
   s = await st(ro);
   ok(!s.textView && !s.pip && s.mode === "normal", "Voltar pra sala: fecha a flutuante");
-  // sair da sala assistindo ja vira flutuante; "parar de assistir" nao volta ao trocar de canal
+  // "parar de assistir" pela flutuante nao volta ao trocar de canal
   await ro.evaluate(() => openChannel("geral"));
   await ro.waitForTimeout(500);
   ok((await st(ro)).pip, "sair da sala assistindo vira janela flutuante");
+  await ro.mouse.move(0, 0);
   await ro.hover("#livePip");
+  await ro.waitForTimeout(300);
+  await shot("9-flutuante");
   await ro.click('#livePip [data-act="close"]');
   await ro.evaluate(() => openChannel("memes"));
   await ro.waitForTimeout(400);
@@ -177,27 +232,6 @@ try {
   await ro.click("#stage .tile.unwatched .lv-watch-go");
   await ro.waitForTimeout(400);
 
-  // 5) Abrir em outra janela (O): so a live; na sala fica "Trazer de volta pra ca"; fechar devolve
-  await ro.mouse.move(700, 300);
-  let [pop] = await Promise.all([ro.context().waitForEvent("page"), ro.keyboard.press("o")]);
-  await pop.waitForFunction(() => document.querySelector("video")?.videoWidth > 0, null, { timeout: 10000 }).catch(() => {});
-  const popInfo = await pop.evaluate(() => ({ vw: document.querySelector("video")?.videoWidth, t: document.title, fit: getComputedStyle(document.querySelector("video")).objectFit }));
-  s = await st(ro);
-  const awayTxt = await ro.evaluate(() => document.querySelector("#liveAway")?.textContent || "");
-  ok(popInfo.vw > 0 && popInfo.fit === "contain" && /Tela de Bia/.test(popInfo.t), `O: live na outra janela (${JSON.stringify(popInfo)})`);
-  ok(s.away && /Trazer de volta pra cá/.test(awayTxt), "na sala: aviso + Trazer de volta pra cá");
-  if (SHOTS) { await pop.setViewportSize({ width: 1024, height: 600 }); await pop.mouse.move(500, 300); await pop.waitForTimeout(300); await pop.screenshot({ path: path.join(SHOTS, "live-5b-janela.png") }); }
-  await shot("5-outra-janela");
-  await pop.close();
-  await ro.waitForTimeout(1200);
-  s = await st(ro);
-  ok(s.mode === "normal" && !s.away, "fechar a janela devolve a live");
-  [pop] = await Promise.all([ro.context().waitForEvent("page"), ro.keyboard.press("o")]);
-  await ro.waitForTimeout(500);
-  await ro.click("#liveAway .btn");
-  await ro.waitForTimeout(500);
-  ok(pop.isClosed() && !(await st(ro)).away, "Trazer de volta pra cá fecha a outra janela");
-
   // 6) Duas lives: lado a lado, cada uma com o seu volume; clicar em uma expande ela
   await joinVoice(caio, true, 30);
   await ro.waitForFunction(() => document.querySelectorAll("#stage .duo-box > .tile.screen video").length === 2 && [...document.querySelectorAll("#stage .duo-box video")].every((v) => v.videoWidth > 0), null, { timeout: 20000 });
@@ -207,14 +241,14 @@ try {
   ok(duo.every((d) => d.vol), "cada live com o seu volume");
   await ro.mouse.move(duo[1].x + duo[1].w / 2, duo[1].y + duo[1].h / 2);
   await ro.waitForTimeout(300);
-  await shot("6-duas-lives");
+  await shot("7-duas-lives");
   const vols = await ro.evaluate(() => { const i = document.querySelectorAll("#stage .duo-box .st-vol")[1]; i.value = 40; i.dispatchEvent(new Event("input")); const t = [...document.querySelectorAll("#stage .duo-box > .tile")]; return t.map((x) => audioCfg().streamUsers?.[x.dataset.uid] ?? 100); });
   ok(vols[0] === 100 && vols[1] === 40, `volume separado por live (${vols.join(" / ")})`);
   await ro.mouse.click(duo[0].x + duo[0].w / 2, duo[0].y + duo[0].h / 2);
   await ro.waitForTimeout(500);
   s = await st(ro);
-  ok(s.focus === duo[0].key && s.mode === "expand", "clicar em uma expande ela");
-  await shot("7-duas-expandida");
+  ok(s.focus === duo[0].key && s.mode === "normal" && s.thumbs, "clicar em uma deixa ela em destaque (com a fileira de participantes)");
+  await shot("8-duas-uma-escolhida");
   await ro.keyboard.press("Escape");
   await ro.waitForTimeout(500);
   ok(await ro.evaluate(() => document.querySelectorAll("#stage .duo-box > .tile").length === 2), "Esc volta as duas lado a lado");
