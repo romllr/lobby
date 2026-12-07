@@ -2,6 +2,10 @@
 //  - ADMIN: dona do servidor ou quem tem cargo com Administrador. Neon rosa que pulsa e falha de vez em quando.
 //  - MOD: quem tem cargo que expulsa, bane ou silencia (e nao e admin). Contorno azul com brilho leve.
 //  - aparece na lista de membros e no nome das mensagens; nunca em bot; some na hora quando tiram o cargo.
+//  - Leveza (regressao 06-12-2026): o brilho pulsava animando text-shadow/box-shadow = janela repintada a cada quadro,
+//    Lobby a 180% de CPU so aberto. As etiquetas so podem animar opacidade/posicao (a placa de video faz, sem repintar)
+//    e, como animacao sem fim desenha 145 quadros por segundo mesmo assim, etiquetas e efeitos de nome ficam PARADOS e so
+//    animam com o mouse em cima (escolha dela). A previa de quem escolhe o efeito do nome anima sempre.
 // Servidor local, dados temporarios, mudo.  Rodar: node tests/etiqueta-admin-mod.test.mjs
 import fs from "node:fs";
 import os from "node:os";
@@ -80,12 +84,51 @@ try {
   // 3) visual: 18 px, centrada com o nome, fonte da interface (nao a mono das outras etiquetas), animacao certa
   const geo = await ro.evaluate(() => [...document.querySelectorAll("#memberList .staff-badge")].map((b) => {
     const r = b.getBoundingClientRect(), top = b.closest(".m-top").getBoundingClientRect(), cs = getComputedStyle(b);
-    return { t: b.textContent, h: Math.round(r.height), d: Math.round((r.top + r.height / 2) - (top.top + top.height / 2)), font: cs.fontFamily, anim: cs.animationName, bord: cs.borderTopWidth };
+    return { t: b.textContent, h: Math.round(r.height), d: Math.round((r.top + r.height / 2) - (top.top + top.height / 2)), font: cs.fontFamily, anim: cs.animationName, brilho: getComputedStyle(b, "::after").animationName, bord: cs.borderTopWidth };
   }));
   ok(geo.length >= 3 && geo.every((g) => g.h === 18 && Math.abs(g.d) <= 1 && /Geist/.test(g.font) && g.bord === "1px"), "18 px, centrada com o nome, fonte Geist, contorno 1 px " + JSON.stringify(geo.map((g) => [g.t, g.h, g.d, g.font, g.bord])));
-  ok(geo.filter((g) => g.t === "ADMIN").every((g) => /staff-flicker/.test(g.anim) && /staff-neon/.test(g.anim)), "ADMIN anima: neon pulsando + falhadinha (" + geo.find((g) => g.t === "ADMIN")?.anim + ")");
-  ok(geo.filter((g) => g.t === "MOD").every((g) => g.anim === "staff-glow"), "MOD anima mais calmo: so o brilho leve");
-  ok(await bia.evaluate(() => [...document.querySelectorAll("#memberList .staff-badge")].every((b) => getComputedStyle(b).animationName === "none")), "quem usa 'menos animacao' ve a etiqueta parada");
+  // leveza (escolha dela, 06-12-2026): sem o mouse em cima, NADA anima (animacao sem fim = 145 quadros por segundo)
+  const animsEm = (p, sel) => p.evaluate((sel) => document.getAnimations().filter((a) => a.playState === "running" && a.effect?.target?.closest?.(sel)).length, sel);
+  await ro.mouse.move(640, 5);
+  await ro.waitForTimeout(200);
+  ok(geo.every((g) => g.anim === "none" && g.brilho === "none") && await animsEm(ro, ".staff-badge") === 0, "sem o mouse em cima: etiquetas paradas, nenhuma animacao rodando " + JSON.stringify(geo.map((g) => [g.t, g.anim, g.brilho])));
+  const anima = (p, sel) => p.evaluate((sel) => [...document.querySelectorAll(sel)].map((b) => [b.textContent, getComputedStyle(b).animationName, getComputedStyle(b, "::after").animationName]), sel);
+  // mouse na linha da ADMIN: so ela anima (neon pulsando + falhadinha); as outras continuam paradas
+  await ro.locator("#memberList li.member", { has: ro.locator(".staff-badge.is-admin") }).first().hover();
+  await ro.waitForTimeout(200);
+  const comMouse = await anima(ro, "#memberList .staff-badge");
+  ok(comMouse.filter(([, a, b]) => a !== "none" || b !== "none").length === 1 && comMouse.some(([t, a, b]) => t === "ADMIN" && a === "staff-flicker" && b === "staff-pulse"), "mouse na linha da ADMIN: neon pulsando + falhadinha so nela " + JSON.stringify(comMouse));
+  // leveza: o que anima com o mouse (inclusive a camada do brilho) mexe so em opacidade/posicao, nunca em sombra
+  const leve = await ro.evaluate(() => {
+    const anims = document.getAnimations().filter((a) => a.effect?.target?.closest?.(".staff-badge"));
+    const props = anims.flatMap((a) => a.effect.getKeyframes().flatMap((k) => Object.keys(k)));
+    return { n: anims.length, pesadas: [...new Set(props.filter((p) => !["offset", "easing", "composite", "computedOffset", "opacity", "transform"].includes(p)))] };
+  });
+  ok(leve.n === 2 && leve.pesadas.length === 0, `leveza: com o mouse, a etiqueta so anima opacidade, sem repintar a janela (${leve.n} animacoes; pesadas: ${JSON.stringify(leve.pesadas)})`);
+  await ro.locator("#memberList li.member", { has: ro.locator(".staff-badge.is-mod") }).first().hover();
+  await ro.waitForTimeout(200);
+  ok((await anima(ro, "#memberList .staff-badge.is-mod")).some(([, a, b]) => a === "none" && b === "staff-pulse"), "MOD com o mouse: mais calma, so o brilho leve");
+  await ro.mouse.move(640, 5);
+  await ro.waitForTimeout(200);
+  ok(await animsEm(ro, ".staff-badge") === 0, "tirou o mouse: volta a ficar parada");
+  // efeitos de nome: parados na lista e nas mensagens, animam com o mouse; a previa de quem escolhe o efeito anima sempre
+  const nomes = await ro.evaluate(() => {
+    const li = document.createElement("li"); li.id = "tNick"; li.style.cssText = "position:fixed;left:400px;top:300px;z-index:9999;padding:8px;background:#000";
+    for (const anim of ["shimmer", "rainbow", "glow", "wave", "breathe", "flow", "sparkle"]) li.append(styledName({ name: "Teste", style: { anim, gradient: [] } }, "t-" + anim));
+    document.body.append(li);
+    const pv = document.createElement("div"); pv.className = "ns-pv-nm"; pv.id = "tPrev"; pv.append(styledName({ name: "Prev", style: { anim: "shimmer", gradient: [] } }, "t-prev"));
+    document.body.append(pv);
+    const n = (sel) => document.getAnimations().filter((a) => a.playState === "running" && a.effect?.target?.closest?.(sel)).length;
+    return { lista: n("#tNick"), previa: n("#tPrev") };
+  });
+  ok(nomes.lista === 0, "efeitos de nome parados sem o mouse (" + nomes.lista + " animacoes)");
+  ok(nomes.previa >= 1, "previa do efeito (escolhendo o estilo) anima sem precisar do mouse");
+  await ro.hover("#tNick");
+  await ro.waitForTimeout(200);
+  ok(await animsEm(ro, "#tNick") >= 7, "efeitos de nome animam com o mouse em cima (" + await animsEm(ro, "#tNick") + " animacoes)");
+  await ro.mouse.move(640, 5);
+  await ro.evaluate(() => { document.getElementById("tNick")?.remove(); document.getElementById("tPrev")?.remove(); });
+  ok(await bia.evaluate(() => [...document.querySelectorAll("#memberList .staff-badge")].every((b) => getComputedStyle(b).animationName === "none" && getComputedStyle(b, "::after").animationName === "none")), "quem usa 'menos animacao' ve a etiqueta parada");
   // a etiqueta MOD tem contraste com o fundo (texto azul, sem fundo cheio)
   const modCor = await ro.evaluate(() => { const b = document.querySelector("#memberList .staff-badge.is-mod"); return [getComputedStyle(b).color, getComputedStyle(b).backgroundColor]; });
   ok(/^(rgba?|color)\(/.test(modCor[0]) && /rgba\(0, 0, 0, 0\)|transparent/.test(modCor[1]), "MOD: sem fundo, texto colorido " + modCor.join(" / "));
@@ -102,9 +145,9 @@ try {
   // KittyBot: so a etiqueta BOT, no mesmo padrao das novas (18 px, Geist, contorno 1 px, brilho leve), e nunca ADMIN/MOD
   const kitty = await ro.evaluate(() => { const li = [...document.querySelectorAll("#memberList li.member")].find((x) => /KittyBot/.test(x.textContent));
     const b = li?.querySelectorAll(".badge"); const t = li?.querySelector(".is-bot"); const cs = t && getComputedStyle(t), r = t?.getBoundingClientRect(), top = t?.closest(".m-top").getBoundingClientRect();
-    return t && { n: b.length, txt: t.textContent, h: Math.round(r.height), d: Math.round((r.top + r.height / 2) - (top.top + top.height / 2)), font: cs.fontFamily, bord: cs.borderTopWidth, anim: cs.animationName, bg: cs.backgroundColor }; });
+    return t && { n: b.length, txt: t.textContent, h: Math.round(r.height), d: Math.round((r.top + r.height / 2) - (top.top + top.height / 2)), font: cs.fontFamily, bord: cs.borderTopWidth, anim: getComputedStyle(t, "::after").animationName, bg: cs.backgroundColor }; });
   ok(kitty && kitty.n === 1 && kitty.txt === "BOT", "KittyBot so tem a etiqueta BOT " + JSON.stringify(kitty));
-  ok(kitty && kitty.h === 18 && Math.abs(kitty.d) <= 1 && /Geist/.test(kitty.font) && kitty.bord === "1px" && kitty.anim === "staff-glow" && /rgba\(0, 0, 0, 0\)/.test(kitty.bg), "BOT no padrao novo: 18 px, Geist, contorno, brilho leve, sem fundo cheio");
+  ok(kitty && kitty.h === 18 && Math.abs(kitty.d) <= 1 && /Geist/.test(kitty.font) && kitty.bord === "1px" && kitty.anim === "none" && /rgba\(0, 0, 0, 0\)/.test(kitty.bg), "BOT no padrao novo: 18 px, Geist, contorno, brilho leve, sem fundo cheio");
 
   // 5) tirou o cargo: some na hora, na lista e no chat
   await setRole(ro, uid.Levi, mod, false);

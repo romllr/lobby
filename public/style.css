@@ -404,6 +404,12 @@ input[type="color"] { width: 36px; height: 28px; border: 1px solid var(--line); 
 @media (prefers-reduced-motion: reduce) { .nick .nt,
 .nick .nt i { animation: none !important; }
 .nick .sp { display: none; } }
+/* Leveza (06-12-2026, escolha dela): qualquer animacao sem fim faz a janela desenhar 145 quadros por segundo (CPU e placa
+   de video o tempo todo, mesmo so com o Lobby aberto). Como no Discord, o efeito do nome fica PARADO (no quadro de
+   comeco) e so anima com o mouse em cima do nome, da linha, da mensagem ou do cartao. A previa de quem esta escolhendo
+   o efeito (campo do nome e a janelinha) anima sempre. Ao tirar o mouse volta ao comeco, sem congelar no meio. */
+.nick:not(:hover):not(:is(li, .msg, .lc-msg, [class*="card"], .ctx-menu, #meName):hover .nick):not(:is(#nsShow, .ns-pv-nm) .nick)
+  :is(.nt, .nt i, .sp) { animation-name: none !important; }
 
 /* controles do estilo do nome */
 .pills.small span { padding: 8px 12px; font-size: var(--fs-md); }
@@ -4377,19 +4383,36 @@ html body .badge.staff-badge { --sc: #f2a3b9; position: relative; display: inlin
 html body .badge.staff-badge.is-admin { color: color-mix(in srgb, var(--sc) 15%, var(--text)); background: color-mix(in srgb, var(--sc) 18%, transparent);
   border: 1px solid var(--sc); text-shadow: 0 0 4px var(--sc), 0 0 8px var(--sc);
   box-shadow: 0 0 6px color-mix(in srgb, var(--sc) 55%, transparent), inset 0 0 4px color-mix(in srgb, var(--sc) 40%, transparent);
-  animation: staff-flicker 4s linear infinite, staff-neon 1.8s ease-in-out infinite; }
+  animation: staff-flicker 4s linear infinite; }
 /* fonte da interface (como no preview), e nao a mono das outras etiquetas */
 html body .badge.staff-badge:is(.is-admin, .is-mod, .is-bot) { font-family: var(--font); letter-spacing: .06em; }
 html body .badge.staff-badge.is-mod { --sc: #8ec5f5; color: color-mix(in srgb, var(--sc) 80%, var(--text)); background: transparent;
-  border: 1px solid color-mix(in srgb, var(--sc) 70%, transparent); animation: staff-glow 3.4s ease-in-out infinite; }
+  border: 1px solid color-mix(in srgb, var(--sc) 70%, transparent); }
 @keyframes staff-flicker { 0%, 84%, 88%, 92%, 100% { opacity: 1; } 86%, 90% { opacity: .3; } }
-@keyframes staff-neon { 50% { text-shadow: 0 0 5px var(--sc), 0 0 12px var(--sc);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--sc) 75%, transparent), inset 0 0 6px color-mix(in srgb, var(--sc) 55%, transparent); } }
-@keyframes staff-glow { 50% { text-shadow: 0 0 5px color-mix(in srgb, var(--sc) 70%, transparent); } }
 /* BOT no mesmo padrao (06-12-2026, pedido dela): contorno lilas com o brilho leve da MOD */
 html body .badge.staff-badge.is-bot { --sc: #c9a0f2; color: color-mix(in srgb, var(--sc) 80%, var(--text)); background: transparent;
-  border: 1px solid color-mix(in srgb, var(--sc) 70%, transparent); animation: staff-glow 3.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { html body .badge.staff-badge:is(.is-admin, .is-mod, .is-bot) { animation: none; } }
+  border: 1px solid color-mix(in srgb, var(--sc) 70%, transparent); }
+/* Leveza (06-12-2026): o brilho que pulsa era animado em text-shadow/box-shadow = a janela inteira repintada a cada quadro
+   (145 vezes por segundo no monitor dela), com uma etiqueta em cada mensagem e na lista de membros: Lobby a 180% de CPU
+   so aberto. Agora o brilho extra fica pronto numa camada por cima (::after) e so a OPACIDADE dela anima: a placa de video
+   faz sozinha, sem repintar nada. Mesmo visual e mesmos tempos (conferido quadro a quadro contra o antigo).
+   O texto da camada e transparente (so a sombra aparece) e nao e lido nem copiado. */
+html body .badge.staff-badge:is(.is-admin, .is-mod, .is-bot)::after { position: absolute; inset: -1px; display: flex; align-items: center;
+  padding: 0 7px; border-radius: inherit; color: transparent; pointer-events: none; opacity: 0; will-change: opacity; }
+html body .badge.staff-badge.is-admin::after { content: "ADMIN" / ""; text-shadow: 0 0 12px color-mix(in srgb, var(--sc) 60%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--sc) 55%, transparent), inset 0 0 6px color-mix(in srgb, var(--sc) 30%, transparent);
+  animation: staff-pulse 1.8s ease-in-out infinite; }
+html body .badge.staff-badge:is(.is-mod, .is-bot)::after { text-shadow: 0 0 5px color-mix(in srgb, var(--sc) 70%, transparent);
+  animation: staff-pulse 3.4s ease-in-out infinite; }
+html body .badge.staff-badge.is-mod::after { content: "MOD" / ""; }
+html body .badge.staff-badge.is-bot::after { content: "BOT" / ""; }
+@keyframes staff-pulse { 50% { opacity: 1; } }
+/* e mesmo so na opacidade, animacao sem fim = 145 quadros por segundo (62% de CPU com 3 etiquetas). Escolha dela: parada
+   com o brilho de base e so pulsa/pisca com o mouse em cima (como os efeitos de nome, la em cima) */
+html body .badge.staff-badge:not(:hover):not(:is(li, .msg, .lc-msg, [class*="card"], .ctx-menu):hover .badge),
+html body .badge.staff-badge:not(:hover):not(:is(li, .msg, .lc-msg, [class*="card"], .ctx-menu):hover .badge)::after { animation-name: none !important; }
+@media (prefers-reduced-motion: reduce) { html body .badge.staff-badge:is(.is-admin, .is-mod, .is-bot),
+  html body .badge.staff-badge:is(.is-admin, .is-mod, .is-bot)::after { animation: none; } }
 
 /* ===== BETA-UI 21 · tema Cinza (todo cinza, escolhido 06-12-2026): theme.js marca html[data-mono] =====
    etiquetas ADMIN/MOD/BOT em cinza (a animacao continua, so sem cor) e nome em degrade sem cor */

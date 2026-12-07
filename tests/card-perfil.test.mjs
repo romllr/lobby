@@ -181,8 +181,14 @@ try {
   });
   await bia.evaluate(() => new Promise((ok) => S.socket.emit("profile", { style: { gradient: ["#f4b28b", "#cba6f7"], anim: "flow" } }, ok)));
   await ro.waitForTimeout(600);
+  // leveza (06-12-2026, escolha dela): na lista o efeito fica parado e so anima com o mouse em cima da linha
+  await ro.mouse.move(640, 5);
   let nb = await nomeDaBia();
-  ok(nb && /a-flow/.test(nb.cls) && nb.anim === "nick-flow", "Degradê correndo no nome da Bia: " + JSON.stringify(nb));
+  ok(nb && /a-flow/.test(nb.cls) && nb.anim === "none", "Degradê correndo parado sem o mouse em cima: " + JSON.stringify(nb));
+  await ro.locator(".members li.member", { hasText: "Bia" }).first().hover();
+  nb = await nomeDaBia();
+  ok(nb && /a-flow/.test(nb.cls) && nb.anim === "nick-flow", "Degradê correndo no nome da Bia (mouse em cima): " + JSON.stringify(nb));
+  await ro.mouse.move(640, 5);
   ok(/f4b28b.*cba6f7.*f4b28b/i.test(nb?.g || ""), "degradê repete a primeira cor no fim (volta sem emenda)");
   await bia.evaluate(() => new Promise((ok) => S.socket.emit("profile", { style: { gradient: [], anim: "sparkle" } }, ok)));
   await ro.waitForTimeout(600);
