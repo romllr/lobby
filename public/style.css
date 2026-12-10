@@ -1994,8 +1994,9 @@ html.theme-anim body * { transition: none !important; }
 /* =====================================================================
    v9: GIF de avatar animando, status (online/ausente/invisivel), perfil grande estilo Steam
    ===================================================================== */
-/* GIF de avatar: anima em todo lugar (antes so animava no cartao e falando) */
-.avatar.gif { background-image: var(--av-anim) !important; }
+/* GIF de avatar: animava em todo lugar = repinta sem fim (Leveza 10-12-2026, mesma regra da 2.23 e da foto em video):
+   parado, anima com o mouse em cima da foto/linha/mensagem/cartao (e falando, no cartao do perfil e entrando na sala, la em cima) */
+.avatar.gif:hover, :is(li, .msg, .lc-msg, [class*="card"], .ctx-menu, #meName):hover .avatar.gif, .ns-pv-av .avatar.gif { background-image: var(--av-anim) !important; }
 @media (prefers-reduced-motion: reduce) { .avatar.gif:not(:hover) { background-image: none; } }
 
 /* cores de status */

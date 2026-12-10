@@ -2728,6 +2728,34 @@ function stillOf(url) {
 // foto de perfil em video curto: o video toca mudo em loop por cima da imagem parada
 const isVideoAv = (url) => /\.(mp4|webm)(\?|$)/i.test(String(url || "")) || /^data:video\//.test(String(url || ""));
 const stillAv = (url) => (url && /\.(mp4|webm)(\?|$)/i.test(url) ? url.replace(/\.(mp4|webm)(\?|$)/i, ".webp$2") : url);
+// Leveza (10-12-2026): a foto em video tocava em loop em TODO lugar (lista, call, cada mensagem, painel) = um player por
+// copia, todos juntos: 1 GB na placa de video e ~60% de CPU com o Lobby so aberto. Mesma regra da 2.23 (efeitos de nome):
+// fica parada e so toca com o mouse em cima da foto/linha/mensagem/cartao, falando na call, no cartao do perfil ou na
+// previa de quem escolhe. Ao tirar o mouse volta ao comeco. Fora da tela ou com o Lobby escondido, para.
+const AV_LIVE = ".avatar:hover, :is(li, .msg, .lc-msg, [class*='card'], .ctx-menu, #meName):hover .avatar, .speaking .avatar, .avatar.speaking, .ucard .avatar, .ns-pv-av .avatar, .vl-who .avatar";
+const AvPlay = {
+  vis: new Set(),
+  io: typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => {
+    for (const e of es) {
+      if (!e.target.isConnected) { AvPlay.forget(e.target); continue; }
+      if (e.isIntersecting) AvPlay.vis.add(e.target); else AvPlay.vis.delete(e.target);
+      AvPlay.apply(e.target);
+    }
+  }) : null,
+  watch(v) { if (!this.io) { v.autoplay = true; return; } this.io.observe(v); },
+  forget(v) { this.vis.delete(v); try { this.io?.unobserve(v); } catch {} if (!v.paused) v.pause(); },
+  apply(v) {
+    const on = this.vis.has(v) && !document.hidden && v.isConnected && !!v.parentElement?.matches(AV_LIVE);
+    if (on) { if (v.paused) v.play().catch(() => {}); }
+    else { if (!v.paused) v.pause(); if (v.currentTime) v.currentTime = 0; }
+  },
+  syncIn(root) { for (const v of root?.querySelectorAll?.(".avatar.vid > video") || []) this.apply(v); if (root?.matches?.(".avatar.vid")) this.syncIn(root.parentElement); },
+  syncAll() { for (const v of [...this.vis]) this.apply(v); },
+};
+// o :hover so muda depois do evento: confere no quadro seguinte
+{ let q = 0; const kick = () => { if (!q) q = requestAnimationFrame(() => { q = 0; AvPlay.syncAll(); }); };
+  for (const ev of ["pointerover", "pointerout", "pointerleave"]) document.addEventListener(ev, kick, { passive: true });
+  document.addEventListener("visibilitychange", () => AvPlay.syncAll()); }
 function avatarEl(u, size = "") {
   const a = el("div", "avatar" + (size ? " " + size : ""));
   if (u.avatar && isVideoAv(u.avatar)) {
@@ -2735,8 +2763,9 @@ function avatarEl(u, size = "") {
     const poster = u.avatarPoster || stillAv(u.avatar);
     if (poster && !/^data:video/.test(poster)) a.style.backgroundImage = `url("${poster}")`;
     const v = el("video");
-    Object.assign(v, { src: u.avatar, muted: true, loop: true, autoplay: true, playsInline: true });
+    Object.assign(v, { src: u.avatar, muted: true, loop: true, autoplay: false, playsInline: true, preload: "metadata" });
     v.setAttribute("muted", ""); v.setAttribute("aria-hidden", "true");
+    AvPlay.watch(v); // parada; toca so com o mouse em cima, falando ou no cartao (AvPlay)
     a.append(v);
   } else if (u.avatar && isGif(u.avatar)) {
     a.classList.add("gif");
@@ -8124,11 +8153,11 @@ const speakState = new Map();
 function markSpeaking(id, on) {
   if (speakState.get(id) === on) return;
   speakState.set(id, on);
-  document.querySelectorAll(`[data-speak="${CSS.escape(id)}"]`).forEach((n) => n.classList.toggle("speaking", on));
+  document.querySelectorAll(`[data-speak="${CSS.escape(id)}"]`).forEach((n) => { n.classList.toggle("speaking", on); AvPlay.syncIn(n); });
   if (V.liveMode === "cinema") paintSpeakChip();
 }
 // a lista e os quadros sao redesenhados: devolve o estado atual para os elementos novos
-function reapplySpeaking() { for (const [id, on] of speakState) if (on) document.querySelectorAll(`[data-speak="${CSS.escape(id)}"]`).forEach((n) => n.classList.add("speaking")); }
+function reapplySpeaking() { for (const [id, on] of speakState) if (on) document.querySelectorAll(`[data-speak="${CSS.escape(id)}"]`).forEach((n) => { n.classList.add("speaking"); AvPlay.syncIn(n); }); }
 function speakTick() {
   if (V.channel) {
     const now = performance.now();
